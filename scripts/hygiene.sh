@@ -75,11 +75,11 @@ fi
 # a line GO_TOOL='...'.
 # A pin that cannot be read is a failure, not a skipped check.
 images=""
-for script in $(grep -rlE '^([A-Z_]*IMAGE|GO_TOOL)=|docker[ ]+(container[ ]+)?run' scripts --include='*.sh'); do
-  image=$(sed -n "s/^[A-Z_]*IMAGE='\(.*\)'$/\1/p" "$script")
+for script in $(grep -rlE '^([A-Z0-9_]*IMAGE|GO_TOOL)=|docker[ ]+(container[ ]+)?run' scripts --include='*.sh'); do
+  image=$(sed -n "s/^[A-Z0-9_]*IMAGE='\(.*\)'$/\1/p" "$script")
   [ -n "$image" ] || bad "no image pin found in $script. Expected a line IMAGE='...'"
   # Every image line has to be readable, not only one of them.
-  [ "$(grep -c -E '^[A-Z_]*IMAGE=' "$script")" -eq "$(printf '%s\n' "$image" | grep -c .)" ] ||
+  [ "$(grep -c -E '^[A-Z0-9_]*IMAGE=' "$script")" -eq "$(printf '%s\n' "$image" | grep -c .)" ] ||
     bad "no image pin found in one of the image lines of $script. Expected IMAGE='...'"
   tool=$(sed -n "s/^GO_TOOL='\(.*\)'$/\1/p" "$script")
   # A full version only: Go resolves @v1 or @v1.2 to the newest match, like @latest.

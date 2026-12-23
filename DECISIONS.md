@@ -242,6 +242,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Alternative: staticcheck alone, run with `go run` like govulncheck. Smaller, MIT, and without errcheck.
 - Licence: GPL-3.0. Accepted because the tool is only run. Nothing of it is linked into or shipped with the product.
 - Cost: a 314 MB image and a third Docker volume for its cache. About four seconds per run when warm.
+- The linter image carries its own Go, 1.27.5 in this pin, the same as the Go image. When one of the two is bumped, bump the other: a `go.mod` that asks for a newer Go than the linter's fails in the linter stage.
 - Limit: a `.golangci.yml` in `backend/` can switch linters off. That file is then a place to review.
 - For the Go reviewer: errcheck findings are no longer its to report, because its prompt tells it to leave out what the tools in `scripts/check-backend.sh` enforce.
 
@@ -250,7 +251,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Node stays on 22.
 - A Go linter beyond `go vet`: yes, see above.
 - A remote: yes, private for now.
-- The first commit of a project goes straight to `main`. After that every change goes through a pull request.
+- The first commit goes straight to `main`. After that changes go through pull requests.
 - An AI review job in CI: wanted. Not built yet: it needs a credential and a spending limit from the developer, and a remote with real pull requests.
 
 ### 2026-12-23 No Claude Code hooks

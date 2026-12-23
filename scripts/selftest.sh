@@ -434,7 +434,8 @@ printf 'package notes\n\nfunc   Unformatted( ) int {\nreturn 1\n}\n' >backend/un
 must_fail 'not formatted' sh scripts/check-backend.sh
 
 # go test runs some vet checks by itself, a self-assignment is not one of them.
-# So this case fails only while go vet is part of the script.
+# The linter would report it too, in its own stage. So the case asks for the
+# message of the first stage, which is printed only while go vet is part of it.
 backend_fixture
 cat >backend/vet.go <<'GO'
 package notes
@@ -444,7 +445,7 @@ func keep(n int) int {
 	return n
 }
 GO
-must_fail 'self-assignment' sh scripts/check-backend.sh
+must_fail 'the Go checks failed' sh scripts/check-backend.sh
 
 # The linter: an error that is returned and dropped compiles, is formatted, and
 # passes go vet and the tests.

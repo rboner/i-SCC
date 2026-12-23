@@ -16,7 +16,7 @@ make hooks
 make check
 ```
 
-`make hooks` is needed once per clone. `make check` fails until it has been run. The first scan downloads the scanner image. `make check` takes about a minute, most of it the tests of the check scripts; the commit hook takes about one second. The first Go run downloads the Go image (about 300 MB) and fills two Docker volumes with caches, `harness-go-mod` and `harness-go-build`.
+`make hooks` is needed once per clone. `make check` fails until it has been run. The first scan downloads the scanner image. `make check` takes about a minute, most of it the tests of the check scripts; the commit hook takes about one second. The first Go run downloads the Go image and the linter image (about 300 MB each) and fills three Docker volumes with caches: `harness-go-mod`, `harness-go-build` and `harness-golangci`. The first frontend run downloads the Node image (about 76 MB) and fills `harness-npm-cache`.
 
 ## How a change meets the parts
 
@@ -81,7 +81,7 @@ make check
 
 ## Untested
 
-`.github/workflows/check.yml` has never run, because this repository has no remote. On its first run, confirm four things: the job has Docker and `jq`, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it has to download the Go image and build with a cold cache. The `make audit` step has never run there either.
+`.github/workflows/check.yml` has never run, because this repository has no remote. On its first run, confirm four things: the job has Docker and `jq`, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it has to download the Go, linter and Node images and build with a cold cache. The `make audit` step has never run there either.
 
 ## Deliberately absent
 

@@ -5,8 +5,9 @@
 #   check-backend.sh audit    known vulnerabilities in the Go modules the code uses (make audit)
 #
 # The Go toolchain runs from a pinned Docker image, so Go is not installed on
-# the host. The module cache and the build cache live in two Docker volumes,
-# harness-go-mod and harness-go-build, so a second run is fast.
+# the host. The linter has its own image. The caches live in three Docker
+# volumes, harness-go-mod, harness-go-build and harness-golangci, so a second
+# run is fast.
 # scripts/selftest.sh has the cases for this script.
 set -eu
 
