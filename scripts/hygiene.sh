@@ -23,6 +23,13 @@ else
   bad ".env.example is missing"
 fi
 
+# The agent deny list parses and still covers .env.
+if ! command -v jq >/dev/null 2>&1; then
+  bad "jq is not installed, so .claude/settings.json was not checked"
+elif ! jq -e '.permissions.deny | index("Read(.env)")' .claude/settings.json >/dev/null 2>&1; then
+  bad ".claude/settings.json is not valid JSON or no longer denies Read(.env)"
+fi
+
 # The commit hook is installed. A clone does not install it by itself.
 if [ -n "${CI:-}" ]; then
   echo "hygiene: hook check skipped in CI (CI runs make check itself)"
