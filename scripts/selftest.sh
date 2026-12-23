@@ -369,6 +369,26 @@ for word in 'npm ci' 'format:check lint typecheck test' 'npm run'; do
 done
 must_fail 'a frontend check failed' front_stub 'npm error' 1
 
+# The real Node image on a project without dependencies: npm ci has nothing to
+# download. All four steps pass, then each one in turn fails and has to be the
+# last step that started.
+real_frontend() {
+  fresh
+  mkdir frontend
+  echo '{"name":"x","private":true,"scripts":{"format:check":"node -e 0","lint":"node -e 0","typecheck":"node -e 0","test":"node -e 0"}}' >frontend/package.json
+  echo '{"name":"x","lockfileVersion":3,"requires":true,"packages":{"":{"name":"x"}}}' >frontend/package-lock.json
+}
+
+real_frontend
+must_pass sh scripts/check-frontend.sh
+for step in format:check lint typecheck test; do
+  real_frontend
+  edit frontend/package.json jq --arg s "$step" '.scripts[$s] = "node -e process.exit(1)"'
+  must_fail 'a frontend check failed' sh scripts/check-frontend.sh
+  cp "$tmp/out" "$tmp/front.out"
+  must_pass sh -c 'grep "^frontend: npm run" "$1" | tail -n 1 | grep -q -x "frontend: npm run $2"' sh "$tmp/front.out" "$step"
+done
+
 # The audit: its exit code decides, whatever the scanner printed.
 fresh
 must_pass sh -c 'sh scripts/check-backend.sh audit | grep -q "backend/ does not exist"'

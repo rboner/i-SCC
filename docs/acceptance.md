@@ -272,4 +272,6 @@ Added on 2026-12-23 after the developer approved it. Node runs from `node:22.24.
 
 The first attempt at the lint, type and test cases proved nothing: all three stopped in the format step. See "Agent mistakes" in `DECISIONS.md`.
 
-Not verified: the real tools as part of `make check`. The self-test uses a stub `docker` for this script, so a real frontend is first checked when `frontend/` exists.
+The change was reviewed before it went into `main`. One blocking finding: the line that runs the four steps could be deleted unnoticed. Record and triage: `docs/reviews/2026-12-23-make-frontend.md`. The self-test now also runs the real Node image on a project without dependencies, and with that line deleted on purpose seven cases fail.
+
+Not verified: the Vue tools as part of `make check`. A real frontend is first checked when `frontend/` exists.

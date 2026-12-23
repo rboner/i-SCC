@@ -231,8 +231,8 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - It fails when `package.json`, `package-lock.json` or one of the four scripts is missing, because a step that is not defined would be skipped in silence.
 - The source is mounted read-only and copied inside the container, because `npm ci` writes `node_modules` beside `package.json`. A `node_modules` folder on the host is left out of the copy.
 - Proven on a real Vue 3.5 and TypeScript project in a scratch folder, with prettier, eslint, vue-tsc and vitest: it passed in about nine seconds, and an unformatted file, an unused variable, a type error and a failing test each failed it.
-- No Vue fixture in the repository. Its lockfile alone would be thousands of lines, and its cases would make `make check` need the network. The self-test covers the script's own conditions with a stub `docker`. This is weaker than the Go side and the README says so.
-- Node 22 because the developer's machine has it. Node 26 is the newest long-term line. Open decision for the developer.
+- No Vue fixture in the repository. Its lockfile alone would be thousands of lines, and its cases would make `make check` need the network. The self-test runs the real Node image on a project with four scripts and no dependencies: all pass, then each in turn fails. That tests the steps and their exit codes, not the Vue tools. The first version had stub cases only, and the review showed that the line that runs the steps could be deleted unnoticed.
+- Node 22 because the developer's machine has it. By the Node release schedule, read on 2026-12-23, Node 22 ends on 2027-04-30, and Node 26 is the newest long-term line, until 2029-04-30. Open decision for the developer.
 - Limit: the script cannot tell a real `lint` from one that prints a line.
 
 ### 2026-12-23 No Claude Code hooks

@@ -51,3 +51,8 @@ Written before any code was changed.
 ### Advisory findings
 - 2 (a script that writes fixes repairs the copy and passes): acted on as a limit in the README. Detecting changed files in the copy is more than this needs now.
 - From decision 5: Node 22 ends on 2027-04-30 by the Node release schedule, read on 2026-12-23. `DECISIONS.md` now says so.
+
+## After the triage
+
+- The script itself needed no change. Nine cases were added that run the real Node image: all four steps pass, then each step in turn fails and has to be the last one that started.
+- With the step line deleted on purpose seven cases fail, and with only its `|| exit 1` dropped six fail.

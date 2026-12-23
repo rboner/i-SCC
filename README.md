@@ -76,7 +76,7 @@ make check
 - The same rule is sometimes written in more than one file here. When they disagree, the script is right.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
 - The Go reviewer reads code. `make backend` compiles and tests the Go in `backend/`, and nothing else.
-- `make frontend` runs whatever the frontend's four npm scripts say. It cannot tell a real linter from a script that only prints a line, and its failing paths are tested against real tools in `docs/acceptance.md`, not in the self-test, which would need the network.
+- `make frontend` runs whatever the frontend's four npm scripts say, on a copy of the folder. It cannot tell a real linter from a script that only prints a line, and a script that writes fixes, such as `eslint --fix`, repairs the copy and passes. The self-test runs the real Node image on a project without dependencies. The Vue tools themselves were run once, see `docs/acceptance.md`.
 - `make audit` reports a vulnerability only when non-test code can reach the affected function, and only for what the database knows on that day. A vulnerable module that only tests use is not reported. It fails without a network connection.
 
 ## Untested
