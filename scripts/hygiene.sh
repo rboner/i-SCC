@@ -19,10 +19,19 @@ tracked=$(git ls-files -z | tr '\0' '\n' | grep -E '(^|/)\.env(\.[^/]*)?$|(^|/)s
 # and as staged. Line numbers are printed, never the content.
 with_values() { grep -n -v -E '^(#.*|[A-Za-z_][A-Za-z0-9_]*=)?$' | cut -d: -f1 | tr '\n' ' '; }
 [ -f .env.example ] || bad ".env.example is missing"
-for example in $(git ls-files -co --exclude-standard | grep -E '(^|/)\.env\.example$'); do
+# Names come NUL-separated, so git quotes nothing. Split on newlines only and
+# without globbing, so a space in a folder name does not cut a path in two.
+examples=$(git ls-files -z -co --exclude-standard | tr '\0' '\n' | grep -E '(^|/)\.env\.example$' || true)
+old_ifs=$IFS
+IFS='
+'
+set -f
+for example in $examples; do
   values="$([ ! -f "$example" ] || with_values <"$example")$(git show ":$example" 2>/dev/null | with_values)"
   [ -z "$values" ] || bad "$example may hold only NAME= lines and comments. Check line(s): $values"
 done
+set +f
+IFS=$old_ifs
 
 # CLAUDE.md stays under 60 lines.
 if [ -f CLAUDE.md ]; then

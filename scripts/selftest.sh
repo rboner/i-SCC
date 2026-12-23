@@ -93,12 +93,15 @@ for f in secrets/key.txt server.key .env.local sub/.env 'clé.pem' 'a"b.pem'; do
   must_fail 'secret files are tracked' hygiene
 done
 
-# .env.example is checked wherever it lies.
-fresh
-mkdir sub
-echo 'DB_PASSWORD=value' >sub/.env.example
-git add sub/.env.example
-must_fail 'only NAME= lines' hygiene
+# .env.example is checked wherever it lies, also below a folder whose name the
+# shell would split or git would quote.
+for d in sub 'my app' 'café'; do
+  fresh
+  mkdir "$d"
+  echo 'DB_PASSWORD=value' >"$d/.env.example"
+  git add "$d/.env.example"
+  must_fail 'only NAME= lines' hygiene
+done
 
 fresh
 i=0
@@ -187,9 +190,11 @@ fresh
 edit .github/workflows/check.yml sed 's/\(uses: [^@]*@\)[0-9a-f]*/\10000000/'
 must_fail 'has no entry' hygiene
 
-fresh
-echo '    container: example.invalid/unlisted:v1' >>.github/workflows/check.yml
-must_fail 'has no entry' hygiene
+for key in container image; do
+  fresh
+  echo "    $key: example.invalid/unlisted:v1" >>.github/workflows/check.yml
+  must_fail 'has no entry' hygiene
+done
 
 # --- secret-scan.sh with a stub `docker` ---
 
@@ -243,9 +248,11 @@ printf '%s\n' "$key" >"$tmp/key"
 must_pass sh -c '! grep -q -F -f "$1" "$2" && grep -q REDACTED "$2"' sh "$tmp/key" "$tmp/leak.out"
 
 # Forced colours in the repository's own git config must not blind the scanner.
-git config color.ui always
-must_fail 'possible secret found' sh scripts/secret-scan.sh staged
-git config --unset color.ui
+for setting in color.ui color.diff; do
+  git config "$setting" always
+  must_fail 'possible secret found' sh scripts/secret-scan.sh staged
+  git config --unset "$setting"
+done
 git rm -q --cached leak.txt
 
 # Git inside the container cannot read this index. The scanner then exits 0.

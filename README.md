@@ -68,6 +68,7 @@ make check
 - The hook's hygiene checks read the working copy, except the one for `.env.example`, which also reads what is staged. A staged change that the working copy no longer shows is caught by CI, or by `make check` on a clean checkout.
 - A plain local `git clone` shares object files with its source through hard links. While Docker scans run in both at once, the scanner can fail with "Permission denied". It fails, it does not pass. Run it again, or clone with `--no-hardlinks`.
 - Hygiene checks that the deny list still covers `.env`. Any other deny rule can be removed without a check failing.
+- The self-test checks which steps `make check` lists and that a failing hygiene, history scan or area target stops it. It cannot check its own step: a `-` in front of the self-test recipe would let `make check` pass over a failing self-test.
 - Not every branch of the check scripts has a self-test case. The ones without fail by themselves when hit: a missing `.env.example` or `CLAUDE.md`, a missing `jq`, a `gofmt` that cannot run.
 - An untracked file with a key makes the self-test fail, with a message about the self-test and not about the key.
 - The same rule is sometimes written in more than one file here. When they disagree, the script is right.

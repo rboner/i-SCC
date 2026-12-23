@@ -218,3 +218,6 @@ Written before any further change.
 
 #### The open question about the read-nothing guard
 - Settled by running it, as the reviewer asked: with only a harmless `package-lock.json` staged, the scanner printed `scanned ~42 bytes` and the scan passed. The same for an SVG file alone. The scanner counts the bytes of a path it skips, so the guard does not block such a commit.
+
+#### After that triage
+- Tests first: the two folder names failed against the unfixed check and pass after the fix. The `image:` case and the `color.diff` case passed at once, because those findings were missing cases.
