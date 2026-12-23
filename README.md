@@ -23,7 +23,7 @@ make check
 1. A session starts. Claude Code loads `CLAUDE.md` and applies the deny list in `.claude/settings.json`.
 2. The work is done. A new dependency goes through `docs/dependencies.md` first, and a new or updated Go module through `make audit`.
 3. `make check` runs hygiene, the secret scan, the tests of the check scripts and the checks of each area.
-4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent with a short packet. The reviewer has no session history, can only read, and replies in the format of `docs/review-contract.md`. If the change touches Go files, the skill starts the `go-reviewer` next to it with the same packet.
+4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent with a short packet. The reviewer has no session history, can only read, and replies in the format of `docs/review-contract.md`. If the change touches Go files, the skill starts the `go-reviewer` next to it with the same packet, and for `.vue` files the `vue-reviewer`.
 5. The reply is saved unchanged in `docs/reviews/`. Each blocking finding is verified in the code and gets a written outcome, as `docs/triage.md` says. Only then is code changed, and `make check` runs again.
 6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
 7. On a remote, CI runs `make check` and `make audit`.
@@ -46,6 +46,7 @@ make check
 | `.claude/settings.json` | Denies the agent secret files and the usual destructive commands. |
 | `.claude/agents/reviewer.md` | A reviewer whose tools are Read, Grep and Glob, so it cannot change what it reviews. |
 | `.claude/agents/go-reviewer.md` | A second read-only reviewer for Go code, because the developer is new to Go: it names the Go behaviour behind each finding and gives a test to confirm it. |
+| `.claude/agents/vue-reviewer.md` | A read-only reviewer for Vue code, asked for by the developer: it names the Vue behaviour behind each finding and how to confirm it. |
 | `.claude/skills/review-change/SKILL.md` | Tells the working session how to build a neutral packet, start the reviewers and save their replies. |
 | `CLAUDE.md` | The commands, hazards and limits an agent needs in every session, in under 60 lines. |
 | `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
@@ -74,6 +75,7 @@ make check
 - The same rule is sometimes written in more than one file here. When they disagree, the script is right.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
 - The Go reviewer reads code. `make backend` compiles and tests the Go in `backend/`, and nothing else.
+- The Vue reviewer reads code too, and nothing runs the Vue it reviews: `frontend` is still a stub.
 - `make audit` reports a vulnerability only when non-test code can reach the affected function, and only for what the database knows on that day. A vulnerable module that only tests use is not reported. It fails without a network connection.
 
 ## Untested

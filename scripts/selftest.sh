@@ -133,7 +133,7 @@ edit .claude/agents/go-reviewer.md sed 's/review-contract/some-other-file/g'
 must_fail 'does not point to docs/review-contract.md' hygiene
 
 fresh
-rm .claude/agents/reviewer.md .claude/agents/go-reviewer.md
+rm .claude/agents/*.md
 must_fail 'stays read-only' hygiene
 
 # Claude Code also loads agents from subfolders.

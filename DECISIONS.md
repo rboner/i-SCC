@@ -144,6 +144,14 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Its list of places to look is short on purpose. Add an item only after a finding of that kind proved true in triage. Remove an item when a tool in `make backend` takes it over.
 - At that point Go was not installed, so the samples had not been compiled or run. They were run later the same day with the pinned Go image: both samples compile, the planted one passes its own tests, and the Go reviewer's two "Confirm" tests fail as it said, one of them with `fatal error: concurrent map writes`. The Go facts in the prompt were checked against go.dev on 2026-12-23 (FAQ, language specification, Go 1.6 and 1.22 release notes).
 
+### 2026-12-23 A reviewer for Vue
+
+- Decision: `.claude/agents/vue-reviewer.md`, started by the `review-change` skill next to `reviewer` when a change touches a `.vue` file. Same contract, same packet, read-only.
+- Reason: the developer asked for it on 2026-12-23, "the same way" as the Go reviewer. The frontend of the next project is Vue.
+- Its list of places to look follows the same rule as the Go one: add an item only after a finding of that kind proved true, remove one when a tool in `make frontend` takes it over. The items were checked against the Vue documentation on 2026-12-23 (reactivity fundamentals, watchers, list rendering, props, lifecycle, computed, security). Vue 3.5.48 was the current release.
+- The trigger is `.vue` files only. A store or composable in a plain `.ts` file is read when a changed component uses it, and is not a trigger by itself.
+- Not done: nothing was rendered or run. Vue is not installed, and `frontend` is a stub. The acceptance runs are by reading.
+
 ### 2026-12-23 A blocking finding says how to confirm it
 
 - Decision: the contract asks for a "Confirm" part in every blocking finding: a command or a short test.
