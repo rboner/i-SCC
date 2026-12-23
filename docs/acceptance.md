@@ -213,3 +213,19 @@ While the tool-pin check was being added, an older self-test case started to fai
 The change was reviewed before it went into `main`: two blocking findings and one advisory one, all reproduced. Record and triage: `docs/reviews/2026-12-23-make-audit.md`. After the fixes the self-test has 48 cases. One of them reads the arguments the stub `docker` was called with, because no stub case could otherwise tell whether the scanner ran.
 
 Not verified: the `make audit` step in CI, and the audit on a real backend with its own modules. Known limit: a vulnerability that only test code reaches is not reported.
+
+## 12. External verification
+
+On 2026-12-23 the session that started this work had the repository checked independently and passed on one finding of high severity, fourteen of medium and seventeen of low. Each was checked on the tip of that moment before anything changed. The triage, the review of the resulting changes, and a table of finding, outcome and commit are in `docs/reviews/2026-12-23-external-verification.md`.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| The high finding: `color.ui=always` in the repository's git config | A staged fake key, and one committed on a branch, in a scratch clone | Reproduced: the scan read nothing and printed `secrets: ok`. After the fix the key is reported. Two self-test cases, for `color.ui` and `color.diff` |
+| A key that exists only in a merge commit | The history scan in a scratch clone | Reproduced: `secrets: ok (history)`. After the fix the key is reported in the merge commit |
+| `.gitleaksignore` | A fingerprint in that file | Reproduced: the staged key was no longer reported. The scan now refuses to run |
+| Makefile wiring and the area stub | `hygiene` dropped from `precommit`; the stub's exit code changed; `frontend` not phony | Reproduced, each passed. The self-test now has cases that go through `make` |
+| Thirteen guards disabled one at a time | The self-test in a scratch copy, once per guard | Every one was noticed by at least one case |
+| The new guard does not block a harmless commit | Only a `package-lock.json` staged, then only an SVG | Passed. The scan reads 42 and 75 bytes and passes |
+| `make check` after all changes | `make check` on the branch | Passed, `selftest: ok (79 cases)` |
+
+Six findings became limits instead of fixes. The README's "Limits" section lists them.

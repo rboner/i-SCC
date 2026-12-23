@@ -221,3 +221,60 @@ Written before any further change.
 
 #### After that triage
 - Tests first: the two folder names failed against the unfixed check and pass after the fix. The `image:` case and the `color.diff` case passed at once, because those findings were missing cases.
+
+## Finding, outcome, commit
+
+The triage itself is commit `2605f65`. It was committed before any change.
+
+| Finding | Outcome | Commit |
+| :- | :- | :- |
+| 1 forced colours blind the scan | accept | `7f4d20a`, second colour case in `11b89de` |
+| 2 unlisted image | first half already fixed in `b6ba014`; second half accept | `7f4d20a`, `image:` case in `11b89de` |
+| 3 key only in a merge commit | accept | `7f4d20a` |
+| 4 a fix is covered by the review before it | accept, different fix: one sentence in `docs/triage.md` | `7f4d20a` |
+| 5 documents claim more coverage than exists | accept, different fix: claims lowered | `7f4d20a` |
+| 6 files git treats as binary | accept, different fix: limit in the README | `7f4d20a` |
+| 7 `.gitleaksignore` | accept, different fix: the scan refuses to run | `7f4d20a` |
+| 8 paths the scanner skips | accept, different fix: limit in the README | `7f4d20a` |
+| 9 `.env.example` below the root | accept | `7f4d20a`, completed in `11b89de` |
+| 10 Makefile wiring | accept | `7f4d20a` |
+| 11 history scan can stop scanning history | accept | `7f4d20a` |
+| 12 area stub | accept | `7f4d20a` |
+| 13 four tracked-secret patterns | accept | `7f4d20a` |
+| 14 two branches of the scan script | accept | `7f4d20a` |
+| 15 missing `--redact` | accept | `7f4d20a` |
+| a, b, c acceptance record | accept, different fix: a note, and the self-test prints its count | `7f4d20a` |
+| d untracked key file | accept, different fix: limit | `7f4d20a` |
+| e eight lines by review | discard | none |
+| f no place for decisions in the reply | accept | `7f4d20a` |
+| g reasons missing in `DECISIONS.md` | accept, different fix: one entry | `7f4d20a` |
+| h records do not match | unclear: no statement named | none |
+| i the same rule in several places | accept, different fix: limit | `7f4d20a` |
+| j `jq` | accept | `7f4d20a` |
+| k staged-only change | accept | `7f4d20a` |
+| l cherry-pick and clean merge | accept, different fix: limit | `7f4d20a` |
+| m quoted file names | first half accept; second half no longer true | `7f4d20a` |
+| n misleading self-test messages | unclear: no message named | none |
+| o self-test that ran no case | accept; the ignored-failure half is a limit | `7f4d20a`, limit line in `11b89de` |
+| p smaller hygiene branches | accept, different fix: limit | `7f4d20a` |
+| q deny rules | accept, different fix: limit | `7f4d20a` |
+
+The review of these changes and the fixes for its two findings are commits `924a45f` and `11b89de`.
+
+Thirteen guards were then disabled one at a time in a scratch copy of the tree at `7f4d20a`, and the self-test was run each time. Every one was noticed:
+
+| Guard disabled | Self-test |
+| :- | :- |
+| colours not switched off | 1 failing case(s) |
+| read-nothing guard disabled | 2 failing case(s) |
+| merge option removed | 1 failing case(s) |
+| ignore-file refusal disabled | 1 failing case(s) |
+| redact removed | 1 failing case(s) |
+| usage exits 0 | 1 failing case(s) |
+| outside-index branch exits 0 | 1 failing case(s) |
+| hygiene dropped from precommit | 2 failing case(s) |
+| hygiene failure ignored | 1 failing case(s) |
+| history scan dropped from check | 1 failing case(s) |
+| frontend stub exits 0 | 1 failing case(s) |
+| areas not phony | 2 failing case(s) |
+| nested .env.example not checked | 1 failing case(s) |
