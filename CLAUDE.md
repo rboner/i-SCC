@@ -8,7 +8,7 @@ Working rules for agents in this repository. There is no product code yet. The r
 - `make hooks`: installs the commit hook. Needed once per clone; `make check` fails until it is done.
 - `make precommit`: what the commit hook runs (hygiene, secret scan of staged changes).
 
-The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet` and the tests with the race detector from a pinned Docker image, so Go is not installed on the host. It fails if `backend/` has no `go.mod` or no test. `frontend` has no checks yet: if you create `frontend/`, wire its format, lint, type check and test commands into the Makefile in the same change. `make check` fails until you do.
+The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet` and the tests with the race detector from a pinned Docker image, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. `frontend` has no checks yet: if you create `frontend/`, wire its format, lint, type check and test commands into the Makefile in the same change. `make check` fails until you do.
 
 ## Hazards
 

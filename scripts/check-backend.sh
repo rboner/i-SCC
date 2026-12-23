@@ -20,9 +20,10 @@ if [ ! -f "$dir/go.mod" ]; then
   echo "backend: FAIL: backend/ exists but has no go.mod, so the Go tools have nothing to check." >&2
   exit 1
 fi
-# go test passes when there is nothing to test.
-if [ -z "$(find "$dir" -name '*_test.go' | head -n 1)" ]; then
-  echo "backend: FAIL: backend/ has no _test.go file, so go test would pass without testing anything." >&2
+# ./... does not enter a nested module, so its code would go unchecked.
+nested=$(find "$dir" -mindepth 2 -name go.mod -not -path '*/testdata/*' | head -n 1)
+if [ -n "$nested" ]; then
+  echo "backend: FAIL: backend/ has a second go.mod at ${nested#"$top"/}. The Go tools would not check that module." >&2
   exit 1
 fi
 
@@ -39,7 +40,17 @@ docker run --rm \
       echo "$unformatted"
       exit 1
     fi
-    go vet ./... && go test -race ./...
+    go vet ./... || exit 1
+    # go test exits 0 when it finds nothing to run, and a test file is not a
+    # test: it can be empty, behind a build tag or in a testdata folder.
+    # So ask Go which tests it finds.
+    tests=$(go test -race -list "^Test" ./...) || exit 1
+    if ! printf "%s\n" "$tests" | grep -q "^Test"; then
+      echo "go test: found no test in backend/"
+      exit 1
+    fi
+    # -count=1 runs the tests every time instead of replaying a stored result.
+    go test -race -count=1 ./...
   ' || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "backend: FAIL: the Go checks failed (exit $rc). If nothing above names gofmt, vet or a test, check that Docker is running." >&2

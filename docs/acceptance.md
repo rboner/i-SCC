@@ -96,7 +96,7 @@ Not verified here: starting the reviewer from an interactive session. By hand: o
 | Done when | What was run | Result |
 | :- | :- | :- |
 | The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
-| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 27 decisions and 11 agent mistakes, counting the later additions |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 27 decisions and 12 agent mistakes, counting the later additions |
 
 ## 6. Least privilege and secrets
 
@@ -172,11 +172,14 @@ Added on 2026-12-23 after the developer approved it. Go runs from `golang:1.27.5
 | A vet error fails | A wrong format verb, later a self-assignment | Passed. Exit 1, `self-assignment of n to n` |
 | A data race fails | A test that asserts nothing and increments a shared counter from 50 goroutines | Passed. Exit 1, `WARNING: DATA RACE` |
 | A `go.mod` that asks for a newer Go fails | `go 1.99` in `go.mod` | Passed. Exit 1, `go.mod requires go >= 1.99 (running go 1.27.5; GOTOOLCHAIN=local)`. Nothing was downloaded |
-| No `go.mod`, no tests, Docker unreachable | Self-test cases | Passed. Each fails with its own message |
+| No `go.mod`, a second `go.mod`, no test that Go finds, Docker unreachable | Self-test cases | Passed. Each fails with its own message. "No test" is tried with an empty test file and with a test file behind a build tag |
+| A second run runs the tests again | Self-test case: two runs, the second must not print `(cached)` | Passed |
 | `make check` without `backend/` | `make check` on the branch | Passed. `backend: no checks yet (backend/ does not exist)` and the summary still names `backend` |
 | The self-test notices a removed step | `go test -race` changed to `go test`; `go vet` removed; the `gofmt` test disabled; the self-test run each time | Passed after one correction. The first vet case kept passing without `go vet`, see "Agent mistakes" in `DECISIONS.md`. With the corrected case, each of the three removals makes the self-test fail |
 
-The self-test now has 36 cases: 19 for hygiene, 5 for the scan script with a stub `docker`, 4 with the real scanner, and 8 for the backend check, 4 of them with the real Go toolchain.
+The self-test now has 39 cases: 20 for hygiene, 5 for the scan script with a stub `docker`, 4 with the real scanner, and 10 for the backend check, 6 of them with the real Go toolchain.
+
+The change was reviewed by both reviewers before it went into `main`: three blocking findings from the general reviewer, one from the Go reviewer (the same fault as one of the three), and two advisory ones. All were reproduced and accepted. Record and triage: `docs/reviews/2026-12-23-backend-go-checks.md`. After the fixes, `make check` was run with the fixture in place as a real `backend/`: it passed in 66 seconds, printed `backend: ok (gofmt, go vet, go test -race)`, and named only `frontend` as unchecked.
 
 The Go samples from section 9, rebuilt from the diffs in their review records and run with the same image:
 

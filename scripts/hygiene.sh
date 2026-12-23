@@ -62,10 +62,10 @@ elif [ "$(git config --get core.hooksPath || true)" != ".githooks" ] || [ ! -x .
 fi
 
 # Every pinned tool has an entry in docs/dependencies.md with the same pin.
-# A script that starts a container names its image in a line IMAGE='...'.
-# A pin that cannot be read is a failure, not a skipped check.
+# A script that starts a container, or has an IMAGE= line, names its image in a
+# line IMAGE='...'. A pin that cannot be read is a failure, not a skipped check.
 images=""
-for script in $(grep -l 'docker[ ]run' scripts/*.sh); do
+for script in $(grep -rlE '^IMAGE=|docker[ ]+(container[ ]+)?run' scripts --include='*.sh'); do
   image=$(sed -n "s/^IMAGE='\(.*\)'$/\1/p" "$script")
   [ -n "$image" ] || bad "no image pin found in $script. Expected a line IMAGE='...'"
   images="$images $image"

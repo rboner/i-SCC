@@ -107,3 +107,10 @@ Written before any code was changed. Every blocking finding was reproduced by ru
 
 ### What this run says about the Go reviewer
 - This time it found something the other reviewer did not: test results replayed from the cache. Both found the empty-test gap. Only the general reviewer found the two faults in the shell scripts.
+
+## After the triage
+
+- Tests first: the self-test got cases for an empty test file, a test file behind a build tag, a nested module, a second run that must not print `(cached)`, and no script that starts a container. Run against the unfixed scripts, the first four failed. The last passed at once, because that finding was a missing case and not a fault.
+- After the fixes all cases pass. With the test listing disabled, with `-count=1` removed and with the nested-module check disabled, the self-test failed each time.
+- Finding 1 was confirmed the reviewer's way after the fix: with the fixture in place as a real `backend/`, `make check` passed, ran the Go checks on it, and named only `frontend` as unchecked.
+- While this record was being committed, the history scan failed once more with "Permission denied", for the outside reason described in `DECISIONS.md`. This time the commit did not happen until the check passed.

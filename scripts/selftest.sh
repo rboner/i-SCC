@@ -13,10 +13,12 @@ trap 'rm -rf "$tmp"' EXIT
 repo=$tmp/repo
 fail=0
 
-# A fresh copy of the working tree (tracked and untracked files, nothing ignored).
+# A fresh copy of the working tree: tracked and untracked files, nothing ignored,
+# and without the product folders. These tests are about the check scripts, and
+# the backend cases below need to start with no backend/ at all.
 fresh() {
   rm -rf "$repo" && mkdir "$repo"
-  (cd "$src" && git ls-files -z -co --exclude-standard | tar --null -T - -cf - 2>/dev/null) | (cd "$repo" && tar -xf -)
+  (cd "$src" && git ls-files -z -co --exclude-standard -- . ':(exclude)backend' ':(exclude)frontend' | tar --null -T - -cf - 2>/dev/null) | (cd "$repo" && tar -xf -)
   cd "$repo" || exit 1
   git init -q .
   git config user.name selftest
@@ -142,6 +144,12 @@ fresh
 edit docs/dependencies.md grep -v 'golang:'
 must_fail 'has no entry' hygiene
 
+# No script starts a container any more: that must not count as "all pins recorded".
+fresh
+edit scripts/secret-scan.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/'
+edit scripts/check-backend.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/'
+must_fail 'no script with a pinned image' hygiene
+
 fresh
 edit .github/workflows/check.yml sed 's/\(uses: [^@]*@\)[0-9a-f]*/\10000000/'
 must_fail 'has no entry' hygiene
@@ -199,15 +207,29 @@ mkdir backend
 must_fail 'no go.mod' sh scripts/check-backend.sh
 
 backend_fixture
-rm backend/notes_test.go
-must_fail 'no _test.go' sh scripts/check-backend.sh
+mkdir backend/tools
+printf 'module example.invalid/tools\n\ngo 1.27\n' >backend/tools/go.mod
+must_fail 'second go.mod' sh scripts/check-backend.sh
 
 backend_fixture
 must_fail 'the Go checks failed' env STUB_OUT='Cannot connect to the Docker daemon' STUB_RC=1 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh
 
 # The rest runs the real Go toolchain.
+# A second run must run the tests again, not replay a stored result.
 backend_fixture
-must_pass sh scripts/check-backend.sh
+must_pass sh -c 'sh scripts/check-backend.sh && ! sh scripts/check-backend.sh | grep -q "(cached)"'
+
+# A test file is not a test. Two ways to have one and still test nothing.
+backend_fixture
+echo 'package notes' >backend/notes_test.go
+must_fail 'found no test' sh scripts/check-backend.sh
+
+backend_fixture
+{
+  printf '//go:build integration\n\n'
+  cat scripts/testdata/gomod/notes_test.go
+} >backend/notes_test.go
+must_fail 'found no test' sh scripts/check-backend.sh
 
 backend_fixture
 printf 'package notes\n\nfunc   Unformatted( ) int {\nreturn 1\n}\n' >backend/unformatted.go

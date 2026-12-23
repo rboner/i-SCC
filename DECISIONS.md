@@ -87,7 +87,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 ### 2026-12-23 Every pin needs a line in `docs/dependencies.md`
 
-- Decision: `scripts/hygiene.sh` fails when an image pinned in `scripts/` or an action pinned in a workflow has no line with the same pin.
+- Decision: `scripts/hygiene.sh` fails when an image pinned in `scripts/` or an action pinned in a workflow has no line with the same pin. A script counts when it has an `IMAGE=` line or starts a container, in subfolders too.
 - Reason: it makes the package rule a check for the two kinds of dependency that exist today, and a version bump forces a look at the entry.
 - Limit: package manifests are not covered until a language is chosen.
 
@@ -169,14 +169,17 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Why this image: the default variant ships a C compiler, which the race detector needs. It also sets `GOTOOLCHAIN=local`, so a `go.mod` that asks for a newer Go fails instead of downloading one. Checked: `go 1.99` in `go.mod` ends with "go.mod requires go >= 1.99".
 - The source is mounted read-only. The network stays on, unlike the secret scan, because Go has to download modules once a dependency exists. `go.sum` pins what it may download.
 - Two Docker volumes keep the module cache and the build cache. A cold run took 46 seconds here, a warm one 3.
-- It fails when `backend/` has no `go.mod` or no `_test.go` file, because `go test` passes when there is nothing to test.
+- It fails when `backend/` has no `go.mod`, and when Go finds no test, because `go test` exits 0 when it has nothing to run. The script asks Go with `go test -list`. A first version looked for a `_test.go` file, which an empty file or a build tag satisfies. Found by both reviewers.
+- It refuses a second `go.mod` below `backend/`, outside `testdata/`, because `./...` does not enter a nested module.
+- Tests run with `-count=1`. Without it Go replays a stored result while the code is unchanged, so a data race that shows up only sometimes would get one chance. Found by the Go reviewer.
 - Not added: a linter beyond `go vet` (staticcheck or golangci-lint) and `govulncheck`. Each is a further download and a dependency entry. Open decision for the developer.
 
 ### 2026-12-23 The self-test uses a real Go module
 
 - Decision: `scripts/testdata/gomod/` holds a three-file Go module. The self-test copies it to `backend/` in a temporary copy and breaks it four ways: unformatted code, a vet error, a data race, and no tests.
 - Reason: the failing paths of the Go checks sit inside the container, where a stub `docker` cannot reach them.
-- Known cost: `make check` went from about ten seconds to about half a minute. The commit hook is unchanged.
+- The temporary copy leaves out `backend/` and `frontend/`. The first version copied them, so the self-test would have failed as soon as a real `backend/` existed. Found by the review.
+- Known cost: `make check` went from about ten seconds to about a minute. The commit hook is unchanged.
 
 ### 2026-12-23 No Claude Code hooks
 
@@ -238,6 +241,12 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - What: the agent wrote the reviewed range into `docs/reviews/2026-12-23-go-reviewer.md` with a commit hash it had typed, not read. No such commit existed.
 - Caught by: the next command printed the real hash.
 - Changed: the record is corrected, and `CLAUDE.md` has a hazard line: copy hashes, versions and digests from command output.
+
+### 2026-12-23 Two guards were written for the repository as it is today
+
+- What: the self-test copied the whole working tree and assumed it had no `backend/`, and the backend check took a `_test.go` file as proof that tests exist. Both hold for this repository now and fail for the project it is meant for.
+- Caught by: the review of the change. Each was reproduced with the reviewer's own command.
+- Changed: the copy leaves out the product folders, and the check asks Go which tests it finds. `make check` was then run with a real `backend/` in place.
 
 ### 2026-12-23 A self-test case for `go vet` passed without `go vet`
 
