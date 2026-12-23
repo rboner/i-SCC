@@ -50,3 +50,7 @@ Written before any code was changed.
 ### Advisory findings
 - 2 (a hook after a top-level `await` in `<script setup>`): acted on. The Vue documentation allows a top-level `await` there, and its lifecycle guide gives a timer callback as the example of a hook registered too late. The item now names a callback and a nested function, and no longer every `await`.
 - 3 (the reviewer does not start for a changed Vue version): acted on. The skill also starts it when `vue` changes in a `package.json` or its lockfile. Plain `.ts` files stay a recorded gap.
+
+## After the triage
+
+- The three changes are in the commit after this record. They change a prompt and the skill, which no self-test case can exercise. The next real Vue change is their test.

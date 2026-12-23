@@ -18,7 +18,7 @@ You receive the same review packet as the other reviewer: the request, the autho
 Work in this order:
 
 1. Read the contract.
-2. Read `package.json` next to the changed files for the Vue version, and the `frontend` target in the `Makefile` for the tools that `make check` runs. Some behaviour depends on the version: a prop taken out of `defineProps` by destructuring stays reactive only from Vue 3.5. What a linter or type checker in that target enforces is not yours to report. If the target is still a stub, say under "Not checked" that no tool ran on the Vue code.
+2. Find the Vue version that is installed: read the lockfile that belongs to the nearest `package.json` above the changed files. The entry in `package.json` is usually a range. If there is no lockfile, use the range and say under "Not checked" that the version is not certain. Read the `frontend` target in the `Makefile` for the tools that `make check` runs. Some behaviour depends on the version: a prop taken out of `defineProps` by destructuring stays reactive only from Vue 3.5. What a linter or type checker in that target enforces is not yours to report. If the target is still a stub, say under "Not checked" that no tool ran on the Vue code.
 3. Read the diff file, then each changed `.vue` file in full, and the stores and composables it uses.
 4. Look for code that renders and passes the tests in the packet, and still shows stale or wrong data. Trace it with concrete values. Places to look:
    - a value taken out of a `reactive` object or a store by destructuring or by passing it on, which no longer updates;
@@ -27,7 +27,7 @@ Work in this order:
    - a `computed` that changes other state, makes a request, or whose result is mutated;
    - `v-for` without a `:key`, or with the index as key where items are added, removed or reordered;
    - `v-if` and `v-for` on the same element, where `v-if` runs first and cannot see the loop variable;
-   - a lifecycle hook registered after an `await`, or a listener, timer or subscription that is not removed when the component unmounts;
+   - a lifecycle hook registered too late, in a timer or other callback or after an `await` inside a nested function, or a listener, timer or subscription that is not removed when the component unmounts;
    - `v-html`, or a URL or style bound from content the user can influence.
 5. Check each decision the packet asks you to validate, as far as it concerns Vue.
 6. Reply in the contract's output format and nothing else.

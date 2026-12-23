@@ -11,7 +11,7 @@ A reviewer starts with no session history and can only read files. It judges the
 2. Write the diff to a file, because the reviewer cannot run git. `.review/` is ignored by git.
    - Committed work: `mkdir -p .review && git diff <base>..HEAD > .review/change.diff`
    - Uncommitted work: stage the change with `git add <paths>`, then `mkdir -p .review && git diff --cached > .review/change.diff`
-3. Start the `reviewer` subagent with the Agent tool. If the diff touches a `.go` file, `go.mod` or `go.sum`, start the `go-reviewer` subagent as well. If it touches a `.vue` file, start the `vue-reviewer` subagent as well. Start them all in the same message, so that none sees another's reply. Use these agent types, never a fork of this conversation. Send each of them this packet and nothing else:
+3. Start the `reviewer` subagent with the Agent tool. If the diff touches a `.go` file, `go.mod` or `go.sum`, start the `go-reviewer` subagent as well. If it touches a `.vue` file, or changes `vue` in a `package.json` or its lockfile, start the `vue-reviewer` subagent as well. Start them all in the same message, so that none sees another's reply. Use these agent types, never a fork of this conversation. Send each of them this packet and nothing else:
 
    ```
    Request: <what was asked, in the requester's words>

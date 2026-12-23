@@ -149,7 +149,8 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Decision: `.claude/agents/vue-reviewer.md`, started by the `review-change` skill next to `reviewer` when a change touches a `.vue` file. Same contract, same packet, read-only.
 - Reason: the developer asked for it on 2026-12-23, "the same way" as the Go reviewer. The frontend of the next project is Vue.
 - Its list of places to look follows the same rule as the Go one: add an item only after a finding of that kind proved true, remove one when a tool in `make frontend` takes it over. The items were checked against the Vue documentation on 2026-12-23 (reactivity fundamentals, watchers, list rendering, props, lifecycle, computed, security). Vue 3.5.48 was the current release.
-- The trigger is `.vue` files only. A store or composable in a plain `.ts` file is read when a changed component uses it, and is not a trigger by itself.
+- The trigger is a `.vue` file, or a changed `vue` version in a `package.json` or its lockfile. A store or composable in a plain `.ts` file is read when a changed component uses it, and is not a trigger by itself.
+- It reads the installed Vue version from the lockfile, because the entry in `package.json` is a range. Found by the review of this change.
 - Not done: nothing was rendered or run. Vue is not installed, and `frontend` is a stub. The acceptance runs are by reading.
 
 ### 2026-12-23 A blocking finding says how to confirm it
