@@ -254,3 +254,22 @@ At that point nothing had been run. Later the same day the developer approved th
 | The planted sample with a filter that returns every note | Its own 2 tests still passed, which is finding 4 |
 
 Nothing was added to the repository for these runs. The Node image and the packages are not dependencies of the harness.
+
+## 14. `make frontend`
+
+Added on 2026-12-23 after the developer approved it. Node runs from `node:22.24.0-slim`, pinned by digest. The real runs used a Vue 3.5.48 and TypeScript project in a scratch folder outside the repository, with prettier 3.10.3, eslint 9.39.5, vue-tsc 2.2.12 and vitest 2.1.9, as its lockfile resolved them.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| A clean project passes | `sh scripts/check-frontend.sh` in the scratch project | Passed. `frontend: ok (format:check lint typecheck test)`, 8.6 seconds with a warm npm cache |
+| An unformatted file fails | A file with wrong spacing | Passed. Exit 1 in `format:check` |
+| A lint error fails | An unused variable, in a file that passes the format step | Passed. Exit 1 in `lint`, `@typescript-eslint/no-unused-vars` |
+| A type error fails | A string assigned to a `number` | Passed. Exit 1 in `typecheck`, `error TS2322` |
+| A failing test fails | `expect(1).toBe(2)` | Passed. Exit 1 in `test` |
+| No `frontend/`, no `package.json`, no lockfile, each of the four scripts missing, Docker failing | Self-test cases | Passed, each with its own message |
+| The self-test notices a removed part | The script check disabled; the exit code ignored; `npm ci` removed | Passed. 4, 1 and 1 failing cases |
+| `make check` without `frontend/` | `make check` on the branch | Passed. `frontend: no checks yet (frontend/ does not exist)` |
+
+The first attempt at the lint, type and test cases proved nothing: all three stopped in the format step. See "Agent mistakes" in `DECISIONS.md`.
+
+Not verified: the real tools as part of `make check`. The self-test uses a stub `docker` for this script, so a real frontend is first checked when `frontend/` exists.

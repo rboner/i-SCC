@@ -14,6 +14,8 @@ Then pin it (commit the lockfile, or pin a tag with its digest or commit) and ad
 
 `make check` fails when one of these has no line here with the same pin: an image or a Go tool that a script names (`IMAGE=`, `GO_TOOL=`), and an action or a container image that a workflow names (`uses:`, `container:`, `image:`). Dependencies in package manifests are not checked that way yet.
 
+The frontend is an npm project in `frontend/`. Commit `package-lock.json` with `package.json`: `make frontend` fails without it. Each package still gets its line below.
+
 The backend is Go. Commit `go.sum` with `go.mod`. After adding or updating a Go module, run `make audit`: it fails when the code can reach a function with a known vulnerability.
 
 ## Entries
@@ -24,5 +26,6 @@ The backend is Go. Commit `go.sum` with `go.mod`. After adding or updating a Go 
 | actions/checkout, GitHub action | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1) | Checks out the repository in CI | 2026-12-23: owned by the `actions` organisation on GitHub; MIT; not archived, release 2026-07-20; needed because CI cannot run `make check` without the code |
 | Go toolchain, container image | `golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a` | `gofmt`, `go vet` and `go test -race` for `backend/`, without installing Go | 2026-12-23: `golang` in Docker Hub's `library` namespace, built from `docker-library/golang`; Go 1.27.5 is the current release on go.dev; Go and the image source are BSD-3-Clause; image updated 2026-12-20; needed because Go is not installed and the backend is Go |
 | govulncheck, Go tool | `golang.org/x/vuln/cmd/govulncheck@v1.11.0` | `make audit`: known vulnerabilities in the Go modules the backend uses | 2026-12-23: v1.11.0 is the latest version on proxy.golang.org, dated 2026-12-10, from `go.googlesource.com/vuln`, mirrored at `golang/vuln`; BSD-3-Clause; not archived; `go run` verifies the download against the Go checksum database; needed because the design asks for an audit command once the backend language is chosen |
+| Node.js, container image | `node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e` | `npm ci` and the frontend's own check scripts, without installing Node or the tools on the host | 2026-12-23: `node` in Docker Hub's `library` namespace, built from `nodejs/docker-node`, MIT, not archived; image updated 2026-12-19; the image reports Node v22.24.0; needed because the frontend's tools run on Node |
 
 Prerequisites that this setup uses but does not add: git, GNU Make, Docker, `jq`.

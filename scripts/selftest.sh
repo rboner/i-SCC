@@ -182,8 +182,9 @@ must_fail 'no tool pin' hygiene
 
 # No script starts a container any more: that must not count as "all pins recorded".
 fresh
-edit scripts/secret-scan.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/'
-edit scripts/check-backend.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/; s/^GO_TOOL=/go_tool=/'
+for script in scripts/secret-scan.sh scripts/check-backend.sh scripts/check-frontend.sh; do
+  edit "$script" sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/; s/^GO_TOOL=/go_tool=/'
+done
 must_fail 'no script with a pinned image' hygiene
 
 fresh
@@ -294,7 +295,7 @@ must_fail 'secrets: FAIL (history)' sh scripts/secret-scan.sh history
 
 fresh
 make -n check >"$tmp/plan" 2>&1
-for step in 'scripts/hygiene.sh' 'secret-scan.sh staged' 'scripts/selftest.sh' 'secret-scan.sh history' 'scripts/check-backend.sh' 'frontend/ exists'; do
+for step in 'scripts/hygiene.sh' 'secret-scan.sh staged' 'scripts/selftest.sh' 'secret-scan.sh history' 'scripts/check-backend.sh' 'scripts/check-frontend.sh'; do
   must_pass grep -q -F "$step" "$tmp/plan"
 done
 
@@ -303,10 +304,10 @@ echo dummy >.env
 git add -f .env
 must_fail 'secret files are tracked' env -u CI make precommit
 
-# The stub for an area without checks. It also fails when the target is not phony.
+# An area folder without its project file. This also fails when the target is not phony.
 fresh
 mkdir frontend backend
-must_fail 'runs no checks' make frontend
+must_fail 'no package.json' make frontend
 must_fail 'no go.mod' make backend
 must_fail 'no go.mod' make audit
 
@@ -334,6 +335,39 @@ must_fail 'second go.mod' sh scripts/check-backend.sh
 
 backend_fixture
 must_fail 'the Go checks failed' env STUB_OUT='Cannot connect to the Docker daemon' STUB_RC=1 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh
+
+# --- check-frontend.sh ---
+
+# A frontend/ with a manifest, a lockfile and the four scripts. Nothing is installed.
+frontend_fixture() {
+  fresh
+  mkdir frontend
+  echo '{"scripts":{"format:check":"a","lint":"b","typecheck":"c","test":"d"}}' >frontend/package.json
+  echo '{}' >frontend/package-lock.json
+}
+front_stub() { STUB_OUT=$1 STUB_RC=$2 PATH="$tmp/stub:$PATH" sh scripts/check-frontend.sh; }
+
+fresh
+must_pass sh -c 'sh scripts/check-frontend.sh | grep -q "frontend/ does not exist"'
+
+frontend_fixture
+rm frontend/package-lock.json
+must_fail 'no package-lock.json' sh scripts/check-frontend.sh
+
+# Every one of the four scripts has to be defined, or its step would be skipped.
+for step in format:check lint typecheck test; do
+  frontend_fixture
+  edit frontend/package.json jq --arg s "$step" 'del(.scripts[$s])'
+  must_fail "no \"$step\" script" sh scripts/check-frontend.sh
+done
+
+frontend_fixture
+must_pass front_stub 'ok' 0
+# The stub cannot tell what ran, so check what it was asked to run.
+for word in 'npm ci' 'format:check lint typecheck test' 'npm run'; do
+  must_pass grep -q -F "$word" "$tmp/stub/args"
+done
+must_fail 'a frontend check failed' front_stub 'npm error' 1
 
 # The audit: its exit code decides, whatever the scanner printed.
 fresh

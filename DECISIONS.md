@@ -49,7 +49,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 - Decision: `make backend` and `make frontend` are stubs. They print that nothing is checked while the folder is missing, and fail once `backend/` or `frontend/` exists and the stub is still there.
 - Reason: the language is not chosen, and a skeleton that keeps printing "ok" after code arrives is a check that passes without checking.
-- Later the same day `backend` got real checks, see "The backend is Go". `frontend` is still a stub.
+- Later the same day `backend` got real checks, see "The backend is Go", and then `frontend`, see "`make frontend` runs the frontend's own scripts". No stub is left.
 - Assumption: the next project uses those two folder names. Rename `AREAS` in the Makefile if not.
 
 ### 2026-12-23 Checks never see `ANTHROPIC_API_KEY`
@@ -224,6 +224,17 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 - These rules in `CLAUDE.md` have no entry of their own here because the approved design is their reason: one independent review per change, written triage before a fix, the list of cases in which the agent stops and asks, and the duty to record decisions and mistakes. See "Goals" and pieces 2 to 5 of `docs/superpowers/specs/2026-12-23-agent-harness-design.md`.
 
+### 2026-12-23 `make frontend` runs the frontend's own scripts
+
+- Decision: `scripts/check-frontend.sh` runs `npm ci` and then four npm scripts of `frontend/package.json`: `format:check`, `lint`, `typecheck` and `test`, from `node:22.24.0-slim` pinned by digest. The developer approved it on 2026-12-23.
+- Reason: unlike Go, the Vue tools are packages of the project. The project picks them and its lockfile pins them, so the harness only fixes the four names and the Node image.
+- It fails when `package.json`, `package-lock.json` or one of the four scripts is missing, because a step that is not defined would be skipped in silence.
+- The source is mounted read-only and copied inside the container, because `npm ci` writes `node_modules` beside `package.json`. A `node_modules` folder on the host is left out of the copy.
+- Proven on a real Vue 3.5 and TypeScript project in a scratch folder, with prettier, eslint, vue-tsc and vitest: it passed in about nine seconds, and an unformatted file, an unused variable, a type error and a failing test each failed it.
+- No Vue fixture in the repository. Its lockfile alone would be thousands of lines, and its cases would make `make check` need the network. The self-test covers the script's own conditions with a stub `docker`. This is weaker than the Go side and the README says so.
+- Node 22 because the developer's machine has it. Node 26 is the newest long-term line. Open decision for the developer.
+- Limit: the script cannot tell a real `lint` from one that prints a line.
+
 ### 2026-12-23 No Claude Code hooks
 
 - Decision: no `hooks` in `.claude/settings.json`.
@@ -296,6 +307,12 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - What: the self-test copied the whole working tree and assumed it had no `backend/`, and the backend check took a `_test.go` file as proof that tests exist. Both hold for this repository now and fail for the project it is meant for.
 - Caught by: the review of the change. Each was reproduced with the reviewer's own command.
 - Changed: the copy leaves out the product folders, and the check asks Go which tests it finds. `make check` was then run with a real `backend/` in place.
+
+### 2026-12-23 Three failing cases failed for the wrong reason, and one passed
+
+- What: to prove the frontend check, the agent added a lint error, a type error and a failing test to the scratch project. All three failed, but in the format step, because the files were not formatted the way the project is. A second lint case, a `debugger` statement, passed, because that rule is not an error in the project's configuration.
+- Caught by: reading which step each run stopped in, not only its exit code.
+- Changed: the cases were rewritten to pass the format step and to use an unused variable. No rule added: the hazard line about seeing a case fail for its own reason already covers it.
 
 ### 2026-12-23 A self-test case for `go vet` passed without `go vet`
 

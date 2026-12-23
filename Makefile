@@ -17,7 +17,7 @@ SHELL := /bin/sh
 # No check sees a real API key. Tests use the fake model client.
 unexport ANTHROPIC_API_KEY
 
-# One target per product area. backend is Go. frontend is a stub until its folder exists.
+# One target per product area. backend is Go, frontend is an npm project.
 AREAS := backend frontend
 
 .PHONY: check precommit hooks audit hygiene selftest secrets-staged secrets-history $(AREAS)
@@ -53,13 +53,8 @@ backend:
 audit:
 	@sh scripts/check-backend.sh audit
 
-# Stub. While frontend/ does not exist, say that nothing is checked. Once it
-# exists, fail until this recipe is replaced with the real format, lint, type
-# check and test commands.
+# frontend/ is an npm project: npm ci, then its own format:check, lint,
+# typecheck and test scripts, from a pinned Node image. The script says so when
+# frontend/ does not exist.
 frontend:
-	@if [ -d "$@" ]; then \
-		echo "$@: FAIL: $@/ exists but 'make $@' runs no checks. Replace the stub in the Makefile." >&2; \
-		exit 1; \
-	else \
-		echo "$@: no checks yet ($@/ does not exist)"; \
-	fi
+	@sh scripts/check-frontend.sh
