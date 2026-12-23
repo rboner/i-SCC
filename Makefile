@@ -10,6 +10,9 @@
 
 SHELL := /bin/sh
 
+# No check sees a real API key. Tests use the fake model client.
+unexport ANTHROPIC_API_KEY
+
 # One target per product area. An area target is a stub until its folder exists.
 AREAS := backend frontend
 

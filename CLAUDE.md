@@ -1,0 +1,46 @@
+# CLAUDE.md
+
+Working rules for agents in this repository. There is no product code yet. The reason for each rule is in `DECISIONS.md`.
+
+## Commands
+
+- `make check`: every deterministic check. Run it before calling a change done.
+- `make hooks`: installs the commit hook. Needed once per clone; `make check` fails until it is done.
+- `make precommit`: what the commit hook runs (hygiene, secret scan of staged changes).
+
+`make check` names the areas that have no checks yet (`backend`, `frontend`). If you create one of those folders, wire its format, lint, type check and test commands into the Makefile in the same change. `make check` fails until you do.
+
+## Hazards
+
+Only things an agent actually got wrong here. Each has an entry under "Agent mistakes" in `DECISIONS.md`.
+
+- A denied tool call is an answer. Do not reach the same thing through a script or another tool.
+- A tool that exits 0 may have checked nothing. gitleaks does this when git cannot read the repository, so `scripts/secret-scan.sh` fails on its error line. Keep that guard, and prove the failing path of any new check.
+
+## Never
+
+- Read, print or edit `.env`, `.env.*`, `secrets/`, `*.pem` or `*.key`. Variable names go in `.env.example`, without values.
+- Run `git push`, `git commit --no-verify`, `git reset --hard`, `git clean` or `rm -rf`.
+- Call the real Claude API from a test. Model calls go through an interface with a fake implementation; `make` removes `ANTHROPIC_API_KEY` from the environment of every check.
+- Add an allowlist entry to `.gitleaks.toml` or weaken a check without a `DECISIONS.md` entry in the same commit.
+
+## Dependencies
+
+Before adding a package, image, CI action or tool, follow `docs/dependencies.md` and add its line there. `make check` fails on a pinned tool that has no line.
+
+## Review
+
+- Every change gets one independent review before it goes into `main`. Use the `review-change` skill.
+- What counts as a finding is defined in `docs/review-contract.md` and nowhere else.
+- Triage findings in writing, as `docs/triage.md` says, before changing code.
+
+## Stop and ask when
+
+- a secret or credential is needed;
+- a check fails and the only fix you see is to change the check;
+- the request conflicts with an approved design in `docs/superpowers/specs/`;
+- a review finding is still unclear after you tried to verify it.
+
+## Records
+
+`DECISIONS.md` gets a dated entry for every choice that had an alternative, and an "Agent mistakes" entry whenever an agent gets something wrong.

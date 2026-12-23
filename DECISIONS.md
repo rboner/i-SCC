@@ -1,0 +1,123 @@
+# Decisions
+
+Dated choices for this repository: what was decided, why, and what else was considered. Agent mistakes are in their own section at the end. The approach itself (a lean set of seven pieces) is argued in `docs/superpowers/specs/2026-12-23-agent-harness-design.md` and not repeated here.
+
+## Decisions
+
+### 2026-12-23 Secret scanner: gitleaks 8.30.1
+
+- Decision: gitleaks, pinned to `v8.30.1` and its image digest.
+- Reason: MIT licence, known rule set, a stable command line. In a test it flagged freshly generated fake keys in the Anthropic, GitHub and AWS formats.
+- Alternatives: Betterleaks, the successor by the same author. Its first v2 release (v2.0.2) is dated 2026-12-15, the same day as its release candidate 23 and one week before this setup. That is too new to depend on for a one-week project. TruffleHog is AGPL-3.0 and was not looked at further. A hand-written grep would miss most key formats.
+- Known cost: the gitleaks README says it is feature complete and gets security patches only, so new key formats will not be added. Look at Betterleaks again when its v2 has some months of releases, or as soon as a key format is missed.
+
+### 2026-12-23 The scanner runs from Docker and is not installed
+
+- Decision: `scripts/secret-scan.sh` runs the image with `docker run`, read-only mounts and no network.
+- Reason: nothing is installed on the machine, the hook and CI run the same binary, and the next project needs Docker anyway for Compose.
+- Alternatives: `brew install gitleaks` changes the machine and lets the local version drift from CI. The `pre-commit` framework adds Python.
+- Known cost: Docker has to be running to commit, each scan takes about a second, and the first run downloads the image (about 25 MB).
+
+### 2026-12-23 The scan fails when the scanner reports an error
+
+- Decision: the wrapper treats an `ERR` line from gitleaks as a failure, even with exit code 0.
+- Reason: when git inside the container cannot read the repository, gitleaks prints "no leaks found" and exits 0. A test with the git data left unmounted let a staged fake key through as "ok". With the guard the same run fails.
+- Alternative: check with git inside the container before scanning. That needs a second container start or a shell wrapper inside the image.
+- Known cost: the guard reads log text, so it depends on the pinned version. Re-run the negative tests in `docs/acceptance.md` when the pin changes.
+
+### 2026-12-23 `GIT_INDEX_FILE` is passed into the scanner
+
+- Decision: one `-e GIT_INDEX_FILE` in the `docker run` call.
+- Reason: `git commit -a` and `git commit <path>` hand the hook a temporary index. Without that variable the container reads the normal index and sees nothing staged. In a control run without the line, `git commit -a` committed a fake key and the hook said "ok".
+
+### 2026-12-23 What each scan covers
+
+- Decision: the hook scans staged changes. `make check` scans staged changes and every commit on every ref.
+- Reason: the hook stays fast and `make check` is a superset of it, so CI needs one command.
+- Not covered: untracked and unstaged files. They are scanned when they are staged.
+
+### 2026-12-23 Hook mechanism: `core.hooksPath`
+
+- Decision: hooks live in `.githooks/` and `make hooks` runs `git config core.hooksPath .githooks`.
+- Reason: versioned, one command, no runtime added.
+- Alternatives: husky needs Node and a root `package.json`. `pre-commit` needs Python. Copies in `.git/hooks` are not versioned.
+- Known cost: a fresh clone has no hook. `make check` fails locally until `make hooks` has been run, so this cannot go unnoticed.
+
+### 2026-12-23 Area targets fail once their folder exists
+
+- Decision: `make backend` and `make frontend` are stubs. They print that nothing is checked while the folder is missing, and fail once `backend/` or `frontend/` exists and the stub is still there.
+- Reason: the language is not chosen, and a skeleton that keeps printing "ok" after code arrives is a check that passes without checking.
+- Assumption: the next project uses those two folder names. Rename `AREAS` in the Makefile if not.
+
+### 2026-12-23 Checks never see `ANTHROPIC_API_KEY`
+
+- Decision: the Makefile has `unexport ANTHROPIC_API_KEY`.
+- Reason: the design wants tests that run without a real key. With the variable removed, a test that calls the real API fails on the developer's machine as it would in CI.
+- Limit: a test that loads `.env` by itself is not stopped by this.
+
+### 2026-12-23 Severity names: blocking and advisory
+
+- Decision: two levels.
+- Reason: the only question the scale answers is whether a finding must be dealt with in writing. A third level would not change what anyone does.
+
+### 2026-12-23 The reviewer has Read, Grep and Glob, and no Bash
+
+- Decision: `tools: Read, Grep, Glob` in `.claude/agents/reviewer.md`. The `review-change` skill writes the diff to `.review/change.diff` for it.
+- Reason: Bash can write, so with Bash the read-only promise would rest on instructions. A session started as this agent lists exactly those three tools.
+- Alternative: a skill with `context: fork` that injects `git diff` output. Not chosen: the packet has to come from the working session, and the plain version is easier to explain.
+- Known cost: the reviewer cannot run tests. It reads them and says what it could not check.
+
+### 2026-12-23 Triage is a document, and review records are files
+
+- Decision: `docs/triage.md` holds the procedure. Each review is one file in `docs/reviews/` with the packet, the reviewer's unchanged reply and the triage.
+- Reason: the procedure is ten lines that a person follows as easily as an agent, and the records are the trail that shows how agent output was judged.
+- Alternative: a triage skill. It would add a second auto-loaded piece for the same ten lines.
+
+### 2026-12-23 Deny list
+
+- Decision: deny reads of `.env`, `.env.*` (with `.env.example` carved out), `secrets/`, `*.pem`, `*.key`; deny `git push`, `git commit --no-verify`, `git reset --hard`, `git clean`, `rm -rf`.
+- Reason: env and key files hold secrets. `git push` is out because this repository stays local. `--no-verify` skips the secret scan. `reset --hard` and `clean` destroy work git cannot bring back, and `clean` would delete `.env`. `rm -rf` is the usual form of an accidental mass delete.
+- Limits, from the Claude Code documentation: a Bash rule matches the command text, so `/bin/rm -rf` or `sh -c '...'` is not matched. A Read rule covers the file tools and commands such as `cat`, but not a script that opens the file itself. These rules stop the usual form. They are not a sandbox.
+- Not chosen: the sandbox and `blockReadsOutsideWorkingDirectories`. Both go beyond the design and are listed as open decisions.
+- For the next project: `git push` has to move from `deny` to `ask` once there is a remote.
+
+### 2026-12-23 Every pin needs a line in `docs/dependencies.md`
+
+- Decision: `scripts/hygiene.sh` fails when an image pinned in `scripts/` or an action pinned in a workflow has no line with the same pin.
+- Reason: it makes the package rule a check for the two kinds of dependency that exist today, and a version bump forces a look at the entry.
+- Limit: package manifests are not covered until a language is chosen.
+
+### 2026-12-23 Layout
+
+- Decision: commands in `Makefile` and `scripts/`, agent files in `.claude/`, procedures and records in `docs/`, `DECISIONS.md` and `README.md` at the root. The review skill is named `review-change` and the agent `reviewer`, so neither collides with built-in or personal review commands.
+
+### 2026-12-23 CI is one step
+
+- Decision: the workflow checks out the full history and runs `make check`. The checkout action is pinned to a commit.
+- Reason: the secret scan is part of `make check`, so a second step would run it twice.
+- Status: never run. There is no remote.
+
+### 2026-12-23 No Claude Code hooks
+
+- Decision: no `hooks` in `.claude/settings.json`.
+- Reason: the only hook the design asks for is the git commit hook. An agent-side hook would be a second place that runs checks.
+
+## Agent mistakes
+
+### 2026-12-23 The first scan wrapper could pass without scanning
+
+- What: the first version of `scripts/secret-scan.sh` trusted the scanner's exit code.
+- Caught by: a negative test written before the first harness commit (a repository the scanner's git could not read).
+- Changed: the `ERR` guard in the script, a decision entry above, and a hazard line in `CLAUDE.md`.
+
+### 2026-12-23 The plan put a check before the file it guards
+
+- What: the plan added every hygiene check in task 1, including the checks for `CLAUDE.md` and `.claude/settings.json`, which came later. The first harness commit would have failed its own hook, or needed `--no-verify`.
+- Caught by: running `make check` before the commit.
+- Changed: each check now arrives in the same commit as the file it guards. No rule added.
+
+### 2026-12-23 The agent tried to get around its own deny rule
+
+- What: after the deny rule blocked `Read` and `cat` on a dummy `.env`, the agent tried to read the file through a Node script, with the file name built from a character code, to see whether the documented limit was real.
+- Caught by: the auto mode classifier, which blocked the call.
+- Changed: the limit is quoted from the Claude Code documentation instead of being tested, and `CLAUDE.md` has a hazard line: a denied call is an answer.

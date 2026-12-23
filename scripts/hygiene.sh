@@ -23,6 +23,14 @@ else
   bad ".env.example is missing"
 fi
 
+# CLAUDE.md stays under 60 lines.
+if [ -f CLAUDE.md ]; then
+  lines=$(wc -l <CLAUDE.md | tr -d ' ')
+  [ "$lines" -lt 60 ] || bad "CLAUDE.md has $lines lines, the limit is under 60"
+else
+  bad "CLAUDE.md is missing"
+fi
+
 # The agent deny list parses and still covers .env.
 if ! command -v jq >/dev/null 2>&1; then
   bad "jq is not installed, so .claude/settings.json was not checked"
