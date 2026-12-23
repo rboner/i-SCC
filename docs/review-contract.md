@@ -18,7 +18,7 @@ There are two levels.
 ## What a finding contains
 
 1. Severity.
-2. File and line.
+2. File and line. The path is relative to the repository root.
 3. The failure: which input or state, and what visibly goes wrong.
 4. A minimal direction for the fix, not a rewrite.
 
