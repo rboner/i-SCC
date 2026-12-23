@@ -31,7 +31,7 @@ Before adding a package, image, CI action or tool, follow `docs/dependencies.md`
 
 ## Review
 
-- Every change gets one independent review before it goes into `main`. Use the `review-change` skill.
+- Every change gets one independent review before it goes into `main`. Use the `review-change` skill. For a change with Go files it also starts the `go-reviewer`.
 - What counts as a finding is defined in `docs/review-contract.md` and nowhere else.
 - Triage findings in writing, as `docs/triage.md` says, before changing code.
 

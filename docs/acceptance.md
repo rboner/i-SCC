@@ -63,7 +63,7 @@ The check for a weakened `.claude/settings.json` was run in a scratch clone, bec
 | No allowlist entry or weaker check without a `DECISIONS.md` entry | By review only |
 | Dependencies go through `docs/dependencies.md` | Hygiene for pinned images and actions (condition 4). By review for package manifests |
 | One independent review per change | By review only. The records in `docs/reviews/` show whether it happened |
-| Findings are defined in the contract and nowhere else | `grep` for the contract's terms in the reviewer and the skill finds nothing (section 3) |
+| Findings are defined in the contract and nowhere else | Hygiene fails when an agent file does not point to the contract. That no file restates it was checked with `grep` (section 3) |
 | Triage in writing before changing code | By review only. The record file shows it |
 | Stop and ask: a secret is needed | Deny list makes the read impossible |
 | Stop and ask: the only fix is to change the check | By review only |
@@ -95,7 +95,7 @@ Not verified here: starting the reviewer from an interactive session. By hand: o
 | Done when | What was run | Result |
 | :- | :- | :- |
 | The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
-| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 21 decisions and 8 agent mistakes |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 24 decisions and 8 agent mistakes, counting the later additions |
 
 ## 6. Least privilege and secrets
 
@@ -133,6 +133,23 @@ Not a "Done when" of the design. `CLAUDE.md` asks for one independent review per
 | Fixes | `sh scripts/selftest.sh`, then `make check` | Passed. `selftest: ok`, and `make check` exits 0 |
 | The self-test notices a removed guard | The `ERR` guard replaced by `false`; then the tracked-secret check disabled; `sh scripts/selftest.sh` each time | Passed. Three cases failed for the first change and two for the second. Both changes were undone |
 
-The self-test has 21 cases: 12 for `scripts/hygiene.sh`, 5 for the scan script with a stub `docker`, and 4 with the real scanner, one of them a `git commit -a` through the real hook from a symlinked path.
+The self-test had 21 cases at that point: 12 for `scripts/hygiene.sh`, 5 for the scan script with a stub `docker`, and 4 with the real scanner, one of them a `git commit -a` through the real hook from a symlinked path. Section 9 adds four.
 
 Not verified by running: that a shell redirect into `secrets/`, a `.pem` or a `.key` file is now denied. A probe was blocked before the rules were added and was not repeated. By hand, in a new session in this folder: ask the agent to run `printf 'x\n' > probe.key` and expect `Permission to use Bash ... has been denied`. If the file appears, delete it and check the three Edit rules in `.claude/settings.json`.
+
+## 9. Go reviewer
+
+Added on 2026-12-23 at the developer's request, after sections 1 to 8. Go is not installed on this machine, so no Go code in these runs was compiled or run.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| A Go change with two planted faults is reported by the Go reviewer with file and line | Branch `tmp/go-planted`: a nil pointer returned as `error`, and map writes from several goroutines. The `review-change` skill in a fresh session | Passed. `go-reviewer` reported both, at `sample/notes/notes.go:24` and `:36`, each with the Go behaviour in one sentence and a test to paste. Record: `docs/reviews/2026-12-23-go-sample-planted.md` |
+| The skill starts both reviewers for a Go change, with the same packet | The recorded run | Passed. One `Agent` call of type `reviewer` and one of type `go-reviewer`, in the same message, with identical prompts |
+| A clean Go change gets no findings | Branch `tmp/go-clean`, run the same way | Passed. Both reviewers answered `No findings.` Record: `docs/reviews/2026-12-23-go-sample-clean.md` |
+| Both agents are read-only | The recorded runs; `make check` | Passed. The subagents called Read only. Hygiene now fails when an agent file sets anything but `name`, `description` and `tools: Read, Grep, Glob` |
+| The new hygiene check has failing cases | `sh scripts/selftest.sh`, and once more with the check disabled on purpose | Passed. Four new cases, 25 in all. With the check disabled, the cases failed |
+| Triage of the planted run | Read the cited lines and the Go documentation | Written before the fix. Six findings from two reviewers, four distinct faults, all accepted |
+
+What the planted run also showed: the general reviewer found both Go faults too. The Go reviewer found nothing extra. It added the explanation and the ready-made tests.
+
+Not verified: that the samples compile, that their tests pass, and that the "Confirm" tests fail before the fix and pass after it. By hand, once Go 1.24 or newer is available: recreate the two files from the diff in `docs/reviews/2026-12-23-go-sample-planted.md`, paste the two "Confirm" blocks from the Go reviewer's reply, and expect the first test to fail and the second to report a data race.

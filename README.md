@@ -23,7 +23,7 @@ make check
 1. A session starts. Claude Code loads `CLAUDE.md` and applies the deny list in `.claude/settings.json`.
 2. The work is done. A new dependency goes through `docs/dependencies.md` first.
 3. `make check` runs hygiene, the secret scan, the tests of the check scripts and the checks of each area.
-4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent with a short packet. The reviewer has no session history, can only read, and replies in the format of `docs/review-contract.md`.
+4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent with a short packet. The reviewer has no session history, can only read, and replies in the format of `docs/review-contract.md`. If the change touches Go files, the skill starts the `go-reviewer` next to it with the same packet.
 5. The reply is saved unchanged in `docs/reviews/`. Each blocking finding is verified in the code and gets a written outcome, as `docs/triage.md` says. Only then is code changed, and `make check` runs again.
 6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
 7. On a remote, CI runs `make check` again.
@@ -34,7 +34,7 @@ make check
 | File | Why it exists |
 | :- | :- |
 | `Makefile` | One command runs every deterministic check, the same way locally, in the hook and in CI. |
-| `scripts/hygiene.sh` | Checks the rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, a deny list that still covers `.env`, an installed hook, a recorded pin for every tool. |
+| `scripts/hygiene.sh` | Checks the rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, a deny list that still covers `.env`, read-only reviewer agents, an installed hook, a recorded pin for every tool. |
 | `scripts/secret-scan.sh` | Runs one pinned scanner for the hook, `make check` and CI, and fails when the scan did not happen. |
 | `scripts/selftest.sh` | Breaks each guard in a temporary copy of the repository and expects the check to fail, so a guard cannot stop working unnoticed. |
 | `.gitleaks.toml` | The single scanner configuration, so the hook and CI cannot disagree. |
@@ -43,7 +43,8 @@ make check
 | `.env.example` | Lists the variable names the project needs, without values. |
 | `.claude/settings.json` | Denies the agent secret files and the usual destructive commands. |
 | `.claude/agents/reviewer.md` | A reviewer whose tools are Read, Grep and Glob, so it cannot change what it reviews. |
-| `.claude/skills/review-change/SKILL.md` | Tells the working session how to build a neutral packet, start the reviewer and save the reply. |
+| `.claude/agents/go-reviewer.md` | A second read-only reviewer for Go code, because the developer is new to Go: it names the Go behaviour behind each finding and gives a test to confirm it. |
+| `.claude/skills/review-change/SKILL.md` | Tells the working session how to build a neutral packet, start the reviewers and save their replies. |
 | `CLAUDE.md` | The commands, hazards and limits an agent needs in every session, in under 60 lines. |
 | `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
 | `docs/triage.md` | How a finding is verified and given a written outcome before code changes. |
@@ -60,6 +61,7 @@ make check
 - A person can skip the hook with `git commit --no-verify`. The deny list stops an agent from typing that flag, but not its short form `-n`. CI is the second line, once there is a remote.
 - The scanner knows the key formats of its pinned version and nothing newer.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
+- The Go reviewer reads code. Until `make backend` runs `gofmt`, `go vet` and the tests with the race detector, nothing compiles or runs the Go it reviews.
 
 ## Untested
 

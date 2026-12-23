@@ -18,7 +18,7 @@ There are two levels.
 ## What a finding contains
 
 1. Severity.
-2. File and line. The path is relative to the repository root.
+2. File and line.
 3. The failure: which input or state, and what visibly goes wrong.
 4. A minimal direction for the fix, not a rewrite.
 5. For a blocking finding, a way to confirm it: a command or a short test the author can run. The reviewer cannot run it.
@@ -42,6 +42,8 @@ Without item 3 there is no finding.
 A reviewer says what it could not verify and why. Not checked is not the same as clean.
 
 ## Output format
+
+Every path in a reply is relative to the repository root.
 
 ```
 Verdict: does what was asked | does not do what was asked | partly

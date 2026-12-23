@@ -130,6 +130,28 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Known cost: about seven seconds in `make check`, and the test file is the longest script in the harness.
 - Alternative: keep the hand-run results in `docs/acceptance.md` only. Rejected because the first review already found five inputs those runs had not covered.
 
+### 2026-12-23 A second reviewer for Go
+
+- Decision: `.claude/agents/go-reviewer.md`. The `review-change` skill starts it next to `reviewer`, with the same packet, when a change touches a `.go` file, `go.mod` or `go.sum`.
+- Reason: the developer asked for it on 2026-12-23 because their familiarity with Go is low. They cannot judge a Go finding by reading, so this reviewer says which Go behaviour causes each failure and gives a test that can be pasted and run.
+- This widens the design, which has one reviewer. The contract is still one file, and both agents are read-only.
+- Alternatives: add a Go section to the one reviewer, which mixes two jobs in one prompt and loads the Go part for every change. Rely on Go linters alone, which do not exist here yet and do not explain anything.
+- What the acceptance run showed: on a sample with two planted Go faults, both reviewers found both. The Go reviewer found nothing extra. What it added was the explanation and the ready test. If that stays true on real code, fold it back into one reviewer.
+- Its list of places to look is short on purpose. Add an item only after a finding of that kind proved true in triage. Remove an item when a tool in `make backend` takes it over.
+- Not done: Go is not installed, so the samples were never compiled or run. The Go facts in the prompt were checked against go.dev on 2026-12-23 (FAQ, language specification, Go 1.6 and 1.22 release notes).
+
+### 2026-12-23 A blocking finding says how to confirm it
+
+- Decision: the contract asks for a "Confirm" part in every blocking finding: a command or a short test.
+- Reason: triage has to verify a finding before accepting it, and the reviewer cannot run anything. For Go the developer also cannot verify by reading.
+- Applies to both reviewers. In the first run after the change both filled it in.
+
+### 2026-12-23 Agent files are checked to be read-only reviewers
+
+- Decision: `scripts/hygiene.sh` fails unless every file in `.claude/agents/` sets only `name`, `description` and `tools: Read, Grep, Glob`, and points to `docs/review-contract.md`.
+- Reason: with two reviewer files, the read-only promise is one edited line away from being false. The self-test has four cases for it.
+- Known cost: an agent that is not a reviewer cannot be added without changing this check, which then needs an entry here.
+
 ### 2026-12-23 No Claude Code hooks
 
 - Decision: no `hooks` in `.claude/settings.json`.
