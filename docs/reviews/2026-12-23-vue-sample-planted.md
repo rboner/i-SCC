@@ -154,6 +154,9 @@ Written before any code was changed. Verification is by reading the cited lines 
 - Both reviewers found both planted faults at the same lines, and the same unplanted one. The Vue reviewer found nothing that the general reviewer missed.
 - What it added: the Vue behaviour behind each fault in one sentence, and a ready configuration file for the test setup.
 
+### Added later the same day
+- The findings were run once the developer had approved downloading Vue and its test tools. As declared, the sample's tests could not start, which is finding 3. With a working setup, the Vue reviewer's two "Confirm" tests failed as it said: two list items instead of one after the filter changed, and the comment next to the wrong note. All outcomes stand.
+
 ### What happened next
 - The fixed component is the change reviewed in `2026-12-23-vue-sample-clean.md`.
 

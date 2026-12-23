@@ -51,7 +51,7 @@ Not checked:
 No blocking findings, so there is nothing to verify or decide.
 
 ### Not checked by the reviewers
-- Rendering and the five tests. Still open: run `npm install && npm test` in a copy of the sample once installing Vue is allowed.
+- Rendering and the five tests. Run later the same day in `node:22-slim`: all five passed on Vue 3.4.38.
 
 ## Diff under review
 

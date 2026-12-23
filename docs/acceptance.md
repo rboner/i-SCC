@@ -244,4 +244,12 @@ Added on 2026-12-23 at the developer's request. Vue and the test tools are not i
 
 What the planted run also showed: the general reviewer found both Vue faults too, and both reviewers found a third fault that was not planted, a test setup that could not run. The Vue reviewer found nothing extra. It added the explanation and a ready configuration file.
 
-Not verified: that the samples render, that their tests pass, and that the "Confirm" tests fail before the fix. That needs Vue and its test tools, which are a download the developer has not been asked for.
+At that point nothing had been run. Later the same day the developer approved the download, and both samples were rebuilt from the diffs in their records and run in `node:22-slim`, in scratch folders outside the repository:
+
+| What | Result |
+| :- | :- |
+| The clean sample | `npm install` and `npx vitest run`: 5 tests passed, on Vue 3.4.38 |
+| The planted sample exactly as declared | No test ran: "Install @vitejs/plugin-vue to handle .vue files". That is finding 3 of both reviewers |
+| The planted sample with the test setup of the clean one, plus the two "Confirm" tests of the Vue reviewer | Its own 2 tests passed and both "Confirm" tests failed as predicted: 2 list items instead of 1, and the comment "for milk" next to the wrong note |
+
+Nothing was added to the repository for these runs. The Node image and the packages are not dependencies of the harness.
