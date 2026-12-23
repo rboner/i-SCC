@@ -60,6 +60,8 @@ make check
 - Deny rules match the text of a command and the paths given to file tools. A script that opens `.env` itself is not stopped. They prevent the usual accident. They are not a sandbox.
 - A person can skip the hook with `git commit --no-verify`. The deny list stops an agent from typing that flag, but not its short form `-n`. CI is the second line, once there is a remote.
 - The scanner knows the key formats of its pinned version and nothing newer.
+- The hook's hygiene checks read the working copy, except the one for `.env.example`, which also reads what is staged. A staged change that the working copy no longer shows is caught by the next `make check` or by CI.
+- A plain local `git clone` shares object files with its source through hard links. While Docker scans run in both at once, the scanner can fail with "Permission denied". It fails, it does not pass. Run it again, or clone with `--no-hardlinks`.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
 - The Go reviewer reads code. Until `make backend` runs `gofmt`, `go vet` and the tests with the race detector, nothing compiles or runs the Go it reviews.
 

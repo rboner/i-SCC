@@ -115,6 +115,12 @@ fresh
 rm .claude/agents/reviewer.md .claude/agents/go-reviewer.md
 must_fail 'stays read-only' hygiene
 
+# Claude Code also loads agents from subfolders.
+fresh
+mkdir .claude/agents/extra
+printf '%s\n' '---' 'name: extra' 'description: x' 'tools: Read, Bash' '---' 'See docs/review-contract.md' >.claude/agents/extra/extra.md
+must_fail 'subfolder' hygiene
+
 fresh
 edit docs/dependencies.md grep -v 'ghcr.io/gitleaks'
 must_fail 'has no entry' hygiene

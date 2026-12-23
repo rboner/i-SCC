@@ -1,8 +1,8 @@
 # Review: adding the Go reviewer
 
-Date: 2026-12-23. Review of the change that adds the `go-reviewer` agent, commits `main..d2c6a9e` on the branch `go-reviewer`, before it went into `main`. Run like the earlier reviews: a fresh `claude -p` session with project settings only and the `review-change` skill from step 3. The change has no Go file, so the skill started the `reviewer` only. The recorded run shows it called Read fifteen times and Glob once.
+Date: 2026-12-23. Review of the change that adds the `go-reviewer` agent, commits `main..0e9cb78` on the branch `go-reviewer`, before it went into `main`. Run like the earlier reviews: a fresh `claude -p` session with project settings only and the `review-change` skill from step 3. The change has no Go file, so the skill started the `reviewer` only. The recorded run shows it called Read fifteen times and Glob once.
 
-The diff is not repeated here. `git diff 6a564ab..d2c6a9e` shows it.
+The diff is not repeated here. `git diff 6a564ab..0e9cb78` shows it.
 
 ## Packet
 
@@ -65,3 +65,9 @@ Written before any code was changed.
 - Agents in subfolders: confirmed in the Claude Code documentation, see finding 1.
 - The Go samples: still not compiled or run. Go is not installed.
 - Whether the developer knows that a second reviewer goes beyond the approved design: the final message of the building session says so, and `DECISIONS.md` records it.
+
+## After the triage
+
+- The self-test got a case with an agent file in a subfolder. It failed against the unfixed check and passes after the fix.
+- The first version of this record named a commit that does not exist. The author had typed a hash instead of reading it. The range above is corrected. See "Agent mistakes" in `DECISIONS.md`.
+- While this record was being committed, `make check` failed in the history scan and the commit went through anyway, because the check was piped into a filter. The cause of the failure and of the slip are in `DECISIONS.md`.

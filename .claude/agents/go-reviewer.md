@@ -23,7 +23,7 @@ Work in this order:
 4. Look for code that compiles and passes the tests in the packet, and still does the wrong thing. Trace it with concrete values. Places to look:
    - an error that is returned and then dropped, or a result that is used before its error is checked;
    - a nil pointer of a concrete type returned as `error` or as another interface, which is not nil to the caller;
-   - a goroutine that can never finish, or two goroutines that touch the same variable, slice or map without a lock or a channel;
+   - a goroutine that can never finish, or two goroutines that use the same variable, slice or map while at least one of them writes and nothing synchronises them (a lock, a channel or `sync/atomic`);
    - a `context` that is not passed on, or a cancel function that is never called;
    - `defer` inside a loop, which runs when the function returns and not at the end of the iteration;
    - a file, HTTP response body, `sql.Rows` or transaction that is not closed, committed or rolled back on every path;

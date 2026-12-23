@@ -150,7 +150,15 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 - Decision: `scripts/hygiene.sh` fails unless every file in `.claude/agents/` sets only `name`, `description` and `tools: Read, Grep, Glob`, and points to `docs/review-contract.md`.
 - Reason: with two reviewer files, the read-only promise is one edited line away from being false. The self-test has four cases for it.
+- Subfolders of `.claude/agents/` are refused, because Claude Code loads agents from them and the check reads the top level only. Found by the review of this change.
 - Known cost: an agent that is not a reviewer cannot be added without changing this check, which then needs an entry here.
+
+### 2026-12-23 The scan guard caught a partial scan in real use
+
+- What happened: while the Go reviewer was being added, another Claude session was scanning plain local clones of this repository. A plain `git clone` shares object files through hard links. Git inside the scanner container then got "Permission denied" on some of those files. The scanner printed "5 commits scanned", "no leaks found" and exited 0, with 15 commits in the repository.
+- The `ERR` guard turned that into a failed check. Five of seven runs failed that way.
+- What was done: `git repack -a -d`, so this repository reads its objects from its own pack file. After that five of five runs passed.
+- Decision: no change to the scan. A README line names the limit and says to clone with `--no-hardlinks`.
 
 ### 2026-12-23 No Claude Code hooks
 
@@ -200,6 +208,18 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - What: the scan script passed git's temporary index path to the container as it came. Under a symlinked path the container could not find the file, git treated it as an empty index, and `git commit -a` with a fake key passed.
 - Caught by: the new self-test, whose temporary folder on macOS is behind a symlink.
 - Changed: the script resolves the path and refuses one outside the mounted folders. The self-test commits with `-a` from a symlinked path through the real hook.
+
+### 2026-12-23 A piped check hid its failure
+
+- What: the agent ran `make check 2>&1 | grep ... && git commit`. `make check` failed in the history scan, but `&&` tested the exit code of `grep`, so the commit was made. The hazard line about `&&` already existed.
+- Caught by: the failure line in the filtered output.
+- Changed: the hazard line in `CLAUDE.md` now names the pipe as well. The commit held only a review record, and the failure had an outside cause, see "The scan guard caught a partial scan in real use".
+
+### 2026-12-23 A review record named a commit that did not exist
+
+- What: the agent wrote the reviewed range into `docs/reviews/2026-12-23-go-reviewer.md` with a commit hash it had typed, not read. No such commit existed.
+- Caught by: the next command printed the real hash.
+- Changed: the record is corrected, and `CLAUDE.md` has a hazard line: copy hashes, versions and digests from command output.
 
 ### 2026-12-23 A commit went through after a failed test command
 

@@ -42,6 +42,9 @@ fi
 
 # Every agent in .claude/agents/ is a read-only reviewer that points to the one
 # contract. Its frontmatter may set name, description and tools, nothing else.
+# Claude Code also loads agents from subfolders, so there may be none.
+[ -z "$(find .claude/agents -mindepth 1 -type d 2>/dev/null)" ] ||
+  bad ".claude/agents/ has a subfolder. Agent files there would not be checked, so keep them at the top level"
 for agent in .claude/agents/*.md; do
   front=$(awk 'NR==1 && $0=="---" {f=1; next} f && $0=="---" {exit} f' "$agent" 2>/dev/null)
   keys=$(printf '%s\n' "$front" | sed 's/:.*//' | tr '\n' ' ')

@@ -44,8 +44,8 @@ The check for a weakened `.claude/settings.json` was run in a scratch clone, bec
 
 | Done when | What was run | Result |
 | :- | :- | :- |
-| Under 60 lines | `wc -l CLAUDE.md` | Passed. 47 lines. `make check` enforces the limit (condition 3 above) |
-| Every line points to a command that works or a rule that is enforced or checked somewhere | The mapping below | Passed for 13 lines. 8 lines are rules that only a person or the reviewer can check; they are marked |
+| Under 60 lines | `wc -l CLAUDE.md` | Passed. 47 lines at the time, 48 after the Go reviewer work. `make check` enforces the limit (condition 3 above) |
+| Every line points to a command that works or a rule that is enforced or checked somewhere | The mapping below | Passed for 13 lines. 9 lines are rules that only a person or the reviewer can check; they are marked |
 
 | Line in `CLAUDE.md` | Enforced or checked by |
 | :- | :- |
@@ -55,7 +55,8 @@ The check for a weakened `.claude/settings.json` was run in a scratch clone, bec
 | Areas without checks, wire them in the same change | The area stub fails once the folder exists (condition 1) |
 | Hazard: a denied call is an answer | Deny list, and in auto mode the classifier, which blocked the one attempt. Otherwise by review |
 | Hazard: exit 0 may mean nothing was checked, give every check a failing case | The `ERR` guard in `scripts/secret-scan.sh`, with three cases in `scripts/selftest.sh`. That a new check gets a case is by review |
-| Hazard: join a check and the next step with `&&` | By review only |
+| Hazard: join a check and the next step with `&&`, without a pipe | By review only |
+| Hazard: copy hashes, versions and digests from command output | By review only |
 | Never read, print or edit env and key files | Deny list. Verified: `Read` and `cat` on `.env` denied, a shell redirect into `.env` denied, `Read` on `.env.local`, `secrets/dummy.txt` and `dummy.pem` denied, `.env.example` still readable and editable. Not verified by running: the Edit rules for `secrets/`, `*.pem` and `*.key`, see section 8 |
 | Variable names in `.env.example`, without values | Hygiene (condition 2) |
 | Never run the five commands | Deny list. Verified with harmless forms: `git push --dry-run`, `git commit --dry-run --no-verify`, `git reset --hard HEAD` on a clean tree, `git clean -n`, `rm -rf` on a path that does not exist. All denied |
@@ -95,7 +96,7 @@ Not verified here: starting the reviewer from an interactive session. By hand: o
 | Done when | What was run | Result |
 | :- | :- | :- |
 | The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
-| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 24 decisions and 8 agent mistakes, counting the later additions |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 25 decisions and 10 agent mistakes, counting the later additions |
 
 ## 6. Least privilege and secrets
 
@@ -147,8 +148,14 @@ Added on 2026-12-23 at the developer's request, after sections 1 to 8. Go is not
 | The skill starts both reviewers for a Go change, with the same packet | The recorded run | Passed. One `Agent` call of type `reviewer` and one of type `go-reviewer`, in the same message, with identical prompts |
 | A clean Go change gets no findings | Branch `tmp/go-clean`, run the same way | Passed. Both reviewers answered `No findings.` Record: `docs/reviews/2026-12-23-go-sample-clean.md` |
 | Both agents are read-only | The recorded runs; `make check` | Passed. The subagents called Read only. Hygiene now fails when an agent file sets anything but `name`, `description` and `tools: Read, Grep, Glob` |
-| The new hygiene check has failing cases | `sh scripts/selftest.sh`, and once more with the check disabled on purpose | Passed. Four new cases, 25 in all. With the check disabled, the cases failed |
+| The new hygiene check has failing cases | `sh scripts/selftest.sh`, and once more with the check disabled on purpose | Passed. Five new cases, 26 in all. With the check disabled, the cases failed |
 | Triage of the planted run | Read the cited lines and the Go documentation | Written before the fix. Six findings from two reviewers, four distinct faults, all accepted |
+
+| Review of the change itself, before it went into `main` | The `reviewer` agent on `main..0e9cb78` | One blocking and three advisory findings. Record and triage: `docs/reviews/2026-12-23-go-reviewer.md` |
+| The blocking finding | The reviewer's "Confirm" commands in a scratch clone; then a self-test case before the fix | Reproduced: an agent file in a subfolder with `tools: Read, Bash` passed hygiene. The new case failed before the fix and passes after it |
+| "No second copy of the contract", with the new agent file | The `grep` from section 3 on both agent files and the skill | Passed. No match, and each file names `docs/review-contract.md` |
+
+During this work `make check` failed several times in the history scan for an outside reason: another session was scanning hard-linked clones of this repository. The guard reported the partial scans as failures. `DECISIONS.md` has the details.
 
 What the planted run also showed: the general reviewer found both Go faults too. The Go reviewer found nothing extra. It added the explanation and the ready-made tests.
 
