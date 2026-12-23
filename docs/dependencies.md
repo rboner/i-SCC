@@ -14,7 +14,7 @@ Then pin it (commit the lockfile, or pin a tag with its digest or commit) and ad
 
 `make check` fails when a pin in `scripts/` or `.github/workflows/` has no line here with the same pin. Dependencies in package manifests are not checked that way yet.
 
-The backend is Go. Commit `go.sum` with `go.mod`. An audit command for Go modules (`govulncheck`) is not wired yet: it needs a further download and the developer's go-ahead.
+The backend is Go. Commit `go.sum` with `go.mod`. After adding or updating a Go module, run `make audit`: it fails when the code can reach a function with a known vulnerability.
 
 ## Entries
 
@@ -23,5 +23,6 @@ The backend is Go. Commit `go.sum` with `go.mod`. An audit command for Go module
 | gitleaks, container image | `ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` | Secret scan in the commit hook, `make check` and CI | 2026-12-23: image named in the README of `gitleaks/gitleaks`, same GitHub organisation; MIT; not archived, last release 2026-03-21, security patches only; needed because the design requires a secret scan |
 | actions/checkout, GitHub action | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1) | Checks out the repository in CI | 2026-12-23: owned by the `actions` organisation on GitHub; MIT; not archived, release 2026-07-20; needed because CI cannot run `make check` without the code |
 | Go toolchain, container image | `golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a` | `gofmt`, `go vet` and `go test -race` for `backend/`, without installing Go | 2026-12-23: `golang` in Docker Hub's `library` namespace, built from `docker-library/golang`; Go 1.27.5 is the current release on go.dev; Go and the image source are BSD-3-Clause; image updated 2026-12-20; needed because Go is not installed and the backend is Go |
+| govulncheck, Go tool | `golang.org/x/vuln/cmd/govulncheck@v1.11.0` | `make audit`: known vulnerabilities in the Go modules the backend uses | 2026-12-23: v1.11.0 is the latest version on proxy.golang.org, dated 2026-12-10, from `go.googlesource.com/vuln`, mirrored at `golang/vuln`; BSD-3-Clause; not archived; `go run` verifies the download against the Go checksum database; needed because the design asks for an audit command once the backend language is chosen |
 
 Prerequisites that this setup uses but does not add: git, GNU Make, Docker, `jq`.

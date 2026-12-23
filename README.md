@@ -21,12 +21,12 @@ make check
 ## How a change meets the parts
 
 1. A session starts. Claude Code loads `CLAUDE.md` and applies the deny list in `.claude/settings.json`.
-2. The work is done. A new dependency goes through `docs/dependencies.md` first.
+2. The work is done. A new dependency goes through `docs/dependencies.md` first, and a new or updated Go module through `make audit`.
 3. `make check` runs hygiene, the secret scan, the tests of the check scripts and the checks of each area.
 4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent with a short packet. The reviewer has no session history, can only read, and replies in the format of `docs/review-contract.md`. If the change touches Go files, the skill starts the `go-reviewer` next to it with the same packet.
 5. The reply is saved unchanged in `docs/reviews/`. Each blocking finding is verified in the code and gets a written outcome, as `docs/triage.md` says. Only then is code changed, and `make check` runs again.
 6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
-7. On a remote, CI runs `make check` again.
+7. On a remote, CI runs `make check` and `make audit`.
 8. A choice that had an alternative, or a mistake an agent made, gets an entry in `DECISIONS.md`.
 
 ## Files
@@ -36,7 +36,7 @@ make check
 | `Makefile` | One command runs every deterministic check, the same way locally, in the hook and in CI. |
 | `scripts/hygiene.sh` | Checks the rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, a deny list that still covers `.env`, read-only reviewer agents, an installed hook, a recorded pin for every tool. |
 | `scripts/secret-scan.sh` | Runs one pinned scanner for the hook, `make check` and CI, and fails when the scan did not happen. |
-| `scripts/check-backend.sh` | Runs `gofmt`, `go vet` and the Go tests with the race detector for `backend/` from a pinned image, so Go is not installed on the host. |
+| `scripts/check-backend.sh` | Runs `gofmt`, `go vet` and the Go tests with the race detector for `backend/` from a pinned image, so Go is not installed on the host. With `audit` it runs `govulncheck` the same way. |
 | `scripts/testdata/gomod/` | A three-file Go module that the self-test copies to `backend/`, so the Go checks are tested against real Go code. |
 | `scripts/selftest.sh` | Breaks each guard in a temporary copy of the repository and expects the check to fail, so a guard cannot stop working unnoticed. |
 | `.gitleaks.toml` | The single scanner configuration, so the hook and CI cannot disagree. |
@@ -66,15 +66,16 @@ make check
 - A plain local `git clone` shares object files with its source through hard links. While Docker scans run in both at once, the scanner can fail with "Permission denied". It fails, it does not pass. Run it again, or clone with `--no-hardlinks`.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
 - The Go reviewer reads code. `make backend` compiles and tests the Go in `backend/`, and nothing else.
+- `make audit` reports a vulnerability only when the code can reach the affected function, and only for what the database knows on that day. It fails without a network connection.
 
 ## Untested
 
-`.github/workflows/check.yml` has never run, because this repository has no remote. On its first run, confirm four things: the job has Docker and `jq`, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it has to download the Go image and build with a cold cache.
+`.github/workflows/check.yml` has never run, because this repository has no remote. On its first run, confirm four things: the job has Docker and `jq`, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it has to download the Go image and build with a cold cache. The `make audit` step has never run there either.
 
 ## Deliberately absent
 
 - Product code, and checks for `frontend`. Its target is a stub that fails once the folder exists.
-- A Go linter beyond `go vet`, and an audit of Go modules (`govulncheck`). Each is one more download and waits for the developer's go-ahead.
+- A Go linter beyond `go vet`. It is one more download and waits for the developer's go-ahead.
 - An AI review job in CI. It waits for a remote and real pull requests.
 - Delivery pipelines, debates between agents, automatic clean-up, and rules extracted automatically from reviews.
 - A behaviour check against a running app. It waits for the app.

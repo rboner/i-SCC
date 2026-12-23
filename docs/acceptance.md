@@ -96,7 +96,7 @@ Not verified here: starting the reviewer from an interactive session. By hand: o
 | Done when | What was run | Result |
 | :- | :- | :- |
 | The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
-| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 27 decisions and 12 agent mistakes, counting the later additions |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 28 decisions and 12 agent mistakes, counting the later additions |
 
 ## 6. Least privilege and secrets
 
@@ -191,3 +191,21 @@ The Go samples from section 9, rebuilt from the diffs in their review records an
 | The clean sample | `gofmt` clean, `go vet` clean, tests pass with the race detector |
 
 Not verified: the Go checks on a real `backend/` with third-party modules, which need a module download. By hand, once `backend/` exists: run `make backend` twice and expect the second run to be fast and to download nothing.
+
+## 11. `make audit`
+
+Added on 2026-12-23 after the developer approved it. `govulncheck` v1.11.0 runs with `go run` inside the pinned Go image.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| The fixture module has nothing to report | The fixture as `backend/` in a scratch copy, `sh scripts/check-backend.sh audit` | Passed. `No vulnerabilities found.` and `audit: ok`. 11 seconds the first time, when the tool was downloaded, 3 seconds after that |
+| A module that calls a vulnerable function fails | A throwaway module with `golang.org/x/text` v0.3.5 that calls `language.Parse`, the example of the official Go tutorial | Passed. Exit 1, `Vulnerability #1: GO-2021-0113`, `Found in: golang.org/x/text@v0.3.5`, `Fixed in: golang.org/x/text@v0.3.7`, then `audit: FAIL` |
+| No network | The same command in a container started with `--network none` | Passed. Exit 1. It fails, it does not pass |
+| No `backend/` | `make audit` in this repository | Passed. `audit: nothing to audit yet (backend/ does not exist)` |
+| The script's exit handling | Self-test cases with a stub `docker`: exit 0 passes, exit 3 fails with `audit: FAIL`. Then with the exit code ignored on purpose | Passed. With the exit code ignored, the case failed |
+| The tool pin is recorded and checked | Self-test cases: entry removed, pin in double quotes, version replaced by `@latest`. Then with the check disabled on purpose | Passed. Each fails hygiene. With the check disabled, the cases failed |
+| `make check` does not need the network for the audit | `make check` | Passed. The audit is not part of it |
+
+While the tool-pin check was being added, an older self-test case started to fail, because its setup did not know the new `GO_TOOL` line. The case was corrected before the commit. The self-test now has 46 cases.
+
+Not verified: the `make audit` step in CI, and the audit on a real backend with its own modules.

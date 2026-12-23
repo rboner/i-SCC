@@ -144,10 +144,22 @@ fresh
 edit docs/dependencies.md grep -v 'golang:'
 must_fail 'has no entry' hygiene
 
+fresh
+edit docs/dependencies.md grep -v 'govulncheck@'
+must_fail 'has no entry' hygiene
+
+fresh
+edit scripts/check-backend.sh sed 's/^GO_TOOL=.*$/GO_TOOL="example.invalid\/tool@v1.0.0"/'
+must_fail 'no tool pin' hygiene
+
+fresh
+edit scripts/check-backend.sh sed "s/^GO_TOOL='\\(.*\\)@v.*'$/GO_TOOL='\\1@latest'/"
+must_fail 'no tool pin' hygiene
+
 # No script starts a container any more: that must not count as "all pins recorded".
 fresh
 edit scripts/secret-scan.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/'
-edit scripts/check-backend.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/'
+edit scripts/check-backend.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/; s/^GO_TOOL=/go_tool=/'
 must_fail 'no script with a pinned image' hygiene
 
 fresh
@@ -213,6 +225,18 @@ must_fail 'second go.mod' sh scripts/check-backend.sh
 
 backend_fixture
 must_fail 'the Go checks failed' env STUB_OUT='Cannot connect to the Docker daemon' STUB_RC=1 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh
+
+# The audit: its exit code decides, whatever the scanner printed.
+fresh
+must_pass sh -c 'sh scripts/check-backend.sh audit | grep -q "backend/ does not exist"'
+
+backend_fixture
+must_pass env STUB_OUT='No vulnerabilities found.' STUB_RC=0 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh audit
+must_fail 'audit: FAIL' env STUB_OUT='Vulnerability #1: GO-0000-0000' STUB_RC=3 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh audit
+
+fresh
+mkdir backend
+must_fail 'no go.mod' sh scripts/check-backend.sh audit
 
 # The rest runs the real Go toolchain.
 # A second run must run the tests again, not replay a stored result.

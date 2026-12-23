@@ -62,13 +62,21 @@ elif [ "$(git config --get core.hooksPath || true)" != ".githooks" ] || [ ! -x .
 fi
 
 # Every pinned tool has an entry in docs/dependencies.md with the same pin.
-# A script that starts a container, or has an IMAGE= line, names its image in a
-# line IMAGE='...'. A pin that cannot be read is a failure, not a skipped check.
+# A script that starts a container, or has an IMAGE= or GO_TOOL= line, names its
+# image in a line IMAGE='...' and a Go tool it downloads in a line GO_TOOL='...'.
+# A pin that cannot be read is a failure, not a skipped check.
 images=""
-for script in $(grep -rlE '^IMAGE=|docker[ ]+(container[ ]+)?run' scripts --include='*.sh'); do
+for script in $(grep -rlE '^(IMAGE|GO_TOOL)=|docker[ ]+(container[ ]+)?run' scripts --include='*.sh'); do
   image=$(sed -n "s/^IMAGE='\(.*\)'$/\1/p" "$script")
   [ -n "$image" ] || bad "no image pin found in $script. Expected a line IMAGE='...'"
-  images="$images $image"
+  tool=$(sed -n "s/^GO_TOOL='\(.*\)'$/\1/p" "$script")
+  if grep -q '^GO_TOOL=' "$script"; then
+    case $tool in
+      *@v[0-9]*) ;;
+      *) bad "no tool pin found in $script. Expected a line GO_TOOL='module/path@v1.2.3'" ;;
+    esac
+  fi
+  images="$images $image $tool"
 done
 [ -n "$images" ] || bad "no script with a pinned image was found in scripts/"
 actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null | sed -n 's/^ *-* *uses: *\([^ ]*\).*$/\1/p')

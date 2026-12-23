@@ -6,6 +6,9 @@
 #                   staged changes. It skips the script tests, the history scan and
 #                   the area checks, so a commit stays fast once test suites exist.
 #   make hooks      install the commit hook. Needed once per clone.
+#   make audit      known vulnerabilities in the Go modules of backend/. Not part
+#                   of `make check`: it needs the network, and its result changes
+#                   when the vulnerability database does.
 #
 # Written for GNU Make 3.81: no .ONESHELL, no $(file ...), no grouped targets.
 
@@ -17,7 +20,7 @@ unexport ANTHROPIC_API_KEY
 # One target per product area. backend is Go. frontend is a stub until its folder exists.
 AREAS := backend frontend
 
-.PHONY: check precommit hooks hygiene selftest secrets-staged secrets-history $(AREAS)
+.PHONY: check precommit hooks audit hygiene selftest secrets-staged secrets-history $(AREAS)
 
 check: precommit selftest secrets-history $(AREAS)
 	@missing=""; for a in $(AREAS); do [ -d "$$a" ] || missing="$$missing $$a"; done; \
@@ -46,6 +49,9 @@ secrets-history:
 # from a pinned Docker image. The script says so when backend/ does not exist.
 backend:
 	@sh scripts/check-backend.sh
+
+audit:
+	@sh scripts/check-backend.sh audit
 
 # Stub. While frontend/ does not exist, say that nothing is checked. Once it
 # exists, fail until this recipe is replaced with the real format, lint, type

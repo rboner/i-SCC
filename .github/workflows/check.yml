@@ -21,3 +21,5 @@ jobs:
           persist-credentials: false
       - name: make check (includes the secret scan)
         run: make check
+      - name: make audit (known vulnerabilities in Go modules)
+        run: make audit
