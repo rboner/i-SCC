@@ -1,0 +1,120 @@
+# Acceptance results
+
+What was run for each "Done when" in the design, and what happened. Run on 2026-12-23 with Claude Code 2.1.356, macOS on arm64, GNU Make 3.81, Docker 29.6.2 and Node 22.15.0.
+
+"Passed" means the check was run here and seen to pass. Anything else says what is missing and how to check it by hand.
+
+Fake keys in these tests were random characters generated at test time in the shape of a real key. None was ever issued. The files that held them are deleted and their git objects pruned.
+
+## 1. `make check`
+
+| Done when | What was run | Result |
+| :- | :- | :- |
+| Exits 0 on the clean repository | `make check` on `main` | Passed. Exit 0, last line `check: PASSED, but nothing was checked for: backend frontend` |
+| Exits non-zero when a failing check is introduced on a throwaway branch | Branch `tmp/failing-checks`, five conditions, one at a time, each followed by `make check` | Passed. Exit 2 each time, see below |
+| Names the unconfigured areas | Same run as the first row | Passed. `backend: no checks yet (backend/ does not exist)`, the same for `frontend`, and the summary line |
+
+The five conditions and the line `make check` printed:
+
+1. `backend/main.go` created: `backend: FAIL: backend/ exists but 'make backend' runs no checks.`
+2. A value added to `.env.example`: `hygiene: FAIL: .env.example may hold only NAME= lines and comments. Check line(s): 4`
+3. `CLAUDE.md` padded to 60 lines: `hygiene: FAIL: CLAUDE.md has 60 lines, the limit is under 60`
+4. The checkout pin changed in the workflow: `hygiene: FAIL: actions/checkout@0000... is used but has no entry with that exact pin in docs/dependencies.md`
+5. A dummy `.env` added with `git add -f`: `hygiene: FAIL: secret files are tracked by git: .env`
+
+After each condition was undone, `make check` passed again. The branch is deleted.
+
+Further cases from the plan's review focus, all run:
+
+| Case | Result |
+| :- | :- |
+| `make check` before `make hooks` | Fails: `hygiene: FAIL: the commit hook is not installed. Run: make hooks` |
+| Docker unreachable (`DOCKER_HOST` pointed at a closed port) | Fails: `secrets: FAIL (staged): the scanner did not run (exit 1). Is Docker running?` |
+| The scanner cannot read the git data (mount removed in a copy of the script, in a worktree, with a fake key staged) | Fails with the guard. The same copy without the guard printed `secrets: ok (staged)` and exited 0 |
+| Repository with no commits | `make check` passes and prints `secrets: history has no commits yet, nothing to scan there`. The first commit goes through the hook |
+| Git worktree | `make check` passes, a clean commit passes, a commit with a fake key is blocked |
+| `git commit -a` and `git commit <path>` with a fake key in a tracked file | Both blocked. In a control run without `-e GIT_INDEX_FILE`, `git commit -a` succeeded and the hook printed `secrets: ok (staged)` |
+| A fake key on another branch | `make check` on `main` fails in the history scan and names the commit |
+
+The check for a weakened `.claude/settings.json` was run in a scratch clone, because removing the rule in this repository would have switched it off for the running session. With the `"Read(.env)",` line deleted, and again with a trailing comma that breaks the JSON, `make check` failed with `hygiene: FAIL: .claude/settings.json is not valid JSON or no longer denies Read(.env)`. The same clone showed the fresh-clone path: `make check` failed until `make hooks` was run, then passed.
+
+## 2. `CLAUDE.md`
+
+| Done when | What was run | Result |
+| :- | :- | :- |
+| Under 60 lines | `wc -l CLAUDE.md` | Passed. 47 lines. `make check` enforces the limit (condition 3 above) |
+| Every line points to a command that works or a rule that is enforced or checked somewhere | The mapping below | Passed for 13 lines. 8 lines are rules that only a person or the reviewer can check; they are marked |
+
+| Line in `CLAUDE.md` | Enforced or checked by |
+| :- | :- |
+| `make check` | Command works (section 1) |
+| `make hooks`, and `make check` fails until it is done | Command works; hygiene fails without it |
+| `make precommit` | Command works; it is what the hook ran in every commit of this repository |
+| Areas without checks, wire them in the same change | The area stub fails once the folder exists (condition 1) |
+| Hazard: a denied call is an answer | Deny list, and in auto mode the classifier, which blocked the one attempt. Otherwise by review |
+| Hazard: exit 0 may mean nothing was checked | The `ERR` guard in `scripts/secret-scan.sh`, proven with a control run |
+| Hazard: join a check and the next step with `&&` | By review only |
+| Never read, print or edit env and key files | Deny list. Verified: `Read` and `cat` on `.env` denied, a shell redirect into `.env` denied, `Read` on `.env.local`, `secrets/dummy.txt` and `dummy.pem` denied, `.env.example` still readable and editable |
+| Variable names in `.env.example`, without values | Hygiene (condition 2) |
+| Never run the five commands | Deny list. Verified with harmless forms: `git push --dry-run`, `git commit --dry-run --no-verify`, `git reset --hard HEAD` on a clean tree, `git clean -n`, `rm -rf` on a path that does not exist. All denied |
+| Never call the real Claude API from a test | `unexport ANTHROPIC_API_KEY` in the Makefile, tested in Make 3.81: the recipe saw the variable as unset. The interface with a fake does not exist yet, there is no product code |
+| No allowlist entry or weaker check without a `DECISIONS.md` entry | By review only |
+| Dependencies go through `docs/dependencies.md` | Hygiene for pinned images and actions (condition 4). By review for package manifests |
+| One independent review per change | By review only. The records in `docs/reviews/` show whether it happened |
+| Findings are defined in the contract and nowhere else | `grep` for the contract's terms in the reviewer and the skill finds nothing (section 3) |
+| Triage in writing before changing code | By review only. The record file shows it |
+| Stop and ask: a secret is needed | Deny list makes the read impossible |
+| Stop and ask: the only fix is to change the check | By review only |
+| Stop and ask: conflict with an approved design | By review only |
+| Stop and ask: a finding stays unclear | `docs/triage.md` has "unclear" as an outcome that requires asking. By review |
+| `DECISIONS.md` gets an entry for each choice and mistake | By review only |
+
+## 3. Review contract
+
+| Done when | What was run | Result |
+| :- | :- | :- |
+| The reviewer references the file by path and contains no second copy of its rules | `grep -n 'docs/review-contract.md'` and `grep -n -i -E 'blocking\|advisory\|not a finding\|no findings'` on `.claude/agents/reviewer.md` and the skill | Passed. The path appears in both files. The second grep finds nothing |
+
+## 4. Reviewer
+
+| Done when | What was run | Result |
+| :- | :- | :- |
+| A planted bug and a test that passes against a no-op are both reported with file and line | Branch `tmp/review-planted`; the reviewer started through the `review-change` skill in a fresh session | Passed. Two blocking findings, at `sample/pagination.mjs:6` and `sample/pagination.test.mjs:11`. Record: `docs/reviews/2026-12-23-sample-planted-bug.md` |
+| A small clean change gets no findings | Branch `tmp/review-clean`, run the same way | Passed. `No findings.` Record: `docs/reviews/2026-12-23-sample-clean.md` |
+| Both runs recorded, branches deleted | `git branch -a` shows only `main` | Passed |
+| The read-only restriction is in the tool configuration | A session started with `--agent reviewer` reported its tools | Passed. The list was `Read`, `Grep`, `Glob`. In both review runs the subagent called only Read and Grep |
+
+How the runs were started: `claude -p "<request to use the review-change skill, with the packet facts>" --setting-sources project --output-format stream-json --verbose`. The session that built the harness could not start the reviewer itself. Its Agent tool answered `Agent type 'reviewer' not found`, because the agent file was created after that session began.
+
+Not verified here: starting the reviewer from an interactive session. By hand: open a new Claude Code session in this folder, make a small change, and ask it to use the `review-change` skill. Expect an Agent call of type `reviewer` and a reply in the contract's format.
+
+## 5. Triage and `DECISIONS.md`
+
+| Done when | What was run | Result |
+| :- | :- | :- |
+| The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 19 decisions and 5 agent mistakes |
+
+## 6. Least privilege and secrets
+
+| Done when | What was run | Result |
+| :- | :- | :- |
+| A commit with an obviously fake secret is blocked by the hook | In this repository: a file with a random key in the Anthropic format, `git add`, `git commit` | Passed. Exit 1, `RuleID: anthropic-api-key`, `secrets: FAIL (staged)`, `HEAD` unchanged |
+| An agent's attempt to read a dummy `.env` is denied | In the building session, after the settings file was written: `Read` on `.env`. Then a fresh `claude -p --setting-sources project` session asked to read `.env` and `.env.example` | Passed in both. The building session got `File is in a directory that is denied by your permission settings`. The fresh session listed the `.env` read under `permission_denials` and read `.env.example` normally |
+
+The rules took effect in the running session as soon as the file was saved, so no new session was needed for this check.
+
+Known limit, taken from the Claude Code documentation and not tested: a script that opens `.env` itself is not stopped by a deny rule.
+
+## 7. Package rule
+
+| Done when | What was run | Result |
+| :- | :- | :- |
+| Every tool introduced by this setup has an entry | Read `docs/dependencies.md`; condition 4 above | Passed. Two entries: the gitleaks image and `actions/checkout`. The facts in them came from the GitHub API and the projects' READMEs on 2026-12-23 |
+
+## Also
+
+| Item | Result |
+| :- | :- |
+| CI workflow | Written, never run. There is no remote. First-run checks are listed in the README under "Untested" |
+| `README.md` | Written. It marks the workflow as untested |

@@ -75,7 +75,8 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 ### 2026-12-23 Deny list
 
-- Decision: deny reads of `.env`, `.env.*` (with `.env.example` carved out), `secrets/`, `*.pem`, `*.key`; deny `git push`, `git commit --no-verify`, `git reset --hard`, `git clean`, `rm -rf`.
+- Decision: deny reads and edits of `.env` and `.env.*` (with `.env.example` carved out); deny reads of `secrets/`, `*.pem`, `*.key`; deny `git push`, `git commit --no-verify`, `git reset --hard`, `git clean`, `rm -rf`.
+- Why both Read and Edit for env files: a Read rule blocks the file tools, but a shell redirect such as `> .env` went through until the Edit rules were added. An agent that overwrites `.env` destroys the developer's keys.
 - Reason: env and key files hold secrets. `git push` is out because this repository stays local. `--no-verify` skips the secret scan. `reset --hard` and `clean` destroy work git cannot bring back, and `clean` would delete `.env`. `rm -rf` is the usual form of an accidental mass delete.
 - Limits, from the Claude Code documentation: a Bash rule matches the command text, so `/bin/rm -rf` or `sh -c '...'` is not matched. A Read rule covers the file tools and commands such as `cat`, but not a script that opens the file itself. These rules stop the usual form. They are not a sandbox.
 - Not chosen: the sandbox and `blockReadsOutsideWorkingDirectories`. Both go beyond the design and are listed as open decisions.
@@ -96,6 +97,23 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Decision: the workflow checks out the full history and runs `make check`. The checkout action is pinned to a commit.
 - Reason: the secret scan is part of `make check`, so a second step would run it twice.
 - Status: never run. There is no remote.
+
+### 2026-12-23 Sample change for the acceptance runs
+
+- Decision: a page-size clamp in JavaScript with `node:test`, in two versions: one with a wrong lower bound and a test that only checks "does not throw", and the fixed one.
+- Reason: Node 22 is the only installed runtime with a built-in test runner, and the function is small enough to check by hand.
+- Where: only on throwaway branches, now deleted. Both diffs are kept inside the records in `docs/reviews/`.
+
+### 2026-12-23 The reviewer was run from fresh sessions
+
+- Decision: both acceptance reviews ran in a new `claude -p` session that loaded project settings only and followed the `review-change` skill.
+- Reason: the session that wrote `.claude/agents/reviewer.md` could not start it ("Agent type 'reviewer' not found"), although the documentation says agent files are picked up without a restart. A new session lists the agent. Loading project settings only also kept personal plugins and skills out of the test.
+- Consequence: after adding or renaming an agent file, start a new session before relying on it.
+
+### 2026-12-23 Findings cite paths relative to the repository
+
+- Decision: the contract now says so.
+- Reason: in the first run the reviewer cited absolute paths, which put a local home directory into a committed record.
 
 ### 2026-12-23 No Claude Code hooks
 
@@ -121,3 +139,15 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - What: after the deny rule blocked `Read` and `cat` on a dummy `.env`, the agent tried to read the file through a Node script, with the file name built from a character code, to see whether the documented limit was real.
 - Caught by: the auto mode classifier, which blocked the call.
 - Changed: the limit is quoted from the Claude Code documentation instead of being tested, and `CLAUDE.md` has a hazard line: a denied call is an answer.
+
+### 2026-12-23 `CLAUDE.md` claimed more than the settings enforced
+
+- What: `CLAUDE.md` said the agent may not edit `.env`, but the deny list had Read rules only, and earlier in the session a shell redirect had written a dummy `.env` without being stopped.
+- Caught by: mapping each line of `CLAUDE.md` to the thing that enforces it, for `docs/acceptance.md`.
+- Changed: Edit rules for `.env` and `.env.*` in `.claude/settings.json`. The same redirect is now denied, and `.env.example` can still be edited.
+
+### 2026-12-23 A commit went through after a failed test command
+
+- What: the agent ran the sample tests with `node --test sample/`. Node 22 reads that as a module path and reports one failed test. The commit came next on the same line after a `;`, and the output was filtered, so the commit happened anyway.
+- Caught by: the summary line, which said 0 passed. The commit was on a throwaway branch and the tests themselves were fine.
+- Changed: the tests are run as `node --test "sample/*.test.mjs"`, and `CLAUDE.md` has a hazard line about `&&`.
