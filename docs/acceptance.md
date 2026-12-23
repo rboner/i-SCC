@@ -230,3 +230,18 @@ On 2026-12-23 the session that started this work had the repository checked inde
 | `make check` after all changes | `make check` on the branch | Passed, `selftest: ok (79 cases)` |
 
 Six findings became limits instead of fixes. The README's "Limits" section lists them.
+
+## 13. Vue reviewer
+
+Added on 2026-12-23 at the developer's request. Vue and the test tools are not installed on this machine, so nothing in these runs was rendered or run.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| A Vue change with two planted faults is reported with file and line | Branch `tmp/vue-planted`: props destructured under Vue 3.4, and the loop index as key on rows with an input. The `review-change` skill in a fresh session | Passed. `vue-reviewer` reported both, at `sample/NoteList.vue:4` and `:19`, each with the Vue behaviour in one sentence and a test to paste. Record: `docs/reviews/2026-12-23-vue-sample-planted.md` |
+| The skill starts both reviewers for a `.vue` change, with the same packet | The recorded run | Passed. One `Agent` call of type `reviewer` and one of type `vue-reviewer`, with identical prompts |
+| A clean Vue change gets no findings | Branch `tmp/vue-clean`, run the same way | Passed. Both reviewers answered `No findings.` Record: `docs/reviews/2026-12-23-vue-sample-clean.md` |
+| The agent is read-only | `make check` | Passed. Hygiene applies the same check to every file in `.claude/agents/` |
+
+What the planted run also showed: the general reviewer found both Vue faults too, and both reviewers found a third fault that was not planted, a test setup that could not run. The Vue reviewer found nothing extra. It added the explanation and a ready configuration file.
+
+Not verified: that the samples render, that their tests pass, and that the "Confirm" tests fail before the fix. That needs Vue and its test tools, which are a download the developer has not been asked for.
