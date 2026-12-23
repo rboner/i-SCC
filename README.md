@@ -1,0 +1,77 @@
+# Agent harness
+
+Working rules for building a product with coding agents, set up before any product code exists: one check command, a short context file, one independent reviewer with one contract, written triage of findings, and guardrails for secrets and dependencies.
+
+This repository is the practice run. The design is in `docs/superpowers/specs/2026-12-23-agent-harness-design.md`, the reasons for each choice are in `DECISIONS.md`, and what was run to prove each piece is in `docs/acceptance.md`.
+
+## Run it
+
+Needs git, GNU Make, `jq`, and Docker running.
+
+```bash
+make hooks
+```
+
+```bash
+make check
+```
+
+`make hooks` is needed once per clone. `make check` fails until it has been run. The first scan downloads the scanner image.
+
+## How a change meets the parts
+
+1. A session starts. Claude Code loads `CLAUDE.md` and applies the deny list in `.claude/settings.json`.
+2. The work is done. A new dependency goes through `docs/dependencies.md` first.
+3. `make check` runs hygiene, the secret scan and the checks of each area.
+4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent with a short packet. The reviewer has no session history, can only read, and replies in the format of `docs/review-contract.md`.
+5. The reply is saved unchanged in `docs/reviews/`. Each blocking finding is verified in the code and gets a written outcome, as `docs/triage.md` says. Only then is code changed, and `make check` runs again.
+6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
+7. On a remote, CI runs `make check` again.
+8. A choice that had an alternative, or a mistake an agent made, gets an entry in `DECISIONS.md`.
+
+## Files
+
+| File | Why it exists |
+| :- | :- |
+| `Makefile` | One command runs every deterministic check, the same way locally, in the hook and in CI. |
+| `scripts/hygiene.sh` | Checks the rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, an intact deny list, an installed hook, a recorded pin for every tool. |
+| `scripts/secret-scan.sh` | Runs one pinned scanner for the hook, `make check` and CI, and fails when the scan did not happen. |
+| `.gitleaks.toml` | The single scanner configuration, so the hook and CI cannot disagree. |
+| `.githooks/pre-commit` | A versioned commit hook that calls `make precommit`. |
+| `.gitignore` | Keeps `.env`, key files and review scratch files out of git. |
+| `.env.example` | Lists the variable names the project needs, without values. |
+| `.claude/settings.json` | Denies the agent secret files and the usual destructive commands. |
+| `.claude/agents/reviewer.md` | A reviewer whose tools are Read, Grep and Glob, so it cannot change what it reviews. |
+| `.claude/skills/review-change/SKILL.md` | Tells the working session how to build a neutral packet, start the reviewer and save the reply. |
+| `CLAUDE.md` | The commands, hazards and limits an agent needs in every session, in under 60 lines. |
+| `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
+| `docs/triage.md` | How a finding is verified and given a written outcome before code changes. |
+| `docs/dependencies.md` | The rule for adding a dependency, and one line per dependency. |
+| `docs/reviews/` | One file per review: packet, unchanged reply, triage. |
+| `DECISIONS.md` | Dated decisions with reasons and alternatives, and the mistakes agents made. |
+| `.github/workflows/check.yml` | Runs `make check` on pull requests and on pushes to `main`. |
+| `docs/acceptance.md` | What was run for each "Done when" of the design, and what happened. |
+| `docs/superpowers/` | The approved design and the implementation plan. |
+
+## Limits
+
+- Deny rules match the text of a command and the paths given to file tools. A script that opens `.env` itself is not stopped. They prevent the usual accident. They are not a sandbox.
+- A person can skip the hook with `git commit --no-verify`. CI is the second line, once there is a remote.
+- The scanner knows the key formats of its pinned version and nothing newer.
+- Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
+
+## Untested
+
+`.github/workflows/check.yml` has never run, because this repository has no remote. On its first run, confirm three things: the job has Docker and `jq`, the scan line says more than zero commits were scanned, and a pull request with a fake key fails.
+
+## Deliberately absent
+
+- Product code, and checks for `backend` and `frontend`. Their targets are stubs that fail once the folder exists.
+- An AI review job in CI. It waits for a remote and real pull requests.
+- Delivery pipelines, debates between agents, automatic clean-up, and rules extracted automatically from reviews.
+- A behaviour check against a running app. It waits for the app.
+- Claude Code hooks and sandbox settings.
+
+## Carrying it into the next project
+
+Copy everything except `docs/reviews/*`, `docs/acceptance.md` and `docs/superpowers/`, which belong to this practice run. Start `DECISIONS.md` again, keeping the entries that still apply. Then run `make hooks` and `make check`. Once there is a remote, move `git push` from `deny` to `ask` in `.claude/settings.json`.
