@@ -9,7 +9,7 @@ Working rules for agents in this repository. There is no product code yet. The r
 - `make precommit`: what the commit hook runs (hygiene, secret scan of staged changes).
 - `make audit`: known vulnerabilities in the Go modules of `backend/`. Run it after adding or updating a Go module. It needs the network, so it is not part of `make check`.
 
-The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet` and the tests with the race detector from a pinned Docker image, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
+The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
 
 ## Hazards
 

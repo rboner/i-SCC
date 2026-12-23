@@ -275,3 +275,14 @@ The first attempt at the lint, type and test cases proved nothing: all three sto
 The change was reviewed before it went into `main`. One blocking finding: the line that runs the four steps could be deleted unnoticed. Record and triage: `docs/reviews/2026-12-23-make-frontend.md`. The self-test now also runs the real Node image on a project without dependencies, and with that line deleted on purpose seven cases fail.
 
 Not verified: the Vue tools as part of `make check`. A real frontend is first checked when `frontend/` exists.
+
+## 15. golangci-lint in `make backend`
+
+Added on 2026-12-23 at the developer's request. `golangci-lint` v2.16.0, built with go1.27.4 by its own report, from an image pinned by digest.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| The fixture module is clean | The linter on the Go fixture, without network | Passed. `0 issues.`, 3.7 seconds |
+| An error that is returned and dropped fails | A formatted file that calls `os.Remove` and ignores the result | Passed. Exit 1, `Error return value of os.Remove is not checked (errcheck)` |
+| The same through `make backend`'s script | Self-test case with the real images; then with the linter run replaced by `true` | Passed. The case failed without the linter run |
+| The linter's pin is recorded and readable | Self-test cases: entry removed, pin in double quotes | Passed. Each fails hygiene |

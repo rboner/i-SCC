@@ -1,7 +1,7 @@
 #!/bin/sh
 # Go tools for backend/.
 #
-#   check-backend.sh          gofmt, go vet, and the tests with the race detector (make backend)
+#   check-backend.sh          gofmt, go vet, the tests with the race detector, and a linter (make backend)
 #   check-backend.sh audit    known vulnerabilities in the Go modules the code uses (make audit)
 #
 # The Go toolchain runs from a pinned Docker image, so Go is not installed on
@@ -11,6 +11,9 @@
 set -eu
 
 IMAGE='golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a'
+# The linter. Its default set includes errcheck, which reports an error that is
+# returned and dropped: code that compiles and that go vet accepts.
+LINT_IMAGE='golangci/golangci-lint:v2.16.0@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93'
 # The vulnerability scanner of the Go project. `go run` downloads this version
 # on first use and verifies it against the Go checksum database.
 GO_TOOL='golang.org/x/vuln/cmd/govulncheck@v1.11.0'
@@ -95,4 +98,15 @@ if [ "$rc" -ne 0 ]; then
   echo "backend: FAIL: the Go checks failed (exit $rc). If nothing above names gofmt, vet or a test, check that Docker is running." >&2
   exit 1
 fi
-echo "backend: ok (gofmt, go vet, go test -race)"
+
+# The linter has its own image. It needs no network: the modules are in the cache by now.
+docker run --rm --network none \
+  -v "$dir:/src:ro" -w /src \
+  -v harness-go-mod:/go/pkg/mod -v harness-go-build:/root/.cache/go-build \
+  -v harness-golangci:/root/.cache/golangci-lint \
+  "$LINT_IMAGE" golangci-lint run ./... || rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "backend: FAIL: the linter reported a problem or did not run (exit $rc)." >&2
+  exit 1
+fi
+echo "backend: ok (gofmt, go vet, go test -race, golangci-lint)"

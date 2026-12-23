@@ -36,7 +36,7 @@ make check
 | `Makefile` | One command runs every deterministic check, the same way locally, in the hook and in CI. |
 | `scripts/hygiene.sh` | Checks the rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, a deny list that still covers `.env`, read-only reviewer agents, an installed hook, a recorded pin for every tool. |
 | `scripts/secret-scan.sh` | Runs one pinned scanner for the hook, `make check` and CI, and fails when the scan did not happen. |
-| `scripts/check-backend.sh` | Runs `gofmt`, `go vet` and the Go tests with the race detector for `backend/` from a pinned image, so Go is not installed on the host. With `audit` it runs `govulncheck` the same way. |
+| `scripts/check-backend.sh` | Runs `gofmt`, `go vet`, the Go tests with the race detector and `golangci-lint` for `backend/` from pinned images, so Go is not installed on the host. With `audit` it runs `govulncheck` the same way. |
 | `scripts/check-frontend.sh` | Runs `npm ci` and the frontend's own format, lint, type check and test scripts from a pinned Node image, so neither Node nor the tools are installed on the host. |
 | `scripts/testdata/gomod/` | A three-file Go module that the self-test copies to `backend/`, so the Go checks are tested against real Go code. |
 | `scripts/selftest.sh` | Breaks guards one at a time in a temporary copy of the repository and expects the check to fail, and prints how many cases ran. |
@@ -86,7 +86,6 @@ make check
 ## Deliberately absent
 
 - Product code. `make backend` and `make frontend` say so while their folders do not exist.
-- A Go linter beyond `go vet`. It is one more download and waits for the developer's go-ahead.
 - An AI review job in CI. It waits for a remote and real pull requests.
 - Delivery pipelines, debates between agents, automatic clean-up, and rules extracted automatically from reviews.
 - A behaviour check against a running app. It waits for the app.

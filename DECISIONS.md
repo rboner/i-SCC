@@ -184,7 +184,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - It fails when `backend/` has no `go.mod`, and when Go finds no test, because `go test` exits 0 when it has nothing to run. The script asks Go with `go test -list`. A first version looked for a `_test.go` file, which an empty file or a build tag satisfies. Found by both reviewers.
 - It refuses a second `go.mod` below `backend/`, outside `testdata/`, because `./...` does not enter a nested module.
 - Tests run with `-count=1`. Without it Go replays a stored result while the code is unchanged, so a data race that shows up only sometimes would get one chance. Found by the Go reviewer.
-- Not added: a linter beyond `go vet` (staticcheck or golangci-lint). It is a further download and a dependency entry. Open decision for the developer. `govulncheck` was added later the same day, see "`make audit` runs govulncheck".
+- A linter beyond `go vet` and `govulncheck` were added later the same day, see "`make backend` also runs golangci-lint" and "`make audit` runs govulncheck".
 
 ### 2026-12-23 The self-test uses a real Go module
 
@@ -232,8 +232,26 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - The source is mounted read-only and copied inside the container, because `npm ci` writes `node_modules` beside `package.json`. A `node_modules` folder on the host is left out of the copy.
 - Proven on a real Vue 3.5 and TypeScript project in a scratch folder, with prettier, eslint, vue-tsc and vitest: it passed in about nine seconds, and an unformatted file, an unused variable, a type error and a failing test each failed it.
 - No Vue fixture in the repository. Its lockfile alone would be thousands of lines, and its cases would make `make check` need the network. The self-test runs the real Node image on a project with four scripts and no dependencies: all pass, then each in turn fails. That tests the steps and their exit codes, not the Vue tools. The first version had stub cases only, and the review showed that the line that runs the steps could be deleted unnoticed.
-- Node 22 because the developer's machine has it. By the Node release schedule, read on 2026-12-23, Node 22 ends on 2027-04-30, and Node 26 is the newest long-term line, until 2029-04-30. Open decision for the developer.
+- Node 22 because the developer's machine has it. By the Node release schedule, read on 2026-12-23, Node 22 ends on 2027-04-30, and Node 26 is the newest long-term line, until 2029-04-30. The developer decided on 2026-12-23 to stay on Node 22.
 - Limit: the script cannot tell a real `lint` from one that prints a line.
+
+### 2026-12-23 `make backend` also runs golangci-lint
+
+- Decision: after `gofmt`, `go vet` and the tests, `make backend` runs `golangci-lint` v2.16.0 with its default set, from its own image pinned by digest. The developer asked for it on 2026-12-23.
+- Reason: the default set includes errcheck, which reports an error that is returned and dropped. That compiles, passes `go vet`, and is the first item on the Go reviewer's list. A tool now catches it before a reviewer has to.
+- Alternative: staticcheck alone, run with `go run` like govulncheck. Smaller, MIT, and without errcheck.
+- Licence: GPL-3.0. Accepted because the tool is only run. Nothing of it is linked into or shipped with the product.
+- Cost: a 314 MB image and a third Docker volume for its cache. About four seconds per run when warm.
+- Limit: a `.golangci.yml` in `backend/` can switch linters off. That file is then a place to review.
+- For the Go reviewer: errcheck findings are no longer its to report, because its prompt tells it to leave out what the tools in `scripts/check-backend.sh` enforce.
+
+### 2026-12-23 Five decisions by the developer
+
+- Node stays on 22.
+- A Go linter beyond `go vet`: yes, see above.
+- A remote: yes, private for now.
+- The first commit of a project goes straight to `main`. After that every change goes through a pull request.
+- An AI review job in CI: wanted. Not built yet: it needs a credential and a spending limit from the developer, and a remote with real pull requests.
 
 ### 2026-12-23 No Claude Code hooks
 

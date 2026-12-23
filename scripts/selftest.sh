@@ -163,6 +163,14 @@ edit docs/dependencies.md grep -v 'golang:'
 must_fail 'has no entry' hygiene
 
 fresh
+edit docs/dependencies.md grep -v 'golangci/golangci-lint:'
+must_fail 'has no entry' hygiene
+
+fresh
+edit scripts/check-backend.sh sed 's/^LINT_IMAGE=.*$/LINT_IMAGE="example.invalid\/tool:v1"/'
+must_fail 'no image pin' hygiene
+
+fresh
 edit docs/dependencies.md grep -v 'govulncheck@'
 must_fail 'has no entry' hygiene
 
@@ -183,7 +191,7 @@ must_fail 'no tool pin' hygiene
 # No script starts a container any more: that must not count as "all pins recorded".
 fresh
 for script in scripts/secret-scan.sh scripts/check-backend.sh scripts/check-frontend.sh; do
-  edit "$script" sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/; s/^GO_TOOL=/go_tool=/'
+  edit "$script" sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/; s/^LINT_IMAGE=/lint_image=/; s/^GO_TOOL=/go_tool=/'
 done
 must_fail 'no script with a pinned image' hygiene
 
@@ -437,6 +445,21 @@ func keep(n int) int {
 }
 GO
 must_fail 'self-assignment' sh scripts/check-backend.sh
+
+# The linter: an error that is returned and dropped compiles, is formatted, and
+# passes go vet and the tests.
+backend_fixture
+cat >backend/cleanup.go <<'GO'
+package notes
+
+import "os"
+
+// Cleanup removes the temporary file.
+func Cleanup() {
+	os.Remove("notes.tmp")
+}
+GO
+must_fail 'errcheck' sh scripts/check-backend.sh
 
 # This test asserts nothing. Only the race detector makes it fail.
 backend_fixture
