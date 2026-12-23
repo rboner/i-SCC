@@ -43,22 +43,22 @@
 
 ## Tasks
 
-- [ ] **0. First commit.** Design file and this plan.
-- [ ] **1. `make check` and secrets (pieces 1, 6 partly, 7).** Verify the scanner against the package rule before pulling it and write its entry in `docs/dependencies.md`. Write `Makefile`, both scripts, `.gitleaks.toml`, the hook, `.gitignore`, `.env.example`. `make hooks` installs with `git config core.hooksPath .githooks`.
+- [x] **0. First commit.** Design file and this plan.
+- [x] **1. `make check` and secrets (pieces 1, 6 partly, 7).** Verify the scanner against the package rule before pulling it and write its entry in `docs/dependencies.md`. Write `Makefile`, both scripts, `.gitleaks.toml`, the hook, `.gitignore`, `.env.example`. `make hooks` installs with `git config core.hooksPath .githooks`.
   Verify: `make check` exits 0 and names `backend` and `frontend` as unchecked. The scan fails, not skips, when Docker is unreachable.
-- [ ] **2. Settings (piece 6).** `.claude/settings.json` with deny rules for env files, `secrets/`, key files and destructive commands.
+- [x] **2. Settings (piece 6).** `.claude/settings.json` with deny rules for env files, `secrets/`, key files and destructive commands.
   Verify: reading a dummy `.env` is denied and `.env.example` stays readable. Try in this session first; if rules only load in a new session, run `claude -p` in the repo; if that is not possible either, write the manual check.
-- [ ] **3. Review contract, reviewer, skill, triage (pieces 3, 4, 5).** Contract first, then the agent and skill that point to it by path.
+- [x] **3. Review contract, reviewer, skill, triage (pieces 3, 4, 5).** Contract first, then the agent and skill that point to it by path.
   Verify: `grep` shows the contract's rules exist in one file only.
-- [ ] **4. `CLAUDE.md` (piece 2).** Written last among the harness files so every line can point at something that already exists.
+- [x] **4. `CLAUDE.md` (piece 2).** Written last among the harness files so every line can point at something that already exists.
   Verify: line count under 60 (also a hygiene check); a table in `docs/acceptance.md` maps each line to its command or enforcement.
-- [ ] **5. CI workflow and README.** Workflow runs `make check` with full history. README marks it untested.
-- [ ] **6. Acceptance runs on throwaway branches.** Each branch is deleted afterwards.
+- [x] **5. CI workflow and README.** Workflow runs `make check` with full history. README marks it untested.
+- [x] **6. Acceptance runs on throwaway branches.** Each branch is deleted afterwards.
   - failing check: `make check` exits non-zero;
   - fake secret: the hook blocks the commit;
   - planted bug plus a test that passes against a no-op: reviewer reports both with file and line; triage written in `docs/reviews/`;
   - clean change: reviewer reports no findings.
-- [ ] **7. `DECISIONS.md` and `docs/acceptance.md`.** Builder choices, mistakes made on the way, results per "Done when". Final `make check` on `main`, clean tree.
+- [x] **7. `DECISIONS.md` and `docs/acceptance.md`.** Builder choices, mistakes made on the way, results per "Done when". Final `make check` on `main`, clean tree.
 
 ## Review focus
 
@@ -69,3 +69,11 @@ Conditions the spec implies but states no check for. Each gets a check in the ta
 3. Repository with no commits, and a git worktree: the scan must work in both, because the harness becomes the first commit of the next project and sessions there may run in worktrees (task 1).
 4. `.env.example` caught by the `.env.*` deny rule: the agent must still be able to read it (task 2).
 5. An area folder appears before its checks are wired: `make check` must fail instead of reporting the area as fine (task 1).
+
+## What changed while building
+
+- Each hygiene check landed in the commit that added the file it guards, not all in task 1. Otherwise the first harness commit would have failed its own hook.
+- The reviewer could not be started from the building session, so the acceptance reviews ran in fresh `claude -p` sessions.
+- An eighth step was added: the harness was reviewed by its own reviewer. Its findings led to `scripts/selftest.sh`, which was not in this plan.
+
+Details are in `DECISIONS.md` and `docs/acceptance.md`.

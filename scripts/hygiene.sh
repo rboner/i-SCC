@@ -12,12 +12,14 @@ bad() {
 }
 
 # No secret file is tracked. .gitignore is the first guard, this is the second.
-tracked=$(git ls-files | grep -E '(^|/)\.env(\.[^/]*)?$|(^|/)secrets/|\.(pem|key)$' | grep -v -E '(^|/)\.env\.example$' || true)
+tracked=$(git -c core.quotePath=false ls-files | grep -E '(^|/)\.env(\.[^/]*)?$|(^|/)secrets/|\.(pem|key)$' | grep -v -E '(^|/)\.env\.example$' || true)
 [ -z "$tracked" ] || bad "secret files are tracked by git: $(echo "$tracked" | tr '\n' ' ')"
 
-# .env.example lists names only. Line numbers are printed, never the content.
+# .env.example lists names only, in the working copy and as staged.
+# Line numbers are printed, never the content.
+with_values() { grep -n -v -E '^(#.*|[A-Za-z_][A-Za-z0-9_]*=)?$' | cut -d: -f1 | tr '\n' ' '; }
 if [ -f .env.example ]; then
-  values=$(grep -n -v -E '^(#.*|[A-Za-z_][A-Za-z0-9_]*=)?$' .env.example | cut -d: -f1 | tr '\n' ' ' || true)
+  values="$(with_values <.env.example)$(git show :.env.example 2>/dev/null | with_values)"
   [ -z "$values" ] || bad ".env.example may hold only NAME= lines and comments. Check line(s): $values"
 else
   bad ".env.example is missing"
@@ -46,12 +48,12 @@ elif [ "$(git config --get core.hooksPath || true)" != ".githooks" ] || [ ! -x .
 fi
 
 # Every pinned tool has an entry in docs/dependencies.md with the same pin.
-pins=$(
-  sed -n "s/^IMAGE='\(.*\)'$/\1/p" scripts/*.sh
-  cat .github/workflows/*.yml 2>/dev/null | sed -n 's/^ *-* *uses: *\([^ ]*\).*$/\1/p'
-)
-for pin in $pins; do
-  grep -q -F "$pin" docs/dependencies.md 2>/dev/null ||
+# A pin that cannot be read is a failure, not a skipped check.
+image=$(sed -n "s/^IMAGE='\(.*\)'$/\1/p" scripts/secret-scan.sh)
+[ -n "$image" ] || bad "no image pin found in scripts/secret-scan.sh. Expected a line IMAGE='...'"
+actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null | sed -n 's/^ *-* *uses: *\([^ ]*\).*$/\1/p')
+for pin in $image $actions; do
+  grep -q -F "\`$pin\`" docs/dependencies.md 2>/dev/null ||
     bad "$pin is used but has no entry with that exact pin in docs/dependencies.md"
 done
 

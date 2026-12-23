@@ -15,7 +15,7 @@ Working rules for agents in this repository. There is no product code yet. The r
 Only things an agent actually got wrong here. Each has an entry under "Agent mistakes" in `DECISIONS.md`.
 
 - A denied tool call is an answer. Do not reach the same thing through a script or another tool.
-- A tool that exits 0 may have checked nothing. gitleaks does this when git cannot read the repository, so `scripts/secret-scan.sh` fails on its error line. Keep that guard, and prove the failing path of any new check.
+- A tool that exits 0 may have checked nothing. gitleaks does this when git cannot read the repository, so `scripts/secret-scan.sh` fails on its error line. Keep that guard, and give every new check a failing case in `scripts/selftest.sh`.
 - Join a check and the step that depends on it with `&&`. With `;`, a commit went through after a failed test command.
 
 ## Never

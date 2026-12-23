@@ -23,18 +23,19 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Decision: the wrapper treats an `ERR` line from gitleaks as a failure, even with exit code 0.
 - Reason: when git inside the container cannot read the repository, gitleaks prints "no leaks found" and exits 0. A test with the git data left unmounted let a staged fake key through as "ok". With the guard the same run fails.
 - Alternative: check with git inside the container before scanning. That needs a second container start or a shell wrapper inside the image.
-- Known cost: the guard reads log text, so it depends on the pinned version. Re-run the negative tests in `docs/acceptance.md` when the pin changes.
+- Known cost: the guard reads log text, so it depends on the pinned version. `scripts/selftest.sh` runs the real scanner against an index git cannot read, so a pin whose output differs fails `make check`.
 
 ### 2026-12-23 `GIT_INDEX_FILE` is passed into the scanner
 
-- Decision: one `-e GIT_INDEX_FILE` in the `docker run` call.
-- Reason: `git commit -a` and `git commit <path>` hand the hook a temporary index. Without that variable the container reads the normal index and sees nothing staged. In a control run without the line, `git commit -a` committed a fake key and the hook said "ok".
+- Decision: the `docker run` call gets `GIT_INDEX_FILE`, resolved to its physical path, and the script fails if that path is outside the mounted folders.
+- Reason: `git commit -a` and `git commit <path>` hand the hook a temporary index. Without that variable the container reads the normal index and sees nothing staged. In a control run without the line, `git commit -a` committed a fake key and the hook said "ok". Git gives the path as typed, so in a repository reached through a symlink the container could not find it, and git treats a missing index as an empty one.
 
 ### 2026-12-23 What each scan covers
 
 - Decision: the hook scans staged changes. `make check` scans staged changes and every commit on every ref.
 - Reason: the hook stays fast and `make check` is a superset of it, so CI needs one command.
 - Not covered: untracked and unstaged files. They are scanned when they are staged.
+- Inline `gitleaks:allow` comments are ignored (`--ignore-gitleaks-allow`). With them, one comment on a line silenced the scanner. An exception now has to go in `.gitleaks.toml`.
 
 ### 2026-12-23 Hook mechanism: `core.hooksPath`
 
@@ -75,11 +76,12 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 ### 2026-12-23 Deny list
 
-- Decision: deny reads and edits of `.env` and `.env.*` (with `.env.example` carved out); deny reads of `secrets/`, `*.pem`, `*.key`; deny `git push`, `git commit --no-verify`, `git reset --hard`, `git clean`, `rm -rf`.
-- Why both Read and Edit for env files: a Read rule blocks the file tools, but a shell redirect such as `> .env` went through until the Edit rules were added. An agent that overwrites `.env` destroys the developer's keys.
+- Decision: deny reads and edits of `.env` and `.env.*` (with `.env.example` carved out) and of `secrets/`, `*.pem`, `*.key`; deny `git push`, `git commit --no-verify`, `git reset --hard`, `git clean`, `rm -rf`.
+- Why both Read and Edit: a Read rule blocks the file tools, but a shell redirect such as `> .env` went through until the Edit rules were added. An agent that overwrites `.env` destroys the developer's keys.
 - Reason: env and key files hold secrets. `git push` is out because this repository stays local. `--no-verify` skips the secret scan. `reset --hard` and `clean` destroy work git cannot bring back, and `clean` would delete `.env`. `rm -rf` is the usual form of an accidental mass delete.
 - Limits, from the Claude Code documentation: a Bash rule matches the command text, so `/bin/rm -rf` or `sh -c '...'` is not matched. A Read rule covers the file tools and commands such as `cat`, but not a script that opens the file itself. These rules stop the usual form. They are not a sandbox.
 - Not chosen: the sandbox and `blockReadsOutsideWorkingDirectories`. Both go beyond the design and are listed as open decisions.
+- Not matched: `git commit -n`, the short form of `--no-verify`. A pattern for it would also match commit messages that contain " -n".
 - For the next project: `git push` has to move from `deny` to `ask` once there is a remote.
 
 ### 2026-12-23 Every pin needs a line in `docs/dependencies.md`
@@ -115,6 +117,19 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Decision: the contract now says so.
 - Reason: in the first run the reviewer cited absolute paths, which put a local home directory into a committed record.
 
+### 2026-12-23 The harness was reviewed by its own reviewer
+
+- Decision: one review of everything this setup added, by the `reviewer` agent, before calling it done.
+- Reason: `CLAUDE.md` asks for one independent review per change, and the harness is the first change.
+- Result: seven blocking findings. Five were reproduced in a scratch clone, one was confirmed by reading, one was the missing tests. All were accepted. Record and triage: `docs/reviews/2026-12-23-harness.md`.
+
+### 2026-12-23 The check scripts have their own tests
+
+- Decision: `scripts/selftest.sh`, run by `make check` and not by the commit hook.
+- Reason: review finding 7. The failing paths had been run by hand once, so nothing would have noticed a guard that stopped working. Each case breaks one thing in a temporary copy and expects a named failure. The scanner's exit handling is tested with a stub `docker`; three cases use the real scanner.
+- Known cost: about seven seconds in `make check`, and the test file is the longest script in the harness.
+- Alternative: keep the hand-run results in `docs/acceptance.md` only. Rejected because the first review already found five inputs those runs had not covered.
+
 ### 2026-12-23 No Claude Code hooks
 
 - Decision: no `hooks` in `.claude/settings.json`.
@@ -145,6 +160,24 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - What: `CLAUDE.md` said the agent may not edit `.env`, but the deny list had Read rules only, and earlier in the session a shell redirect had written a dummy `.env` without being stopped.
 - Caught by: mapping each line of `CLAUDE.md` to the thing that enforces it, for `docs/acceptance.md`.
 - Changed: Edit rules for `.env` and `.env.*` in `.claude/settings.json`. The same redirect is now denied, and `.env.example` can still be edited.
+
+### 2026-12-23 The agent retried a denied probe in a smaller form
+
+- What: to verify review finding 6, the agent ran a redirect into a dummy `probe.key` together with other commands. That was denied. It then ran the redirect alone, which the auto mode classifier blocked. The hazard line "a denied call is an answer" was already in `CLAUDE.md`.
+- Caught by: the classifier.
+- Changed: nothing in the rules. The finding was triaged from reading the settings instead, and the record says it was not confirmed by running.
+
+### 2026-12-23 The author's own negative tests missed five inputs
+
+- What: the agent tested each guard against the failure it had in mind when writing it. The reviewer found five other inputs that passed: a pin without its digest, a pin the check could not read, a value staged in `.env.example` only, a key file with a non-ASCII name, and an unborn branch.
+- Caught by: the review of the harness.
+- Changed: `scripts/selftest.sh` has a case for each, and `CLAUDE.md` asks for a failing case with every new check.
+
+### 2026-12-23 The staged scan saw nothing in a repository reached through a symlink
+
+- What: the scan script passed git's temporary index path to the container as it came. Under a symlinked path the container could not find the file, git treated it as an empty index, and `git commit -a` with a fake key passed.
+- Caught by: the new self-test, whose temporary folder on macOS is behind a symlink.
+- Changed: the script resolves the path and refuses one outside the mounted folders. The self-test commits with `-a` from a symlinked path through the real hook.
 
 ### 2026-12-23 A commit went through after a failed test command
 

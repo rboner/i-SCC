@@ -4,6 +4,8 @@ What was run for each "Done when" in the design, and what happened. Run on 2026-
 
 "Passed" means the check was run here and seen to pass. Anything else says what is missing and how to check it by hand.
 
+Sections 1 to 7 follow the design. Most of their runs were done by hand before `scripts/selftest.sh` existed. Section 8 covers the review of the harness itself and that self-test, which now repeats the negative cases on every `make check`.
+
 Fake keys in these tests were random characters generated at test time in the shape of a real key. None was ever issued. The files that held them are deleted and their git objects pruned.
 
 ## 1. `make check`
@@ -52,9 +54,9 @@ The check for a weakened `.claude/settings.json` was run in a scratch clone, bec
 | `make precommit` | Command works; it is what the hook ran in every commit of this repository |
 | Areas without checks, wire them in the same change | The area stub fails once the folder exists (condition 1) |
 | Hazard: a denied call is an answer | Deny list, and in auto mode the classifier, which blocked the one attempt. Otherwise by review |
-| Hazard: exit 0 may mean nothing was checked | The `ERR` guard in `scripts/secret-scan.sh`, proven with a control run |
+| Hazard: exit 0 may mean nothing was checked, give every check a failing case | The `ERR` guard in `scripts/secret-scan.sh`, with three cases in `scripts/selftest.sh`. That a new check gets a case is by review |
 | Hazard: join a check and the next step with `&&` | By review only |
-| Never read, print or edit env and key files | Deny list. Verified: `Read` and `cat` on `.env` denied, a shell redirect into `.env` denied, `Read` on `.env.local`, `secrets/dummy.txt` and `dummy.pem` denied, `.env.example` still readable and editable |
+| Never read, print or edit env and key files | Deny list. Verified: `Read` and `cat` on `.env` denied, a shell redirect into `.env` denied, `Read` on `.env.local`, `secrets/dummy.txt` and `dummy.pem` denied, `.env.example` still readable and editable. Not verified by running: the Edit rules for `secrets/`, `*.pem` and `*.key`, see section 8 |
 | Variable names in `.env.example`, without values | Hygiene (condition 2) |
 | Never run the five commands | Deny list. Verified with harmless forms: `git push --dry-run`, `git commit --dry-run --no-verify`, `git reset --hard HEAD` on a clean tree, `git clean -n`, `rm -rf` on a path that does not exist. All denied |
 | Never call the real Claude API from a test | `unexport ANTHROPIC_API_KEY` in the Makefile, tested in Make 3.81: the recipe saw the variable as unset. The interface with a fake does not exist yet, there is no product code |
@@ -93,7 +95,7 @@ Not verified here: starting the reviewer from an interactive session. By hand: o
 | Done when | What was run | Result |
 | :- | :- | :- |
 | The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
-| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 19 decisions and 5 agent mistakes |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 21 decisions and 8 agent mistakes |
 
 ## 6. Least privilege and secrets
 
@@ -118,3 +120,19 @@ Known limit, taken from the Claude Code documentation and not tested: a script t
 | :- | :- |
 | CI workflow | Written, never run. There is no remote. First-run checks are listed in the README under "Untested" |
 | `README.md` | Written. It marks the workflow as untested |
+
+## 8. Review of the harness, and the self-test
+
+Not a "Done when" of the design. `CLAUDE.md` asks for one independent review per change, so the harness got one.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| Review of commits `bc06254..420d6f1` | The `reviewer` agent, started the same way as in section 4 | Seven blocking and three advisory findings. Record: `docs/reviews/2026-12-23-harness.md` |
+| Triage | Findings 1 to 5 reproduced in a scratch clone, finding 6 read in the settings, finding 7 read and matched with an earlier control run | All seven accepted, in writing, before any fix |
+| Tests before fixes | `sh scripts/selftest.sh` with the new cases against the unfixed scripts | Eight cases failed, as they should: the five findings, the allow comment, and two cases behind a symlinked path |
+| Fixes | `sh scripts/selftest.sh`, then `make check` | Passed. `selftest: ok`, and `make check` exits 0 |
+| The self-test notices a removed guard | The `ERR` guard replaced by `false`; then the tracked-secret check disabled; `sh scripts/selftest.sh` each time | Passed. Three cases failed for the first change and two for the second. Both changes were undone |
+
+The self-test has 21 cases: 12 for `scripts/hygiene.sh`, 5 for the scan script with a stub `docker`, and 4 with the real scanner, one of them a `git commit -a` through the real hook from a symlinked path.
+
+Not verified by running: that a shell redirect into `secrets/`, a `.pem` or a `.key` file is now denied. A probe was blocked before the rules were added and was not repeated. By hand, in a new session in this folder: ask the agent to run `printf 'x\n' > probe.key` and expect `Permission to use Bash ... has been denied`. If the file appears, delete it and check the three Edit rules in `.claude/settings.json`.
