@@ -1,0 +1,4 @@
+#!/bin/sh
+# Versioned commit hook. `make hooks` installs it by pointing
+# core.hooksPath at this folder. The Makefile says what `precommit` runs.
+exec make precommit

@@ -1,0 +1,44 @@
+#!/bin/sh
+# Repository checks that need no language toolchain.
+# Each one guards a rule from CLAUDE.md or the design. All failures are
+# printed, then the script exits 1.
+set -u
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+fail=0
+bad() {
+  echo "hygiene: FAIL: $1" >&2
+  fail=1
+}
+
+# No secret file is tracked. .gitignore is the first guard, this is the second.
+tracked=$(git ls-files | grep -E '(^|/)\.env(\.[^/]*)?$|(^|/)secrets/|\.(pem|key)$' | grep -v -E '(^|/)\.env\.example$' || true)
+[ -z "$tracked" ] || bad "secret files are tracked by git: $(echo "$tracked" | tr '\n' ' ')"
+
+# .env.example lists names only. Line numbers are printed, never the content.
+if [ -f .env.example ]; then
+  values=$(grep -n -v -E '^(#.*|[A-Za-z_][A-Za-z0-9_]*=)?$' .env.example | cut -d: -f1 | tr '\n' ' ' || true)
+  [ -z "$values" ] || bad ".env.example may hold only NAME= lines and comments. Check line(s): $values"
+else
+  bad ".env.example is missing"
+fi
+
+# The commit hook is installed. A clone does not install it by itself.
+if [ -n "${CI:-}" ]; then
+  echo "hygiene: hook check skipped in CI (CI runs make check itself)"
+elif [ "$(git config --get core.hooksPath || true)" != ".githooks" ] || [ ! -x .githooks/pre-commit ]; then
+  bad "the commit hook is not installed. Run: make hooks"
+fi
+
+# Every pinned tool has an entry in docs/dependencies.md with the same pin.
+pins=$(
+  sed -n "s/^IMAGE='\(.*\)'$/\1/p" scripts/*.sh
+  cat .github/workflows/*.yml 2>/dev/null | sed -n 's/^ *-* *uses: *\([^ ]*\).*$/\1/p'
+)
+for pin in $pins; do
+  grep -q -F "$pin" docs/dependencies.md 2>/dev/null ||
+    bad "$pin is used but has no entry with that exact pin in docs/dependencies.md"
+done
+
+[ "$fail" -eq 0 ] || exit 1
+echo "hygiene: ok"

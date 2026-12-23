@@ -1,0 +1,66 @@
+#!/bin/sh
+# Secret scan: one pinned scanner, one configuration (.gitleaks.toml).
+#
+#   secret-scan.sh staged    what is about to be committed (commit hook)
+#   secret-scan.sh history   every commit on every ref (make check, CI)
+#
+# The scanner runs from a pinned Docker image, read-only and without network,
+# so nothing is installed on the host. If it cannot run, this script fails.
+# It never reports a pass for a scan that did not happen.
+set -eu
+
+IMAGE='ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f'
+LEAK=3 # exit code we ask the scanner to use for findings; 1 stays "scanner error"
+
+mode=${1:-}
+top=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+# In a worktree the git data lives outside $top, so it is mounted as well.
+gitdir=$(cd "$top" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+
+scan() {
+  rc=0
+  # Same absolute paths inside the container, so worktree pointers resolve.
+  # GIT_INDEX_FILE is passed through because `git commit -a` and
+  # `git commit <path>` give the hook a temporary index.
+  out=$(docker run --rm --network none \
+    -v "$top:$top:ro" -v "$gitdir:$gitdir:ro" -w "$top" \
+    -e GIT_INDEX_FILE \
+    "$IMAGE" git "$@" \
+    --config "$top/.gitleaks.toml" --exit-code "$LEAK" \
+    --no-banner --no-color --redact --verbose 2>&1) || rc=$?
+  printf '%s\n' "$out"
+  if [ "$rc" -eq "$LEAK" ]; then
+    echo "secrets: FAIL ($mode): possible secret found. Values are redacted above." >&2
+    exit 1
+  fi
+  if [ "$rc" -ne 0 ]; then
+    echo "secrets: FAIL ($mode): the scanner did not run (exit $rc). Is Docker running?" >&2
+    exit 1
+  fi
+  # The scanner exits 0 and prints "no leaks found" when git inside the
+  # container cannot read the repository. Its ERR line is the only sign.
+  if printf '%s\n' "$out" | grep -q ' ERR '; then
+    echo "secrets: FAIL ($mode): the scanner reported an error above, so nothing counts as scanned." >&2
+    exit 1
+  fi
+}
+
+case $mode in
+  staged)
+    scan --pre-commit --staged
+    ;;
+  history)
+    if git rev-parse -q --verify HEAD >/dev/null; then
+      scan
+    else
+      echo "secrets: history has no commits yet, nothing to scan there"
+      exit 0
+    fi
+    ;;
+  *)
+    echo "usage: secret-scan.sh staged|history" >&2
+    exit 2
+    ;;
+esac
+
+echo "secrets: ok ($mode)"

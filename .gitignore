@@ -1,0 +1,10 @@
+# Secrets. The agent is also denied these paths in .claude/settings.json.
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Scratch files for the reviewer (the diff under review).
+.review/

@@ -1,0 +1,24 @@
+# Dependencies
+
+## Rule
+
+Before adding a dependency (a package, a container image, a CI action, a tool), confirm five things. Use the registry and the source repository as evidence, not an agent's memory.
+
+1. It exists in the official registry under exactly this name.
+2. It is the intended project: owner and source repository match.
+3. It is maintained: last release, not archived.
+4. Its licence is suitable.
+5. It is needed at all.
+
+Then pin it (commit the lockfile, or pin a tag with its digest or commit) and add one line below with the reason.
+
+`make check` fails when a pin in `scripts/` or `.github/workflows/` has no line here with the same pin. Dependencies in package manifests are not checked that way yet. Audit commands for the backend language are added when the language is chosen.
+
+## Entries
+
+| Dependency | Pin | Reason | Checked |
+| :- | :- | :- | :- |
+| gitleaks, container image | `ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` | Secret scan in the commit hook, `make check` and CI | 2026-12-23: image named in the README of `gitleaks/gitleaks`, same GitHub organisation; MIT; not archived, last release 2026-03-21, security patches only; needed because the design requires a secret scan |
+| actions/checkout, GitHub action | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1) | Checks out the repository in CI | 2026-12-23: owned by the `actions` organisation on GitHub; MIT; not archived, release 2026-07-20; needed because CI cannot run `make check` without the code |
+
+Prerequisites that this setup uses but does not add: git, GNU Make, Docker, `jq`.
