@@ -40,6 +40,17 @@ elif ! jq -e '.permissions.deny | index("Read(.env)")' .claude/settings.json >/d
   bad ".claude/settings.json is not valid JSON or no longer denies Read(.env)"
 fi
 
+# Every agent in .claude/agents/ is a read-only reviewer that points to the one
+# contract. Its frontmatter may set name, description and tools, nothing else.
+for agent in .claude/agents/*.md; do
+  front=$(awk 'NR==1 && $0=="---" {f=1; next} f && $0=="---" {exit} f' "$agent" 2>/dev/null)
+  keys=$(printf '%s\n' "$front" | sed 's/:.*//' | tr '\n' ' ')
+  if [ "$keys" != "name description tools " ] || ! printf '%s\n' "$front" | grep -q -x 'tools: Read, Grep, Glob'; then
+    bad "$agent must set only name, description and 'tools: Read, Grep, Glob', so the reviewer stays read-only"
+  fi
+  grep -q -F 'docs/review-contract.md' "$agent" 2>/dev/null || bad "$agent does not point to docs/review-contract.md"
+done
+
 # The commit hook is installed. A clone does not install it by itself.
 if [ -n "${CI:-}" ]; then
   echo "hygiene: hook check skipped in CI (CI runs make check itself)"

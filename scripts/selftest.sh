@@ -99,6 +99,23 @@ git config --unset core.hooksPath
 must_fail 'hook is not installed' hygiene
 
 fresh
+edit .claude/agents/reviewer.md sed 's/^tools: Read, Grep, Glob$/tools: Read, Grep, Glob, Bash/'
+must_fail 'stays read-only' hygiene
+
+fresh
+edit .claude/agents/go-reviewer.md sed 's/^tools: Read, Grep, Glob$/tools: Read, Grep, Glob\
+permissionMode: bypassPermissions/'
+must_fail 'stays read-only' hygiene
+
+fresh
+edit .claude/agents/go-reviewer.md sed 's/review-contract/some-other-file/g'
+must_fail 'does not point to docs/review-contract.md' hygiene
+
+fresh
+rm .claude/agents/reviewer.md .claude/agents/go-reviewer.md
+must_fail 'stays read-only' hygiene
+
+fresh
 edit docs/dependencies.md grep -v 'ghcr.io/gitleaks'
 must_fail 'has no entry' hygiene
 

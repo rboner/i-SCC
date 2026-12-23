@@ -12,7 +12,7 @@ Whoever asked for the review does this, human or agent, before changing any code
    | discard | False, or outside the change. Give the evidence. |
    | unclear | Could not confirm or refute. Say what is missing and ask the developer. |
 
-3. Advisory findings need no outcome. Mention the ones you act on.
+3. Advisory findings need no outcome. Mention the ones you act on. When two reviewers report the same fault, give it one outcome and name both findings.
 4. Only now change code. Then run `make check` again.
 5. If a finding shows the agent got something wrong in a way that could repeat, add an entry under "Agent mistakes" in `DECISIONS.md`.
 

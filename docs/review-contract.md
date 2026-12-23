@@ -21,6 +21,7 @@ There are two levels.
 2. File and line. The path is relative to the repository root.
 3. The failure: which input or state, and what visibly goes wrong.
 4. A minimal direction for the fix, not a rewrite.
+5. For a blocking finding, a way to confirm it: a command or a short test the author can run. The reviewer cannot run it.
 
 Without item 3 there is no finding.
 
@@ -47,8 +48,8 @@ Verdict: does what was asked | does not do what was asked | partly
 <One or two sentences: what was confirmed in the code, or what is missing.>
 
 Findings:
-1. [blocking] path/to/file:LINE - <input or state> -> <what goes wrong>. Fix: <direction>.
-2. [advisory] path/to/file:LINE - <same shape>
+1. [blocking] path/to/file:LINE - <input or state> -> <what goes wrong>. Fix: <direction>. Confirm: <command or short test>.
+2. [advisory] path/to/file:LINE - <same shape, Confirm optional>
 (or the single line: No findings.)
 
 Not checked:
