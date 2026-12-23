@@ -280,7 +280,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 - What: with `color.ui=always` in the repository's git config, the secret scan read nothing and reported `ok`. Neither the agent's own negative tests nor the four reviews by the `reviewer` agent found it. The agent had tested the scan against the ways it expected git to fail, and had not asked what else in the mounted repository git obeys.
 - Caught by: an external verification, run by the session that started this work. It also found that the history scan skipped merge commits, that `.gitleaksignore` silenced the scan, and that most of the Makefile wiring had no test.
-- Changed: the fixes and cases in `docs/reviews/2026-12-23-external-verification.md`. The documents now claim less: the README's "Limits" lists what is not covered.
+- Changed: the fixes and cases in `docs/reviews/2026-12-23-external-verification.md`. The documents now claim less: the README's "Limits" lists what is not covered. `CLAUDE.md` got a hazard line afterwards, when the developer approved it.
 
 ### 2026-12-23 Two guards were written for the repository as it is today
 

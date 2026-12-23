@@ -19,6 +19,7 @@ Only things an agent actually got wrong here. Each has an entry under "Agent mis
 - A tool that exits 0 may have checked nothing. gitleaks does this when git cannot read the repository, so `scripts/secret-scan.sh` fails on its error line. Keep that guard, give every new check a failing case in `scripts/selftest.sh`, and see that case fail with the check removed.
 - Join a check and the step that depends on it with `&&`, and do not pipe the check into a filter first. With `;`, and later with `| grep`, a commit went through after a failed check.
 - Copy commit hashes, versions and digests from command output. One record here named a commit that did not exist.
+- A check that reads the repository through git obeys the repository's own git settings. With `color.ui=always` the secret scan read nothing and printed ok. Override the settings a check depends on, and make it fail when it read nothing.
 
 ## Never
 

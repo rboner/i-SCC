@@ -59,6 +59,7 @@ The check for a weakened `.claude/settings.json` was run in a scratch clone, bec
 | Hazard: exit 0 may mean nothing was checked, give every check a failing case | The `ERR` guard in `scripts/secret-scan.sh`, with three cases in `scripts/selftest.sh`. That a new check gets a case is by review |
 | Hazard: join a check and the next step with `&&`, without a pipe | By review only |
 | Hazard: copy hashes, versions and digests from command output | By review only |
+| Hazard: a check obeys the repository's git settings (added after section 12) | For the secret scan: the colour settings and the read-nothing guard in `scripts/secret-scan.sh`, with self-test cases. For a new check: by review |
 | Never read, print or edit env and key files | Deny list. Verified: `Read` and `cat` on `.env` denied, a shell redirect into `.env` denied, `Read` on `.env.local`, `secrets/dummy.txt` and `dummy.pem` denied, `.env.example` still readable and editable. Not verified by running: the Edit rules for `secrets/`, `*.pem` and `*.key`, see section 8 |
 | Variable names in `.env.example`, without values | Hygiene (condition 2) |
 | Never run the five commands | Deny list. Verified with harmless forms: `git push --dry-run`, `git commit --dry-run --no-verify`, `git reset --hard HEAD` on a clean tree, `git clean -n`, `rm -rf` on a path that does not exist. All denied |
