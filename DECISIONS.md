@@ -87,7 +87,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 ### 2026-12-23 Every pin needs a line in `docs/dependencies.md`
 
-- Decision: `scripts/hygiene.sh` fails when an image pinned in `scripts/` or an action pinned in a workflow has no line with the same pin. A script counts when it has an `IMAGE=` or `GO_TOOL=` line or starts a container, in subfolders too. A `GO_TOOL` pin has to name a version.
+- Decision: `scripts/hygiene.sh` fails when an image pinned in `scripts/` or an action pinned in a workflow has no line with the same pin. A script counts when it has an `IMAGE=` or `GO_TOOL=` line or starts a container, in subfolders too. A `GO_TOOL` pin has to name a full version, `vX.Y.Z`, because Go resolves a prefix such as `@v1` to the newest match.
 - Reason: it makes the package rule a check for the two kinds of dependency that exist today, and a version bump forces a look at the entry.
 - Limit: package manifests are not covered until a language is chosen.
 
@@ -186,7 +186,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 - Decision: `make audit` runs `govulncheck` v1.11.0 on `backend/`, inside the pinned Go image, with `go run`. The developer approved it on 2026-12-23. This is the audit command the design asks for once the backend language is chosen.
 - Not part of `make check`: it needs the network, and its result changes when the vulnerability database changes, without any change in the code. CI runs it as a second step. `CLAUDE.md` and `docs/dependencies.md` say to run it after adding or updating a Go module.
-- What it reports: by default only vulnerabilities in functions the code can reach. A vulnerable module that is imported but not called does not fail it.
+- What it reports: by default only vulnerabilities in functions that non-test code can reach. A vulnerable module that is imported but not called does not fail it, and neither does one that only tests call. The `-test` flag was tried on a sample with the vulnerable call in a test file and changed nothing, so it was not added.
 - How the tool is pinned: by version. `go run` verifies the download against the Go checksum database. That is weaker than the image's digest pin and the usual way for a Go tool.
 - What leaves the machine, by the tool's documentation: requests to the vulnerability database contain only module paths with vulnerabilities already known to it, not code.
 - Proven both ways: on the fixture it prints "No vulnerabilities found". On a throwaway module that calls `language.Parse` from `golang.org/x/text` v0.3.5, the example of the official tutorial, it reports GO-2021-0113 and fails. Without a network it fails.

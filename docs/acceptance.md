@@ -206,6 +206,8 @@ Added on 2026-12-23 after the developer approved it. `govulncheck` v1.11.0 runs 
 | The tool pin is recorded and checked | Self-test cases: entry removed, pin in double quotes, version replaced by `@latest`. Then with the check disabled on purpose | Passed. Each fails hygiene. With the check disabled, the cases failed |
 | `make check` does not need the network for the audit | `make check` | Passed. The audit is not part of it |
 
-While the tool-pin check was being added, an older self-test case started to fail, because its setup did not know the new `GO_TOOL` line. The case was corrected before the commit. The self-test now has 46 cases.
+While the tool-pin check was being added, an older self-test case started to fail, because its setup did not know the new `GO_TOOL` line. The case was corrected before the commit.
 
-Not verified: the `make audit` step in CI, and the audit on a real backend with its own modules.
+The change was reviewed before it went into `main`: two blocking findings and one advisory one, all reproduced. Record and triage: `docs/reviews/2026-12-23-make-audit.md`. After the fixes the self-test has 48 cases. One of them reads the arguments the stub `docker` was called with, because no stub case could otherwise tell whether the scanner ran.
+
+Not verified: the `make audit` step in CI, and the audit on a real backend with its own modules. Known limit: a vulnerability that only test code reaches is not reported.

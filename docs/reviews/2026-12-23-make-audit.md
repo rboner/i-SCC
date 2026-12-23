@@ -61,3 +61,8 @@ Written before any code was changed.
 - The facts in `docs/dependencies.md` came from the Go module proxy and the GitHub API on 2026-12-23.
 - A `backend/` with only a `go.mod`: not tried. The Go checks fail there first, because Go finds no test.
 - CI: still untested.
+
+## After the triage
+
+- Tests first: the self-test stub now records the arguments it was called with. A case expects the audit call to hold `go run`, the pinned tool and `./...`, and a case with `@v1` in both files expects hygiene to fail. The second failed against the unfixed check. The first passed at once, because that finding was a missing case.
+- After the fix all cases pass. With the audit command replaced by `true` on purpose, the new case fails.

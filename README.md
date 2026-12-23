@@ -66,7 +66,7 @@ make check
 - A plain local `git clone` shares object files with its source through hard links. While Docker scans run in both at once, the scanner can fail with "Permission denied". It fails, it does not pass. Run it again, or clone with `--no-hardlinks`.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
 - The Go reviewer reads code. `make backend` compiles and tests the Go in `backend/`, and nothing else.
-- `make audit` reports a vulnerability only when the code can reach the affected function, and only for what the database knows on that day. It fails without a network connection.
+- `make audit` reports a vulnerability only when non-test code can reach the affected function, and only for what the database knows on that day. A vulnerable module that only tests use is not reported. It fails without a network connection.
 
 ## Untested
 

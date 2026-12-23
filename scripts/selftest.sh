@@ -156,6 +156,12 @@ fresh
 edit scripts/check-backend.sh sed "s/^GO_TOOL='\\(.*\\)@v.*'$/GO_TOOL='\\1@latest'/"
 must_fail 'no tool pin' hygiene
 
+# A version prefix floats like @latest. Changed in both files, so only the pin check can object.
+fresh
+edit scripts/check-backend.sh sed 's/govulncheck@v[0-9.]*/govulncheck@v1/'
+edit docs/dependencies.md sed 's/govulncheck@v[0-9.]*/govulncheck@v1/'
+must_fail 'no tool pin' hygiene
+
 # No script starts a container any more: that must not count as "all pins recorded".
 fresh
 edit scripts/secret-scan.sh sed 's/docker \(run\)/docker-\1/; s/^IMAGE=/image=/'
@@ -166,10 +172,16 @@ fresh
 edit .github/workflows/check.yml sed 's/\(uses: [^@]*@\)[0-9a-f]*/\10000000/'
 must_fail 'has no entry' hygiene
 
-# --- secret-scan.sh with a stub `docker` that prints $STUB_OUT and exits $STUB_RC ---
+# --- secret-scan.sh with a stub `docker` ---
 
 mkdir "$tmp/stub"
-printf '#!/bin/sh\nprintf "%%s\\n" "$STUB_OUT"\nexit "$STUB_RC"\n' >"$tmp/stub/docker"
+cat >"$tmp/stub/docker" <<'STUB'
+#!/bin/sh
+# Prints $STUB_OUT, exits $STUB_RC, and keeps the arguments it was called with.
+printf '%s\n' "$*" >"$(dirname "$0")/args"
+printf '%s\n' "$STUB_OUT"
+exit "$STUB_RC"
+STUB
 chmod +x "$tmp/stub/docker"
 scan_stub() { STUB_OUT=$1 STUB_RC=$2 PATH="$tmp/stub:$PATH" sh scripts/secret-scan.sh "$3"; }
 
@@ -232,6 +244,9 @@ must_pass sh -c 'sh scripts/check-backend.sh audit | grep -q "backend/ does not 
 
 backend_fixture
 must_pass env STUB_OUT='No vulnerabilities found.' STUB_RC=0 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh audit
+# The stub cannot tell whether the scanner ran, so check what it was asked to run.
+tool=$(sed -n "s/^GO_TOOL='\\(.*\\)'$/\\1/p" scripts/check-backend.sh)
+must_pass grep -q -F "go run $tool ./..." "$tmp/stub/args"
 must_fail 'audit: FAIL' env STUB_OUT='Vulnerability #1: GO-0000-0000' STUB_RC=3 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh audit
 
 fresh

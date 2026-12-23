@@ -70,11 +70,10 @@ for script in $(grep -rlE '^(IMAGE|GO_TOOL)=|docker[ ]+(container[ ]+)?run' scri
   image=$(sed -n "s/^IMAGE='\(.*\)'$/\1/p" "$script")
   [ -n "$image" ] || bad "no image pin found in $script. Expected a line IMAGE='...'"
   tool=$(sed -n "s/^GO_TOOL='\(.*\)'$/\1/p" "$script")
-  if grep -q '^GO_TOOL=' "$script"; then
-    case $tool in
-      *@v[0-9]*) ;;
-      *) bad "no tool pin found in $script. Expected a line GO_TOOL='module/path@v1.2.3'" ;;
-    esac
+  # A full version only: Go resolves @v1 or @v1.2 to the newest match, like @latest.
+  if grep -q '^GO_TOOL=' "$script" &&
+    ! printf '%s\n' "$tool" | grep -q -E '@v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$'; then
+    bad "no tool pin found in $script. Expected a line GO_TOOL='module/path@v1.2.3'"
   fi
   images="$images $image $tool"
 done
