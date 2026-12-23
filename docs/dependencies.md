@@ -12,7 +12,7 @@ Before adding a dependency (a package, a container image, a CI action, a tool), 
 
 Then pin it (commit the lockfile, or pin a tag with its digest or commit) and add one line below with the reason.
 
-`make check` fails when a pin in `scripts/` or `.github/workflows/` has no line here with the same pin. Dependencies in package manifests are not checked that way yet.
+`make check` fails when one of these has no line here with the same pin: an image or a Go tool that a script names (`IMAGE=`, `GO_TOOL=`), and an action or a container image that a workflow names (`uses:`, `container:`, `image:`). Dependencies in package manifests are not checked that way yet.
 
 The backend is Go. Commit `go.sum` with `go.mod`. After adding or updating a Go module, run `make audit`: it fails when the code can reach a function with a known vulnerability.
 

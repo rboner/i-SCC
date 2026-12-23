@@ -3,15 +3,17 @@
 # Run by `make check`.
 # Each case breaks one thing in a temporary copy of the repository and expects
 # the check to fail with a given message. A case that passes instead means a
-# guard is broken.
+# guard is broken. Not every branch of the scripts has a case: README.md,
+# "Limits", says which do not.
 set -u
 
 src=$(git rev-parse --show-toplevel) || exit 1
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE MAKEFLAGS MFLAGS MAKELEVEL
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 repo=$tmp/repo
 fail=0
+cases=0
 
 # A fresh copy of the working tree: tracked and untracked files, nothing ignored,
 # and without the product folders. These tests are about the check scripts, and
@@ -29,6 +31,7 @@ fresh() {
 
 # must_pass <command...>: the command has to exit 0.
 must_pass() {
+  cases=$((cases + 1))
   if ! "$@" >"$tmp/out" 2>&1; then
     echo "selftest: FAIL: had to pass but failed: $*" >&2
     sed 's/^/    /' "$tmp/out" >&2
@@ -38,6 +41,7 @@ must_pass() {
 
 # must_fail <text> <command...>: the command has to exit non-zero and print <text>.
 must_fail() {
+  cases=$((cases + 1))
   text=$1
   shift
   if "$@" >"$tmp/out" 2>&1; then
@@ -80,10 +84,21 @@ echo dummy >.env
 git add -f .env
 must_fail 'secret files are tracked' hygiene
 
+# One file for each pattern of secret file, and two names that git would quote.
+for f in secrets/key.txt server.key .env.local sub/.env 'clé.pem' 'a"b.pem'; do
+  fresh
+  mkdir -p "$(dirname "$f")"
+  echo dummy >"$f"
+  git add -f "$f"
+  must_fail 'secret files are tracked' hygiene
+done
+
+# .env.example is checked wherever it lies.
 fresh
-echo dummy >'clé.pem'
-git add -f 'clé.pem'
-must_fail 'secret files are tracked' hygiene
+mkdir sub
+echo 'DB_PASSWORD=value' >sub/.env.example
+git add sub/.env.example
+must_fail 'only NAME= lines' hygiene
 
 fresh
 i=0
@@ -172,6 +187,10 @@ fresh
 edit .github/workflows/check.yml sed 's/\(uses: [^@]*@\)[0-9a-f]*/\10000000/'
 must_fail 'has no entry' hygiene
 
+fresh
+echo '    container: example.invalid/unlisted:v1' >>.github/workflows/check.yml
+must_fail 'has no entry' hygiene
+
 # --- secret-scan.sh with a stub `docker` ---
 
 mkdir "$tmp/stub"
@@ -190,9 +209,19 @@ must_pass scan_stub 'INF no leaks found' 0 staged
 must_fail 'possible secret found' scan_stub 'WRN leaks found: 1' 3 staged
 must_fail 'reported an error' scan_stub '12:00AM ERR error="stderr is not empty"' 0 staged
 must_fail 'did not run' scan_stub 'Cannot connect to the Docker daemon' 1 staged
+# Everything in the copy is staged, so a scanner that says it read nothing is wrong.
+must_fail 'read nothing' scan_stub '12:00AM INF scanned ~0 bytes (0) in 1ms' 0 staged
+# Two ways to end without a scan. Each has to fail, not pass.
+must_fail 'usage' sh scripts/secret-scan.sh stagd
+must_fail 'outside the repository' env GIT_INDEX_FILE="$tmp/outside-index" sh scripts/secret-scan.sh staged
+# An ignore file would silence findings outside .gitleaks.toml.
+echo anything >.gitleaksignore
+must_fail 'gitleaksignore' scan_stub 'INF no leaks found' 0 staged
+rm .gitleaksignore
 
 # History on an unborn branch: other refs have commits, so the scanner must be called.
 git commit -q --no-verify -m base
+must_fail 'read nothing' scan_stub '12:00AM INF 0 commits scanned.' 0 history
 git checkout -q --orphan unborn
 must_fail 'reported an error' scan_stub '12:00AM ERR stub was called' 0 history
 
@@ -204,15 +233,75 @@ fake_key() { printf 'ghp_%s' "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head
 fresh
 must_pass sh scripts/secret-scan.sh staged
 
-# An inline allow comment must not hide a key.
-printf 'token: %s # gitleaks:allow\n' "$(fake_key)" >leak.txt
+# An inline allow comment must not hide a key, and the key must not be printed.
+key=$(fake_key)
+printf 'token: %s # gitleaks:allow\n' "$key" >leak.txt
 git add leak.txt
 must_fail 'possible secret found' sh scripts/secret-scan.sh staged
+cp "$tmp/out" "$tmp/leak.out"
+printf '%s\n' "$key" >"$tmp/key"
+must_pass sh -c '! grep -q -F -f "$1" "$2" && grep -q REDACTED "$2"' sh "$tmp/key" "$tmp/leak.out"
+
+# Forced colours in the repository's own git config must not blind the scanner.
+git config color.ui always
+must_fail 'possible secret found' sh scripts/secret-scan.sh staged
+git config --unset color.ui
 git rm -q --cached leak.txt
 
 # Git inside the container cannot read this index. The scanner then exits 0.
 printf 'not an index\n' >.git/broken-index
 must_fail 'reported an error' env GIT_INDEX_FILE="$repo/.git/broken-index" sh scripts/secret-scan.sh staged
+
+# History: a key that is committed on another branch only, through make.
+fresh
+git commit -q --no-verify -m base
+first=$(git symbolic-ref --short HEAD)
+git checkout -q -b other
+printf 'token: %s\n' "$(fake_key)" >other.txt
+git add other.txt
+git commit -q --no-verify -m other
+git checkout -q "$first"
+must_fail 'secrets: FAIL (history)' make secrets-history
+
+# History: a key that exists only in a merge commit and is deleted right after.
+fresh
+git commit -q --no-verify -m base
+first=$(git symbolic-ref --short HEAD)
+git checkout -q -b side
+echo side >side.txt
+git add side.txt
+git commit -q --no-verify -m side
+git checkout -q "$first"
+echo main >main.txt
+git add main.txt
+git commit -q --no-verify -m main
+git merge -q --no-commit --no-ff side >/dev/null 2>&1
+printf 'token: %s\n' "$(fake_key)" >merged.txt
+git add merged.txt
+git commit -q --no-verify -m merge
+git rm -q merged.txt
+git commit -q --no-verify -m remove
+must_fail 'secrets: FAIL (history)' sh scripts/secret-scan.sh history
+
+# --- Makefile: the targets run these scripts, and a failure in one stops make ---
+
+fresh
+make -n check >"$tmp/plan" 2>&1
+for step in 'scripts/hygiene.sh' 'secret-scan.sh staged' 'scripts/selftest.sh' 'secret-scan.sh history' 'scripts/check-backend.sh' 'frontend/ exists'; do
+  must_pass grep -q -F "$step" "$tmp/plan"
+done
+
+fresh
+echo dummy >.env
+git add -f .env
+must_fail 'secret files are tracked' env -u CI make precommit
+
+# The stub for an area without checks. It also fails when the target is not phony.
+fresh
+mkdir frontend backend
+must_fail 'runs no checks' make frontend
+must_fail 'no go.mod' make backend
+must_fail 'no go.mod' make audit
 
 # --- check-backend.sh ---
 
@@ -229,6 +318,7 @@ must_pass sh -c 'sh scripts/check-backend.sh | grep -q "backend/ does not exist"
 fresh
 mkdir backend
 must_fail 'no go.mod' sh scripts/check-backend.sh
+must_fail 'usage' sh scripts/check-backend.sh nonsense
 
 backend_fixture
 mkdir backend/tools
@@ -321,4 +411,8 @@ printf 'token: %s\n' "$(fake_key)" >>README.md
 must_fail 'possible secret found' git commit -q -a -m leak
 
 [ "$fail" -eq 0 ] || exit 1
-echo "selftest: ok"
+if [ "$cases" -eq 0 ]; then
+  echo "selftest: FAIL: no case ran" >&2
+  exit 1
+fi
+echo "selftest: ok ($cases cases)"

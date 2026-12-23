@@ -38,7 +38,7 @@ make check
 | `scripts/secret-scan.sh` | Runs one pinned scanner for the hook, `make check` and CI, and fails when the scan did not happen. |
 | `scripts/check-backend.sh` | Runs `gofmt`, `go vet` and the Go tests with the race detector for `backend/` from a pinned image, so Go is not installed on the host. With `audit` it runs `govulncheck` the same way. |
 | `scripts/testdata/gomod/` | A three-file Go module that the self-test copies to `backend/`, so the Go checks are tested against real Go code. |
-| `scripts/selftest.sh` | Breaks each guard in a temporary copy of the repository and expects the check to fail, so a guard cannot stop working unnoticed. |
+| `scripts/selftest.sh` | Breaks guards one at a time in a temporary copy of the repository and expects the check to fail, and prints how many cases ran. |
 | `.gitleaks.toml` | The single scanner configuration, so the hook and CI cannot disagree. |
 | `.githooks/pre-commit` | A versioned commit hook that calls `make precommit`. |
 | `.gitignore` | Keeps `.env`, key files and review scratch files out of git. |
@@ -62,8 +62,15 @@ make check
 - Deny rules match the text of a command and the paths given to file tools. A script that opens `.env` itself is not stopped. They prevent the usual accident. They are not a sandbox.
 - A person can skip the hook with `git commit --no-verify`. The deny list stops an agent from typing that flag, but not its short form `-n`. CI is the second line, once there is a remote.
 - The scanner knows the key formats of its pinned version and nothing newer.
-- The hook's hygiene checks read the working copy, except the one for `.env.example`, which also reads what is staged. A staged change that the working copy no longer shows is caught by the next `make check` or by CI.
+- The scanner reads what git prints as a diff. A file that git treats as binary is not scanned: one with a `-diff` attribute, for example.
+- The scanner's own configuration skips some paths. `package-lock.json` is one: a token in it is not reported.
+- `git cherry-pick`, and a merge that needs no manual step, create commits without running the hook. The history scan in `make check` and CI is what covers those commits.
+- The hook's hygiene checks read the working copy, except the one for `.env.example`, which also reads what is staged. A staged change that the working copy no longer shows is caught by CI, or by `make check` on a clean checkout.
 - A plain local `git clone` shares object files with its source through hard links. While Docker scans run in both at once, the scanner can fail with "Permission denied". It fails, it does not pass. Run it again, or clone with `--no-hardlinks`.
+- Hygiene checks that the deny list still covers `.env`. Any other deny rule can be removed without a check failing.
+- Not every branch of the check scripts has a self-test case. The ones without fail by themselves when hit: a missing `.env.example` or `CLAUDE.md`, a missing `jq`, a `gofmt` that cannot run.
+- An untracked file with a key makes the self-test fail, with a message about the self-test and not about the key.
+- The same rule is sometimes written in more than one file here. When they disagree, the script is right.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
 - The Go reviewer reads code. `make backend` compiles and tests the Go in `backend/`, and nothing else.
 - `make audit` reports a vulnerability only when non-test code can reach the affected function, and only for what the database knows on that day. A vulnerable module that only tests use is not reported. It fails without a network connection.

@@ -54,6 +54,10 @@ Findings:
 2. [advisory] path/to/file:LINE - <same shape, Confirm optional>
 (or the single line: No findings.)
 
+Decisions:
+- <one line for each decision the packet asked to validate>
+(leave this part out when the packet named none)
+
 Not checked:
 - <what, and why>
 (or the single line: Nothing.)

@@ -34,7 +34,8 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 - Decision: the hook scans staged changes. `make check` scans staged changes and every commit on every ref.
 - Reason: the hook stays fast and `make check` is a superset of it, so CI needs one command.
-- Not covered: untracked and unstaged files. They are scanned when they are staged.
+- Not covered: untracked and unstaged files. They are scanned when they are staged. Also not covered: files that git treats as binary, and the paths the scanner's own configuration skips.
+- The history scan passes `-m` to git, so a change made only in a merge commit is scanned too. Without it a key added while concluding a merge was never shown to the scanner. Found by the external verification.
 - Inline `gitleaks:allow` comments are ignored (`--ignore-gitleaks-allow`). With them, one comment on a line silenced the scanner. An exception now has to go in `.gitleaks.toml`.
 
 ### 2026-12-23 Hook mechanism: `core.hooksPath`
@@ -84,10 +85,11 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Not chosen: the sandbox and `blockReadsOutsideWorkingDirectories`. Both go beyond the design and are listed as open decisions.
 - Not matched: `git commit -n`, the short form of `--no-verify`. A pattern for it would also match commit messages that contain " -n".
 - For the next project: `git push` has to move from `deny` to `ask` once there is a remote.
+- In use: the `rm -rf` rule stopped the building agent twice when it typed the command out of habit, and the `git push` and `--no-verify` rules were only ever hit by the probes.
 
 ### 2026-12-23 Every pin needs a line in `docs/dependencies.md`
 
-- Decision: `scripts/hygiene.sh` fails when an image pinned in `scripts/` or an action pinned in a workflow has no line with the same pin. A script counts when it has an `IMAGE=` or `GO_TOOL=` line or starts a container, in subfolders too. A `GO_TOOL` pin has to name a full version, `vX.Y.Z`, because Go resolves a prefix such as `@v1` to the newest match.
+- Decision: `scripts/hygiene.sh` fails when an image pinned in `scripts/` or an action pinned in a workflow has no line with the same pin. A script counts when it has an `IMAGE=` or `GO_TOOL=` line or starts a container, in subfolders too. In a workflow, `uses:`, `container:` and `image:` lines count. A `GO_TOOL` pin has to name a full version, `vX.Y.Z`, because Go resolves a prefix such as `@v1` to the newest match.
 - Reason: it makes the package rule a check for the two kinds of dependency that exist today, and a version bump forces a look at the entry.
 - Limit: package manifests are not covered until a language is chosen.
 
@@ -192,6 +194,27 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Proven both ways: on the fixture it prints "No vulnerabilities found". On a throwaway module that calls `language.Parse` from `golang.org/x/text` v0.3.5, the example of the official tutorial, it reports GO-2021-0113 and fails. Without a network it fails.
 - Alternative: build the tool into an image of our own. That adds an image to maintain for one command.
 
+### 2026-12-23 The scan does not rely on the repository's git settings
+
+- Decision: the scan switches git's colours off inside the container, and it fails when lines are staged, or commits exist, and the scanner reports that it read nothing.
+- Reason: the external verification found that `color.ui=always` in the repository's own git config makes git colour the diff, which the scanner cannot parse. It then read nothing, and the scan printed `secrets: ok` for a staged key and for a key in history. Colours are the known case. The second guard is for other settings that could do the same.
+- Known cost: a repository whose commits are all empty would fail the history scan.
+
+### 2026-12-23 `.gitleaksignore` is refused
+
+- Decision: the scan fails while a `.gitleaksignore` file exists at the top of the repository.
+- Reason: the file silences a finding by its fingerprint, outside `.gitleaks.toml`, which is the one place where `CLAUDE.md` asks for a `DECISIONS.md` entry. Found by the external verification.
+- Alternative: point the scanner's ignore path at an empty folder. Tried, and the scanner still read the file in the repository.
+
+### 2026-12-23 `jq` is a requirement
+
+- Decision: `scripts/hygiene.sh` reads `.claude/settings.json` with `jq` and fails when `jq` is missing.
+- Reason: the check has to parse JSON, not search text, because a broken settings file silently drops the whole deny list. `jq` ships with current macOS and with the GitHub runners. Node would also do, and is a larger thing to require.
+
+### 2026-12-23 Rules that come straight from the design
+
+- These rules in `CLAUDE.md` have no entry of their own here because the approved design is their reason: one independent review per change, written triage before a fix, the list of cases in which the agent stops and asks, and the duty to record decisions and mistakes. See "Goals" and pieces 2 to 5 of `docs/superpowers/specs/2026-12-23-agent-harness-design.md`.
+
 ### 2026-12-23 No Claude Code hooks
 
 - Decision: no `hooks` in `.claude/settings.json`.
@@ -252,6 +275,12 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - What: the agent wrote the reviewed range into `docs/reviews/2026-12-23-go-reviewer.md` with a commit hash it had typed, not read. No such commit existed.
 - Caught by: the next command printed the real hash.
 - Changed: the record is corrected, and `CLAUDE.md` has a hazard line: copy hashes, versions and digests from command output.
+
+### 2026-12-23 A silent pass that the author's tests and four reviews had missed
+
+- What: with `color.ui=always` in the repository's git config, the secret scan read nothing and reported `ok`. Neither the agent's own negative tests nor the four reviews by the `reviewer` agent found it. The agent had tested the scan against the ways it expected git to fail, and had not asked what else in the mounted repository git obeys.
+- Caught by: an external verification, run by the session that started this work. It also found that the history scan skipped merge commits, that `.gitleaksignore` silenced the scan, and that most of the Makefile wiring had no test.
+- Changed: the fixes and cases in `docs/reviews/2026-12-23-external-verification.md`. The documents now claim less: the README's "Limits" lists what is not covered.
 
 ### 2026-12-23 Two guards were written for the repository as it is today
 

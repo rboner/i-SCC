@@ -4,6 +4,8 @@ What was run for each "Done when" in the design, and what happened. Run on 2026-
 
 "Passed" means the check was run here and seen to pass. Anything else says what is missing and how to check it by hand.
 
+Each section is a record of the day it was written. The messages it quotes and the numbers it gives were true then, and some have changed since: later sections say what. The self-test prints how many cases it has now. Not every guard has a case: the README's "Limits" names the ones without.
+
 Sections 1 to 7 follow the design. Most of their runs were done by hand before `scripts/selftest.sh` existed. Section 8 covers the review of the harness itself and that self-test, which now repeats the negative cases on every `make check`.
 
 Fake keys in these tests were random characters generated at test time in the shape of a real key. None was ever issued. The files that held them are deleted and their git objects pruned.
@@ -96,7 +98,7 @@ Not verified here: starting the reviewer from an interactive session. By hand: o
 | Done when | What was run | Result |
 | :- | :- | :- |
 | The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
-| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 28 decisions and 12 agent mistakes, counting the later additions |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 19 decisions and 5 agent mistakes on that day |
 
 ## 6. Least privilege and secrets
 

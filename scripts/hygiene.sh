@@ -12,18 +12,17 @@ bad() {
 }
 
 # No secret file is tracked. .gitignore is the first guard, this is the second.
-tracked=$(git -c core.quotePath=false ls-files | grep -E '(^|/)\.env(\.[^/]*)?$|(^|/)secrets/|\.(pem|key)$' | grep -v -E '(^|/)\.env\.example$' || true)
+tracked=$(git ls-files -z | tr '\0' '\n' | grep -E '(^|/)\.env(\.[^/]*)?$|(^|/)secrets/|\.(pem|key)$' | grep -v -E '(^|/)\.env\.example$' || true)
 [ -z "$tracked" ] || bad "secret files are tracked by git: $(echo "$tracked" | tr '\n' ' ')"
 
-# .env.example lists names only, in the working copy and as staged.
-# Line numbers are printed, never the content.
+# Every .env.example lists names only, wherever it lies, in the working copy
+# and as staged. Line numbers are printed, never the content.
 with_values() { grep -n -v -E '^(#.*|[A-Za-z_][A-Za-z0-9_]*=)?$' | cut -d: -f1 | tr '\n' ' '; }
-if [ -f .env.example ]; then
-  values="$(with_values <.env.example)$(git show :.env.example 2>/dev/null | with_values)"
-  [ -z "$values" ] || bad ".env.example may hold only NAME= lines and comments. Check line(s): $values"
-else
-  bad ".env.example is missing"
-fi
+[ -f .env.example ] || bad ".env.example is missing"
+for example in $(git ls-files -co --exclude-standard | grep -E '(^|/)\.env\.example$'); do
+  values="$([ ! -f "$example" ] || with_values <"$example")$(git show ":$example" 2>/dev/null | with_values)"
+  [ -z "$values" ] || bad "$example may hold only NAME= lines and comments. Check line(s): $values"
+done
 
 # CLAUDE.md stays under 60 lines.
 if [ -f CLAUDE.md ]; then
@@ -78,7 +77,11 @@ for script in $(grep -rlE '^(IMAGE|GO_TOOL)=|docker[ ]+(container[ ]+)?run' scri
   images="$images $image $tool"
 done
 [ -n "$images" ] || bad "no script with a pinned image was found in scripts/"
-actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null | sed -n 's/^ *-* *uses: *\([^ ]*\).*$/\1/p')
+# In a workflow, an action (uses:) and a container image (container:, image:) are pins too.
+actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null | sed -n \
+  -e 's/^ *-* *uses: *\([^ ]*\).*$/\1/p' \
+  -e 's/^ *container: *\([^ #]*\).*$/\1/p' \
+  -e 's/^ *image: *\([^ #]*\).*$/\1/p')
 for pin in $images $actions; do
   grep -q -F "\`$pin\`" docs/dependencies.md 2>/dev/null ||
     bad "$pin is used but has no entry with that exact pin in docs/dependencies.md"

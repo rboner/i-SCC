@@ -7,7 +7,7 @@
 # The Go toolchain runs from a pinned Docker image, so Go is not installed on
 # the host. The module cache and the build cache live in two Docker volumes,
 # harness-go-mod and harness-go-build, so a second run is fast.
-# scripts/selftest.sh tests every failing path below.
+# scripts/selftest.sh has the cases for this script.
 set -eu
 
 IMAGE='golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a'
