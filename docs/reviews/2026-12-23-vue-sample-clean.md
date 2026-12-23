@@ -4,7 +4,7 @@ Date: 2026-12-23. Acceptance run for the `vue-reviewer` agent: a correct Vue cha
 
 The change lived on the throwaway branch `tmp/vue-clean`, which is deleted. It is the fix for the findings in `2026-12-23-vue-sample-planted.md`. Its diff is at the end of this file. It was run the same way: a fresh `claude -p` session with project settings only, the `review-change` skill from step 3, both reviewers started in the same message with the same packet. The recorded run shows the subagents called Read and Grep only.
 
-Vue and the test tools are not installed on this machine. Nothing in this record was rendered or run.
+Vue and the test tools are not installed on this machine. At the time of the review nothing in this record had been rendered or run. The triage below says what was run later.
 
 ## Packet
 
@@ -51,7 +51,7 @@ Not checked:
 No blocking findings, so there is nothing to verify or decide.
 
 ### Not checked by the reviewers
-- Rendering and the five tests. Run later the same day in `node:22-slim`: all five passed on Vue 3.4.38.
+- Rendering and the five tests. Added later the same day: run in `node:22-slim`, all five passed on Vue 3.4.38.
 
 ## Diff under review
 

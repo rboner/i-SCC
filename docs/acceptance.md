@@ -251,5 +251,6 @@ At that point nothing had been run. Later the same day the developer approved th
 | The clean sample | `npm install` and `npx vitest run`: 5 tests passed, on Vue 3.4.38 |
 | The planted sample exactly as declared | No test ran: "Install @vitejs/plugin-vue to handle .vue files". That is finding 3 of both reviewers |
 | The planted sample with the test setup of the clean one, plus the two "Confirm" tests of the Vue reviewer | Its own 2 tests passed and both "Confirm" tests failed as predicted: 2 list items instead of 1, and the comment "for milk" next to the wrong note |
+| The planted sample with a filter that returns every note | Its own 2 tests still passed, which is finding 4 |
 
 Nothing was added to the repository for these runs. The Node image and the packages are not dependencies of the harness.
