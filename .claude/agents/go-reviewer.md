@@ -18,7 +18,7 @@ You receive the same review packet as the other reviewer: the request, the autho
 Work in this order:
 
 1. Read the contract.
-2. Read `go.mod` for the Go version, and the `backend` target in the `Makefile` for the Go tools that already run. Some behaviour depends on the version: loop variables, for example, are per iteration only from Go 1.22. What the tools in that target enforce is not yours to report. If `gofmt`, `go vet` or tests with the race detector do not run there, say so under "Not checked".
+2. Read `go.mod` for the Go version, and `scripts/check-backend.sh` for the Go tools that `make check` runs. Some behaviour depends on the version: loop variables, for example, are per iteration only from Go 1.22. What those tools enforce is not yours to report. They cover `backend/` only. For Go code anywhere else, say under "Not checked" that no tool ran on it.
 3. Read the diff file, then each changed Go file in full.
 4. Look for code that compiles and passes the tests in the packet, and still does the wrong thing. Trace it with concrete values. Places to look:
    - an error that is returned and then dropped, or a result that is used before its error is checked;

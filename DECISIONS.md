@@ -48,6 +48,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 
 - Decision: `make backend` and `make frontend` are stubs. They print that nothing is checked while the folder is missing, and fail once `backend/` or `frontend/` exists and the stub is still there.
 - Reason: the language is not chosen, and a skeleton that keeps printing "ok" after code arrives is a check that passes without checking.
+- Later the same day `backend` got real checks, see "The backend is Go". `frontend` is still a stub.
 - Assumption: the next project uses those two folder names. Rename `AREAS` in the Makefile if not.
 
 ### 2026-12-23 Checks never see `ANTHROPIC_API_KEY`
@@ -138,7 +139,7 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - Alternatives: add a Go section to the one reviewer, which mixes two jobs in one prompt and loads the Go part for every change. Rely on Go linters alone, which do not exist here yet and do not explain anything.
 - What the acceptance run showed: on a sample with two planted Go faults, both reviewers found both. The Go reviewer found nothing extra. What it added was the explanation and the ready test. If that stays true on real code, fold it back into one reviewer.
 - Its list of places to look is short on purpose. Add an item only after a finding of that kind proved true in triage. Remove an item when a tool in `make backend` takes it over.
-- Not done: Go is not installed, so the samples were never compiled or run. The Go facts in the prompt were checked against go.dev on 2026-12-23 (FAQ, language specification, Go 1.6 and 1.22 release notes).
+- At that point Go was not installed, so the samples had not been compiled or run. They were run later the same day with the pinned Go image: both samples compile, the planted one passes its own tests, and the Go reviewer's two "Confirm" tests fail as it said, one of them with `fatal error: concurrent map writes`. The Go facts in the prompt were checked against go.dev on 2026-12-23 (FAQ, language specification, Go 1.6 and 1.22 release notes).
 
 ### 2026-12-23 A blocking finding says how to confirm it
 
@@ -159,6 +160,23 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - The `ERR` guard turned that into a failed check. Five of seven runs failed that way.
 - What was done: `git repack -a -d`, so this repository reads its objects from its own pack file. After that five of five runs passed.
 - Decision: no change to the scan. A README line names the limit and says to clone with `--no-hardlinks`.
+
+### 2026-12-23 The backend is Go, and `make backend` checks it
+
+- Decision: the backend language is Go. The developer approved wiring `make backend` with Go tools on 2026-12-23, after being told that this means choosing Go.
+- What runs: `gofmt -l`, `go vet ./...` and `go test -race ./...` on `backend/`, from `golang:1.27.5` pinned by digest. `scripts/check-backend.sh` holds it.
+- Why the race detector: a data race compiles, passes ordinary tests and is invisible to someone new to Go. In the self-test a test that asserts nothing fails only because of `-race`.
+- Why this image: the default variant ships a C compiler, which the race detector needs. It also sets `GOTOOLCHAIN=local`, so a `go.mod` that asks for a newer Go fails instead of downloading one. Checked: `go 1.99` in `go.mod` ends with "go.mod requires go >= 1.99".
+- The source is mounted read-only. The network stays on, unlike the secret scan, because Go has to download modules once a dependency exists. `go.sum` pins what it may download.
+- Two Docker volumes keep the module cache and the build cache. A cold run took 46 seconds here, a warm one 3.
+- It fails when `backend/` has no `go.mod` or no `_test.go` file, because `go test` passes when there is nothing to test.
+- Not added: a linter beyond `go vet` (staticcheck or golangci-lint) and `govulncheck`. Each is a further download and a dependency entry. Open decision for the developer.
+
+### 2026-12-23 The self-test uses a real Go module
+
+- Decision: `scripts/testdata/gomod/` holds a three-file Go module. The self-test copies it to `backend/` in a temporary copy and breaks it four ways: unformatted code, a vet error, a data race, and no tests.
+- Reason: the failing paths of the Go checks sit inside the container, where a stub `docker` cannot reach them.
+- Known cost: `make check` went from about ten seconds to about half a minute. The commit hook is unchanged.
 
 ### 2026-12-23 No Claude Code hooks
 
@@ -220,6 +238,12 @@ Dated choices for this repository: what was decided, why, and what else was cons
 - What: the agent wrote the reviewed range into `docs/reviews/2026-12-23-go-reviewer.md` with a commit hash it had typed, not read. No such commit existed.
 - Caught by: the next command printed the real hash.
 - Changed: the record is corrected, and `CLAUDE.md` has a hazard line: copy hashes, versions and digests from command output.
+
+### 2026-12-23 A self-test case for `go vet` passed without `go vet`
+
+- What: the case used a wrong format verb. `go test` runs that vet check by itself, so the case kept passing after `go vet` was removed from the script.
+- Caught by: removing each step of the script on purpose and running the self-test. The race detector and `gofmt` were missed at once, `go vet` was not.
+- Changed: the case now uses a self-assignment, which only `go vet` reports. `CLAUDE.md` asks to see a new case fail with its check removed.
 
 ### 2026-12-23 A commit went through after a failed test command
 

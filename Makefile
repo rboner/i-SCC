@@ -14,7 +14,7 @@ SHELL := /bin/sh
 # No check sees a real API key. Tests use the fake model client.
 unexport ANTHROPIC_API_KEY
 
-# One target per product area. An area target is a stub until its folder exists.
+# One target per product area. backend is Go. frontend is a stub until its folder exists.
 AREAS := backend frontend
 
 .PHONY: check precommit hooks hygiene selftest secrets-staged secrets-history $(AREAS)
@@ -42,10 +42,15 @@ secrets-staged:
 secrets-history:
 	@sh scripts/secret-scan.sh history
 
-# Area stubs. While an area has no folder, say that nothing is checked.
-# Once the folder exists, fail until this recipe is replaced with the real
-# format, lint, type check and test commands for that area.
-$(AREAS):
+# backend/ is a Go module: gofmt, go vet and the tests with the race detector,
+# from a pinned Docker image. The script says so when backend/ does not exist.
+backend:
+	@sh scripts/check-backend.sh
+
+# Stub. While frontend/ does not exist, say that nothing is checked. Once it
+# exists, fail until this recipe is replaced with the real format, lint, type
+# check and test commands.
+frontend:
 	@if [ -d "$@" ]; then \
 		echo "$@: FAIL: $@/ exists but 'make $@' runs no checks. Replace the stub in the Makefile." >&2; \
 		exit 1; \

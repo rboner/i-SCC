@@ -96,7 +96,7 @@ Not verified here: starting the reviewer from an interactive session. By hand: o
 | Done when | What was run | Result |
 | :- | :- | :- |
 | The planted-bug run has a written triage | Each finding was verified by running it, then given an outcome, before any code changed | Passed. Finding 1: `clampPageSize(0, 100)` returned 0. Finding 2: the test passed against an empty function. Both accepted |
-| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 25 decisions and 10 agent mistakes, counting the later additions |
+| `DECISIONS.md` has its first real entries, including the tool and layout choices | Read the file | Passed. 27 decisions and 11 agent mistakes, counting the later additions |
 
 ## 6. Least privilege and secrets
 
@@ -159,4 +159,32 @@ During this work `make check` failed several times in the history scan for an ou
 
 What the planted run also showed: the general reviewer found both Go faults too. The Go reviewer found nothing extra. It added the explanation and the ready-made tests.
 
-Not verified: that the samples compile, that their tests pass, and that the "Confirm" tests fail before the fix and pass after it. By hand, once Go 1.24 or newer is available: recreate the two files from the diff in `docs/reviews/2026-12-23-go-sample-planted.md`, paste the two "Confirm" blocks from the Go reviewer's reply, and expect the first test to fail and the second to report a data race.
+At that point the samples had not been compiled. Section 10 closes that gap.
+
+## 10. Go checks in `make backend`
+
+Added on 2026-12-23 after the developer approved it. Go runs from `golang:1.27.5`, pinned by digest. Go is still not installed on the host.
+
+| What | What was run | Result |
+| :- | :- | :- |
+| The fixture module passes | `scripts/testdata/gomod/` copied to `backend/` in a scratch copy, `sh scripts/check-backend.sh` | Passed. `backend: ok (gofmt, go vet, go test -race)`. 46 seconds cold, 3 seconds warm |
+| Unformatted code fails | A file with wrong spacing added | Passed. Exit 1, `gofmt: not formatted: unformatted.go` |
+| A vet error fails | A wrong format verb, later a self-assignment | Passed. Exit 1, `self-assignment of n to n` |
+| A data race fails | A test that asserts nothing and increments a shared counter from 50 goroutines | Passed. Exit 1, `WARNING: DATA RACE` |
+| A `go.mod` that asks for a newer Go fails | `go 1.99` in `go.mod` | Passed. Exit 1, `go.mod requires go >= 1.99 (running go 1.27.5; GOTOOLCHAIN=local)`. Nothing was downloaded |
+| No `go.mod`, no tests, Docker unreachable | Self-test cases | Passed. Each fails with its own message |
+| `make check` without `backend/` | `make check` on the branch | Passed. `backend: no checks yet (backend/ does not exist)` and the summary still names `backend` |
+| The self-test notices a removed step | `go test -race` changed to `go test`; `go vet` removed; the `gofmt` test disabled; the self-test run each time | Passed after one correction. The first vet case kept passing without `go vet`, see "Agent mistakes" in `DECISIONS.md`. With the corrected case, each of the three removals makes the self-test fail |
+
+The self-test now has 36 cases: 19 for hygiene, 5 for the scan script with a stub `docker`, 4 with the real scanner, and 8 for the backend check, 4 of them with the real Go toolchain.
+
+The Go samples from section 9, rebuilt from the diffs in their review records and run with the same image:
+
+| What | Result |
+| :- | :- |
+| The planted sample compiles and passes its own tests | Yes. `ok example.invalid/sample/notes` |
+| "Confirm" 1 of the Go reviewer, a valid title | Fails as predicted: `expected nil for a valid title` |
+| "Confirm" 2 of the Go reviewer, 1000 titles with the race detector | Fails as predicted: `WARNING: DATA RACE`, then `fatal error: concurrent map writes` |
+| The clean sample | `gofmt` clean, `go vet` clean, tests pass with the race detector |
+
+Not verified: the Go checks on a real `backend/` with third-party modules, which need a module download. By hand, once `backend/` exists: run `make backend` twice and expect the second run to be fast and to download nothing.

@@ -128,6 +128,9 @@ Written before any code was changed. Verification is by reading the cited lines 
 ### What happened next
 - The fixed code is the change reviewed in `2026-12-23-go-sample-clean.md`.
 
+### Added later the same day
+- The findings were run with the pinned Go image once it was available. The sample compiles and passes its own tests. The Go reviewer's first "Confirm" test fails with `expected nil for a valid title`. Its second reports `WARNING: DATA RACE` and then `fatal error: concurrent map writes`. Both outcomes stand.
+
 ## Diff under review
 
 ```diff

@@ -16,7 +16,7 @@ make hooks
 make check
 ```
 
-`make hooks` is needed once per clone. `make check` fails until it has been run. The first scan downloads the scanner image. `make check` takes about ten seconds, most of it the tests of the check scripts; the commit hook takes about one.
+`make hooks` is needed once per clone. `make check` fails until it has been run. The first scan downloads the scanner image. `make check` takes about half a minute, most of it the tests of the check scripts; the commit hook takes about one second. The first Go run downloads the Go image (about 300 MB) and fills two Docker volumes with caches, `harness-go-mod` and `harness-go-build`.
 
 ## How a change meets the parts
 
@@ -36,6 +36,8 @@ make check
 | `Makefile` | One command runs every deterministic check, the same way locally, in the hook and in CI. |
 | `scripts/hygiene.sh` | Checks the rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, a deny list that still covers `.env`, read-only reviewer agents, an installed hook, a recorded pin for every tool. |
 | `scripts/secret-scan.sh` | Runs one pinned scanner for the hook, `make check` and CI, and fails when the scan did not happen. |
+| `scripts/check-backend.sh` | Runs `gofmt`, `go vet` and the Go tests with the race detector for `backend/` from a pinned image, so Go is not installed on the host. |
+| `scripts/testdata/gomod/` | A three-file Go module that the self-test copies to `backend/`, so the Go checks are tested against real Go code. |
 | `scripts/selftest.sh` | Breaks each guard in a temporary copy of the repository and expects the check to fail, so a guard cannot stop working unnoticed. |
 | `.gitleaks.toml` | The single scanner configuration, so the hook and CI cannot disagree. |
 | `.githooks/pre-commit` | A versioned commit hook that calls `make precommit`. |
@@ -63,7 +65,7 @@ make check
 - The hook's hygiene checks read the working copy, except the one for `.env.example`, which also reads what is staged. A staged change that the working copy no longer shows is caught by the next `make check` or by CI.
 - A plain local `git clone` shares object files with its source through hard links. While Docker scans run in both at once, the scanner can fail with "Permission denied". It fails, it does not pass. Run it again, or clone with `--no-hardlinks`.
 - Nothing forces a review to happen. The records in `docs/reviews/` show whether it did.
-- The Go reviewer reads code. Until `make backend` runs `gofmt`, `go vet` and the tests with the race detector, nothing compiles or runs the Go it reviews.
+- The Go reviewer reads code. `make backend` compiles and tests the Go in `backend/`, and nothing else.
 
 ## Untested
 
@@ -71,7 +73,8 @@ make check
 
 ## Deliberately absent
 
-- Product code, and checks for `backend` and `frontend`. Their targets are stubs that fail once the folder exists.
+- Product code, and checks for `frontend`. Its target is a stub that fails once the folder exists.
+- A Go linter beyond `go vet`, and an audit of Go modules (`govulncheck`). Each is one more download and waits for the developer's go-ahead.
 - An AI review job in CI. It waits for a remote and real pull requests.
 - Delivery pipelines, debates between agents, automatic clean-up, and rules extracted automatically from reviews.
 - A behaviour check against a running app. It waits for the app.

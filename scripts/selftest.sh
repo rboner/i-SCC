@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tests for scripts/hygiene.sh and scripts/secret-scan.sh. Run by `make check`.
+# Tests for scripts/hygiene.sh, scripts/secret-scan.sh and scripts/check-backend.sh.
+# Run by `make check`.
 # Each case breaks one thing in a temporary copy of the repository and expects
 # the check to fail with a given message. A case that passes instead means a
 # guard is broken.
@@ -134,6 +135,14 @@ edit scripts/secret-scan.sh sed 's/^IMAGE=.*$/IMAGE="example.invalid\/tool:v1"/'
 must_fail 'no image pin' hygiene
 
 fresh
+edit scripts/check-backend.sh sed 's/^IMAGE=.*$/IMAGE="example.invalid\/tool:v1"/'
+must_fail 'no image pin' hygiene
+
+fresh
+edit docs/dependencies.md grep -v 'golang:'
+must_fail 'has no entry' hygiene
+
+fresh
 edit .github/workflows/check.yml sed 's/\(uses: [^@]*@\)[0-9a-f]*/\10000000/'
 must_fail 'has no entry' hygiene
 
@@ -172,6 +181,76 @@ git rm -q --cached leak.txt
 # Git inside the container cannot read this index. The scanner then exits 0.
 printf 'not an index\n' >.git/broken-index
 must_fail 'reported an error' env GIT_INDEX_FILE="$repo/.git/broken-index" sh scripts/secret-scan.sh staged
+
+# --- check-backend.sh ---
+
+# The Go fixture as backend/ in a fresh copy.
+backend_fixture() {
+  fresh
+  mkdir backend
+  cp scripts/testdata/gomod/* backend/
+}
+
+fresh
+must_pass sh -c 'sh scripts/check-backend.sh | grep -q "backend/ does not exist"'
+
+fresh
+mkdir backend
+must_fail 'no go.mod' sh scripts/check-backend.sh
+
+backend_fixture
+rm backend/notes_test.go
+must_fail 'no _test.go' sh scripts/check-backend.sh
+
+backend_fixture
+must_fail 'the Go checks failed' env STUB_OUT='Cannot connect to the Docker daemon' STUB_RC=1 PATH="$tmp/stub:$PATH" sh scripts/check-backend.sh
+
+# The rest runs the real Go toolchain.
+backend_fixture
+must_pass sh scripts/check-backend.sh
+
+backend_fixture
+printf 'package notes\n\nfunc   Unformatted( ) int {\nreturn 1\n}\n' >backend/unformatted.go
+must_fail 'not formatted' sh scripts/check-backend.sh
+
+# go test runs some vet checks by itself, a self-assignment is not one of them.
+# So this case fails only while go vet is part of the script.
+backend_fixture
+cat >backend/vet.go <<'GO'
+package notes
+
+func keep(n int) int {
+	n = n
+	return n
+}
+GO
+must_fail 'self-assignment' sh scripts/check-backend.sh
+
+# This test asserts nothing. Only the race detector makes it fail.
+backend_fixture
+cat >backend/race_test.go <<'GO'
+package notes
+
+import (
+	"sync"
+	"testing"
+)
+
+func TestSharedCounter(t *testing.T) {
+	var wg sync.WaitGroup
+	n := 0
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n++
+		}()
+	}
+	wg.Wait()
+	_ = n
+}
+GO
+must_fail 'DATA RACE' sh scripts/check-backend.sh
 
 # End to end through the commit hook: `git commit -a`, from a symlinked path.
 fresh

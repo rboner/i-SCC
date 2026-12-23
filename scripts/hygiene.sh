@@ -62,11 +62,17 @@ elif [ "$(git config --get core.hooksPath || true)" != ".githooks" ] || [ ! -x .
 fi
 
 # Every pinned tool has an entry in docs/dependencies.md with the same pin.
+# A script that starts a container names its image in a line IMAGE='...'.
 # A pin that cannot be read is a failure, not a skipped check.
-image=$(sed -n "s/^IMAGE='\(.*\)'$/\1/p" scripts/secret-scan.sh)
-[ -n "$image" ] || bad "no image pin found in scripts/secret-scan.sh. Expected a line IMAGE='...'"
+images=""
+for script in $(grep -l 'docker[ ]run' scripts/*.sh); do
+  image=$(sed -n "s/^IMAGE='\(.*\)'$/\1/p" "$script")
+  [ -n "$image" ] || bad "no image pin found in $script. Expected a line IMAGE='...'"
+  images="$images $image"
+done
+[ -n "$images" ] || bad "no script with a pinned image was found in scripts/"
 actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null | sed -n 's/^ *-* *uses: *\([^ ]*\).*$/\1/p')
-for pin in $image $actions; do
+for pin in $images $actions; do
   grep -q -F "\`$pin\`" docs/dependencies.md 2>/dev/null ||
     bad "$pin is used but has no entry with that exact pin in docs/dependencies.md"
 done

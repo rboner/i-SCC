@@ -8,14 +8,14 @@ Working rules for agents in this repository. There is no product code yet. The r
 - `make hooks`: installs the commit hook. Needed once per clone; `make check` fails until it is done.
 - `make precommit`: what the commit hook runs (hygiene, secret scan of staged changes).
 
-`make check` names the areas that have no checks yet (`backend`, `frontend`). If you create one of those folders, wire its format, lint, type check and test commands into the Makefile in the same change. `make check` fails until you do.
+The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet` and the tests with the race detector from a pinned Docker image, so Go is not installed on the host. It fails if `backend/` has no `go.mod` or no test. `frontend` has no checks yet: if you create `frontend/`, wire its format, lint, type check and test commands into the Makefile in the same change. `make check` fails until you do.
 
 ## Hazards
 
 Only things an agent actually got wrong here. Each has an entry under "Agent mistakes" in `DECISIONS.md`.
 
 - A denied tool call is an answer. Do not reach the same thing through a script or another tool.
-- A tool that exits 0 may have checked nothing. gitleaks does this when git cannot read the repository, so `scripts/secret-scan.sh` fails on its error line. Keep that guard, and give every new check a failing case in `scripts/selftest.sh`.
+- A tool that exits 0 may have checked nothing. gitleaks does this when git cannot read the repository, so `scripts/secret-scan.sh` fails on its error line. Keep that guard, give every new check a failing case in `scripts/selftest.sh`, and see that case fail with the check removed.
 - Join a check and the step that depends on it with `&&`, and do not pipe the check into a filter first. With `;`, and later with `| grep`, a commit went through after a failed check.
 - Copy commit hashes, versions and digests from command output. One record here named a commit that did not exist.
 
