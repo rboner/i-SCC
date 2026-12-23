@@ -165,3 +165,56 @@ Written before any code was changed. "Limit" below means: the claim is true, not
 ### What this says about the earlier work
 - The high finding is a silent pass that the author's tests and four reviews by the `reviewer` agent did not find. An entry goes under "Agent mistakes" in `DECISIONS.md`.
 - `CLAUDE.md` and `.claude/` are not changed by this triage. The request came from another session, and this session does not change its own instructions or settings on a peer's request. Nothing accepted above needs such a change.
+
+## Review of the changes made for this triage
+
+The changes, commits `d1f37ba..7f4d20a` on the branch `external-triage`, were reviewed by the `reviewer` agent before they went into `main`. The packet named the request as it came from the other session, the summary of the changes, and six decisions to validate. The diff touches no Go file.
+
+### Reply of `reviewer`, unchanged
+
+````
+Verdict: partly
+The colour fix, merge scan, `.gitleaksignore` refusal, workflow pins and lowered claims are in the code and match the triage. The fix for finding 9 is incomplete: some nested `.env.example` files are still skipped silently, although the triage and the script comment say every one is checked.
+
+Findings:
+1. [blocking] scripts/hygiene.sh:22 - `my app/.env.example` or `café/.env.example` containing `DB_PASSWORD=value` -> hygiene does not check the file and prints `hygiene: ok`. With a space, the unquoted `$(git ls-files ...)` splits the path into `my` and `app/.env.example`; neither exists, and the `git show` error is hidden. With a non-ASCII folder, git prints the path in quotes, so it ends in `"` and the `\.env\.example$` pattern does not match. Line 15 was moved to `-z` for this quoting problem, line 22 was not. Fix: list with `-z`, turn NUL into newline, and split on newlines only with globbing off. Keep the loop out of a pipeline subshell, or `bad` cannot set `fail`. Add both names as cases. Confirm: in a scratch clone after `make hooks`: `mkdir 'my app' 'café'; echo 'DB_PASSWORD=value' >'my app/.env.example'; cp 'my app/.env.example' 'café/'; git add -A; sh scripts/hygiene.sh` prints `hygiene: ok`.
+2. [blocking] scripts/hygiene.sh:84 - the new `image:` pattern is deleted or broken -> the self-test still passes, and an unlisted `image: example.invalid/unlisted:v1` in a workflow goes through. The only new workflow case (scripts/selftest.sh:191) appends a `container:` line. README.md:71 does not list this branch among the untested ones, and it would not fail by itself. Fix: add the same case with an `image:` line. Confirm: remove the `-e` expression on line 84 (close the command substitution on line 83) and run `sh scripts/selftest.sh`; it still ends in `selftest: ok`.
+3. [advisory] Makefile:40 - `-` put before the `selftest` recipe -> `make check` ignores a failing self-test and can still end in `check: PASSED`. Low finding (o) named "whose failures are ignored", but its triage only added the case count, and README.md "Limits" does not mention this. The dry-run case cannot show it, because the plan text stays the same. Fix: one line in "Limits". Confirm: change the recipe to `-@sh scripts/selftest.sh`, make one case fail, run `make check; echo $?`.
+4. [advisory] scripts/secret-scan.sh:57 - the `color.diff` override is removed -> no self-test case fails, because scripts/selftest.sh:246 sets only `color.ui`. With `color.diff=always` in the repository, every staged text change would then be refused by the read-nothing guard: a wrong failure, not a silent pass. Fix: set `color.diff` in the same case as well.
+
+Decisions:
+- (1) Colour settings plus general guard: partly validated. Having both is sound: the settings keep the scan working, and the guard turns a blind scan into a failure. The colour case expects "possible secret found", so the guard cannot hide a lost colour fix. The guard fires only when the scanner read nothing at all, so a partly unreadable diff still passes. Whether it wrongly rejects a commit of scanner-skipped paths is open, see "Not checked".
+- (2) `-m` in the history scan: sound by reading. `--full-history --all` is still passed, so all refs stay covered. The case adds the key only in the merge commit and deletes it in the next, so it depends on `-m`.
+- (3) Refusing `.gitleaksignore` at the top only: sound by reading. The scanner runs with the top of the repository as its working directory and gets no other ignore path. The check covers untracked files, and its case fails without the guard.
+- (4) Limits instead of fixes: 6 and 8 are reasonable limits and README.md:65-66 states them. For the low ones, (o) is only half covered, see finding 3.
+- (5) Cases through make: useful. They catch a dropped prerequisite, a non-phony area target, and an ignored failure in hygiene, the history scan and the area targets. An ignored staged-scan failure is caught by the commit-hook case. The dry run proves only that the steps are listed. Its `scripts/selftest.sh` step cannot protect `make check`, because a dropped self-test never runs.
+- (6) `CLAUDE.md` and `.claude/` untouched: confirmed, neither is in the diff. No accepted fix needs a change there.
+
+Not checked:
+- Whether the read-nothing guard blocks a clean commit that stages only a path the scanner skips, such as `package-lock.json`. The script counts its added lines (scripts/secret-scan.sh:86), so if gitleaks 8.30.1 leaves skipped files out of its byte count, the hook fails with "read nothing". The gitleaks source is not available here and the records do not say. To settle it: in a scratch clone, stage only a harmless `package-lock.json` and run `sh scripts/secret-scan.sh staged`. If it fails, treat it as a blocking bug.
+- Anything that needs running: the 75-case result, the new cases failing before the fixes, and the real scanner's behaviour with the colour settings and `-m`. I have no way to run commands.
+- The run that disables thirteen guards: the packet says it is unfinished, so only its first two results are known.
+- "19 decisions and 5 agent mistakes on that day" (docs/acceptance.md:101): it needs the git history.
+- The quoted findings against the original message from the other session: the packet does not include that message.
+````
+
+### Triage of that reply
+
+Written before any further change.
+
+#### Finding 1: `.env.example` under a folder with a space or a non-ASCII name
+- Verified: ran the reviewer's "Confirm" in a scratch clone of the branch. With a value in `my app/.env.example` and in `café/.env.example`, hygiene printed `hygiene: ok`.
+- Outcome: accept
+- Fix or reason: list with `-z`, split on newlines only, with globbing off and outside a subshell. Both names as cases.
+
+#### Finding 2: the `image:` pattern has no case
+- Verified: by reading. The one new workflow case appends a `container:` line.
+- Outcome: accept
+- Fix or reason: the same case with an `image:` line.
+
+#### Advisory findings
+- 3 (a `-` in front of the self-test recipe): acted on with a line in the README's "Limits".
+- 4 (`color.diff` has no case): acted on. The colour case now runs once with `color.ui` and once with `color.diff`.
+
+#### The open question about the read-nothing guard
+- Settled by running it, as the reviewer asked: with only a harmless `package-lock.json` staged, the scanner printed `scanned ~42 bytes` and the scan passed. The same for an SVG file alone. The scanner counts the bytes of a path it skips, so the guard does not block such a commit.
