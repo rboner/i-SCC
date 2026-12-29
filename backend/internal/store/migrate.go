@@ -1,0 +1,156 @@
+// Package store holds the PostgreSQL schema and the code that applies it.
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+
+	"github.com/jackc/pgx/v5"
+)
+
+//go:embed migrations/*.sql
+var embedded embed.FS
+
+// migrationLock is the key of the advisory lock that lets one process migrate
+// at a time. The number has no meaning; it only has to be the same everywhere.
+const migrationLock int64 = 7300120291
+
+// Migrate brings the database to the schema this build expects. It applies
+// the files in migrations/ that the database has not seen yet, in the order of
+// their names, each in a transaction of its own, and records them in the
+// table schema_migrations. Running it again changes nothing.
+//
+// It refuses to go on when the database and the build disagree about the
+// past: a file was changed after it was applied, an applied file is missing,
+// or a new file sorts before one that was already applied. Each of these
+// means that this database no longer matches a fresh one.
+func Migrate(ctx context.Context, conn *pgx.Conn) error {
+	files, err := fs.Sub(embedded, "migrations")
+	if err != nil {
+		return fmt.Errorf("open the embedded migrations: %w", err)
+	}
+	return migrate(ctx, conn, files)
+}
+
+func migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) (err error) {
+	// Several processes start at once and each calls Migrate. The lock belongs
+	// to this connection and makes the others wait here until it is released.
+	if _, err := conn.Exec(ctx, "select pg_advisory_lock($1)", migrationLock); err != nil {
+		return fmt.Errorf("take the migration lock: %w", err)
+	}
+	defer func() {
+		if _, unlockErr := conn.Exec(ctx, "select pg_advisory_unlock($1)", migrationLock); unlockErr != nil {
+			err = errors.Join(err, fmt.Errorf("release the migration lock: %w", unlockErr))
+		}
+	}()
+
+	_, err = conn.Exec(ctx, `
+		create table if not exists schema_migrations (
+			name       text primary key,
+			checksum   text not null,
+			applied_at timestamptz not null default now()
+		)`)
+	if err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+
+	applied, err := appliedMigrations(ctx, conn)
+	if err != nil {
+		return err
+	}
+	names, err := fs.Glob(files, "*.sql")
+	if err != nil {
+		return fmt.Errorf("list the migrations: %w", err)
+	}
+	sort.Strings(names)
+
+	inBuild := make(map[string]bool, len(names))
+	for _, name := range names {
+		inBuild[name] = true
+	}
+	lastApplied := ""
+	for name := range applied {
+		if !inBuild[name] {
+			return fmt.Errorf("migration %s was applied to this database but is not in this build", name)
+		}
+		if name > lastApplied {
+			lastApplied = name
+		}
+	}
+
+	for _, name := range names {
+		body, err := fs.ReadFile(files, name)
+		if err != nil {
+			return fmt.Errorf("read migration %s: %w", name, err)
+		}
+		sum := sha256.Sum256(body)
+		checksum := hex.EncodeToString(sum[:])
+
+		if was, done := applied[name]; done {
+			if was != checksum {
+				return fmt.Errorf("migration %s was changed after it was applied; add a new file instead", name)
+			}
+			continue
+		}
+		if name < lastApplied {
+			return fmt.Errorf("migration %s is new but sorts before %s, which was already applied", name, lastApplied)
+		}
+		if err := applyMigration(ctx, conn, name, string(body), checksum); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// appliedMigrations returns the checksum of every recorded migration by name.
+func appliedMigrations(ctx context.Context, conn *pgx.Conn) (map[string]string, error) {
+	rows, err := conn.Query(ctx, "select name, checksum from schema_migrations")
+	if err != nil {
+		return nil, fmt.Errorf("read schema_migrations: %w", err)
+	}
+	defer rows.Close()
+
+	applied := make(map[string]string)
+	for rows.Next() {
+		var name, checksum string
+		if err := rows.Scan(&name, &checksum); err != nil {
+			return nil, fmt.Errorf("read schema_migrations: %w", err)
+		}
+		applied[name] = checksum
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read schema_migrations: %w", err)
+	}
+	return applied, nil
+}
+
+// applyMigration runs one file and records it, in one transaction: a file
+// that fails halfway leaves nothing behind.
+func applyMigration(ctx context.Context, conn *pgx.Conn, name, body, checksum string) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin migration %s: %w", name, err)
+	}
+	// After a commit the rollback does nothing and reports that the
+	// transaction is closed. That is expected, so its error is not kept.
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// A file holds several statements. The simple query protocol takes them
+	// in one call; the call runs inside the transaction opened above.
+	if _, err := conn.PgConn().Exec(ctx, body).ReadAll(); err != nil {
+		return fmt.Errorf("apply migration %s: %w", name, err)
+	}
+	if _, err := tx.Exec(ctx, "insert into schema_migrations (name, checksum) values ($1, $2)", name, checksum); err != nil {
+		return fmt.Errorf("record migration %s: %w", name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit migration %s: %w", name, err)
+	}
+	return nil
+}
