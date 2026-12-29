@@ -40,7 +40,7 @@ One request sends one message to one address.
 ## What the provider records, and its limit
 
 - Every request, also one it refuses, with its time and its result.
-- Its own limit is 100 acceptances in any sliding second. The decision about the limit, and the recorded time, are those of the moment the request **arrives**, before any injected delay.
+- Its own limit is 100 acceptances in any sliding second, for each channel: an SMS does not use up room of an e-mail. The decision about the limit, and the recorded time, are those of the moment the request **arrives**, before any injected delay.
 
 ## What can be set on the mock
 
