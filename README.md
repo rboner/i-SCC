@@ -63,7 +63,7 @@ A rule is a list of at most 15 conditions joined by one `all` or one `any`; ther
 | :- | :- |
 | `attribute` | city, language or loyalty tier is `in` or `not_in` a list of values. A customer without a city is in neither. |
 | `number` | age or lifetime spend is `at_least` or `at_most` a value. The bound is included. An age is whole years on the day of the count. |
-| `event` | a visit, an addition to the cart or a purchase `happened` or did `not_happen` in the last N days, at least so many times, in one category if wanted. |
+| `event` | a visit, an addition to the cart or a purchase `happened` or `not_happened` in the last N days. With `happened` it can ask for a least number of times. Both can be narrowed to one category. |
 | `cart_abandoned` | in the last N days something was added to the cart, and nothing was bought at or after the last time. An older purchase does not count against it. |
 
 "The last N days" are whole days in Turkey: the window starts with the first moment of the day N days back and ends at the moment the audience is counted for. A condition that names no window gets 30 days and a mark, and the sentence says that the system assumed them.
@@ -71,7 +71,7 @@ A rule is a list of at most 15 conditions joined by one `all` or one `any`; ther
 ## Known limits
 
 - `docker compose up --wait` ends with an error although everything started: `seed` is a service that exits, and no service depends on it yet. Plain `docker compose up` and `docker compose up --detach` are not affected.
-- The image holds the binary and nothing else. It has no certificates yet; they come with the first code that needs them. The time zones are compiled into the binary.
+- The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
 - A rule selects customers. Who of them may be written to, and the numbers per channel, come with the review step.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - The schema has eight of the eleven planned tables. The three of the sending path come with the sending step.
