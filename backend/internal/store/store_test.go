@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/rboner/i-SCC/backend/internal/testdb"
 )
 
 // PostgreSQL's codes for the two kinds of refusal these tests expect.
@@ -24,29 +25,11 @@ const (
 	uniqueViolation = "23505"
 )
 
-// openEmpty connects to the test database and empties it, so that every test
-// starts from nothing. Without a database the test fails. It does not skip: a
-// skipped test looks like a passed one.
+// openEmpty returns a connection to a new, empty database that belongs to this
+// test alone.
 func openEmpty(t *testing.T) *pgx.Conn {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Fatal("TEST_DATABASE_URL is not set. These tests need a real PostgreSQL; `make test` starts one.")
-	}
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, url)
-	if err != nil {
-		t.Fatalf("connect to PostgreSQL: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(ctx); err != nil {
-			t.Errorf("close the connection: %v", err)
-		}
-	})
-	if _, err := conn.PgConn().Exec(ctx, "drop schema if exists public cascade; create schema public;").ReadAll(); err != nil {
-		t.Fatalf("empty the database: %v", err)
-	}
-	return conn
+	return testdb.Connect(t, testdb.New(t))
 }
 
 // openMigrated returns a connection to a database with the full schema.
@@ -358,8 +341,10 @@ func (f cancelOnOpen) Open(name string) (fs.File, error) {
 // A caller whose context ends in the middle must not leave with the lock:
 // every other process would wait for it until that connection is closed.
 func TestTheLockIsReleasedWhenTheContextEnds(t *testing.T) {
-	other := openEmpty(t)
-	conn := openEmpty(t)
+	// Two connections to one database: an advisory lock belongs to a database.
+	url := testdb.New(t)
+	other := testdb.Connect(t, url)
+	conn := testdb.Connect(t, url)
 	files := fstest.MapFS{"0001_a.sql": file("create table a (id int);")}
 	if err := migrate(context.Background(), conn, files); err != nil {
 		t.Fatal(err)
@@ -383,8 +368,9 @@ func TestTheLockIsReleasedWhenTheContextEnds(t *testing.T) {
 // While one process migrates, another waits. Here a second connection holds
 // the lock, as a migrating process would, and migrate must not get past it.
 func TestMigrateWaitsForTheLock(t *testing.T) {
-	holder := openEmpty(t)
-	conn := openEmpty(t)
+	url := testdb.New(t)
+	holder := testdb.Connect(t, url)
+	conn := testdb.Connect(t, url)
 	exec(t, holder, "select pg_advisory_lock($1)", migrationLock)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -403,22 +389,14 @@ func TestMigrateWaitsForTheLock(t *testing.T) {
 // every file has to be applied once.
 func TestSeveralProcessesCanMigrateAtTheSameMoment(t *testing.T) {
 	ctx := context.Background()
-	first := openEmpty(t)
+	url := testdb.New(t)
 
 	const processes = 6
-	conns := []*pgx.Conn{first}
+	var conns []*pgx.Conn
 	for len(conns) < processes {
-		conn, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
-		if err != nil {
-			t.Fatalf("connect to PostgreSQL: %v", err)
-		}
-		t.Cleanup(func() {
-			if err := conn.Close(ctx); err != nil {
-				t.Errorf("close the connection: %v", err)
-			}
-		})
-		conns = append(conns, conn)
+		conns = append(conns, testdb.Connect(t, url))
 	}
+	first := conns[0]
 
 	errs := make([]error, processes)
 	var start, done sync.WaitGroup
