@@ -479,13 +479,14 @@ func TestRetryAfter(t *testing.T) {
 		}
 	}
 
-	// A date is rounded up to a full second, so it has not passed on arrival.
+	// A date is rounded up to a full second, so it has not passed on arrival,
+	// but never past the longest wait: an hour becomes 59.75 seconds here.
 	server = New(nil, Config{RetryAfter: RetryAfterDate})
 	for wait, want := range map[time.Duration]time.Time{
 		30 * time.Second:         time.Date(2026, 12, 30, 9, 0, 31, 0, time.UTC),
 		29750 * time.Millisecond: time.Date(2026, 12, 30, 9, 0, 30, 0, time.UTC),
 		100 * time.Millisecond:   time.Date(2026, 12, 30, 9, 0, 2, 0, time.UTC),
-		time.Hour:                time.Date(2026, 12, 30, 9, 1, 1, 0, time.UTC),
+		time.Hour:                time.Date(2026, 12, 30, 9, 1, 0, 0, time.UTC),
 	} {
 		text := server.retryAfter(arrived, wait)
 		got, err := http.ParseTime(text)
@@ -588,5 +589,228 @@ func TestEnsureDatabase(t *testing.T) {
 	}
 	if err := CreateSchema(ctx, pool); err != nil {
 		t.Errorf("a second start: %v", err)
+	}
+}
+
+// Requests are answered at the same time, so one that arrived earlier can
+// reach the limit later. The limit has to hold all the same.
+func TestTheLimitHoldsWhenArrivalsOvertake(t *testing.T) {
+	t0 := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	w := &window{limit: 2}
+	w.take(t0)
+	w.take(t0)
+	if ok, _ := w.take(t0.Add(1001 * time.Millisecond)); !ok {
+		t.Fatal("a request a full second later was refused")
+	}
+	if ok, _ := w.take(t0.Add(999 * time.Millisecond)); ok {
+		t.Error("three acceptances within 999 ms with a limit of 2")
+	}
+
+	w = &window{limit: 1}
+	w.take(t0)
+	if ok, _ := w.take(t0.Add(time.Second)); !ok {
+		t.Fatal("a request a full second later was refused")
+	}
+	if ok, _ := w.take(t0.Add(999 * time.Millisecond)); ok {
+		t.Error("two acceptances within one millisecond with a limit of 1")
+	}
+	// Only a look ahead sees this one: the later request was taken first.
+	w = &window{limit: 1}
+	if ok, _ := w.take(t0.Add(time.Second)); !ok {
+		t.Fatal("the first request was refused")
+	}
+	if ok, wait := w.take(t0.Add(999 * time.Millisecond)); ok || wait != 1001*time.Millisecond {
+		t.Errorf("a request one millisecond before an accepted one: taken %v, wait %v; want refused, and 1.001 s until that one is a second old", ok, wait)
+	}
+	// A moment that was given back is free again.
+	w.giveBack(t0.Add(time.Second))
+	if ok, _ := w.take(t0.Add(1500 * time.Millisecond)); !ok {
+		t.Error("the room that was given back was not free")
+	}
+	// Two seconds on, nothing of all that counts.
+	if ok, _ := w.take(t0.Add(4 * time.Second)); !ok {
+		t.Error("a request seconds later was refused")
+	}
+	if len(w.times) != 1 {
+		t.Errorf("%d moments are kept, want only the last", len(w.times))
+	}
+}
+
+// A sender that gives up while the provider is still busy is in the record
+// all the same.
+func TestARequestIsRecordedWhenTheSenderGivesUp(t *testing.T) {
+	cfg := quiet()
+	cfg.DelayMin, cfg.DelayMax = time.Millisecond, time.Millisecond
+	h := start(t, cfg)
+	h.expect("the first", "k", sms("hello"), http.StatusOK, Accepted)
+	h.sleeps(func(time.Duration) { time.Sleep(400 * time.Millisecond) })
+	body, err := json.Marshal(sms("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+"/v1/messages", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Idempotency-Key", "k")
+	if response, err := http.DefaultClient.Do(request); err == nil {
+		_ = response.Body.Close()
+		t.Fatal("the sender was meant to give up")
+	}
+	time.Sleep(700 * time.Millisecond)
+	if got := h.record("k"); !slices.Equal(got, []string{Accepted, Replayed}) {
+		t.Errorf("the record is %v, want accepted and replayed", got)
+	}
+}
+
+// Go's own client sends a request again by itself when a connection it has
+// used before closes without a byte. The lost answer must not be hidden by
+// that: the sender has to see it.
+func TestALostAnswerOnAConnectionThatWasUsedBefore(t *testing.T) {
+	h := start(t, quiet())
+	h.send("warm", sms("hello"))
+	cfg := quiet()
+	cfg.LostRate = 1
+	h.set(cfg)
+	if status, _, err := h.try("k", sms("hello")); err == nil {
+		t.Errorf("the sender got status %d; the record is %v", status, h.record("k"))
+	}
+	if got := h.record("k"); !slices.Equal(got, []string{Accepted}) {
+		t.Errorf("the record is %v, want one accepted line", got)
+	}
+}
+
+// The limit counts acceptances. A request that turns out to be a repeat of
+// one that was accepted a moment earlier uses none of it.
+func TestARepeatDoesNotUseUpTheLimit(t *testing.T) {
+	cfg := quiet()
+	cfg.Limit = 1
+	h := start(t, cfg)
+	ctx := context.Background()
+	// Another request with the key is being accepted: its row is written and
+	// not committed yet.
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	m := sms("hello")
+	if _, err := tx.Exec(ctx, "insert into accepted_keys (key, channel, address, fingerprint, accepted_at) values ('same', $1, $2, $3, $4)",
+		m.Channel, m.Address, m.fingerprint(), h.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := h.try("same", m)
+		done <- err
+	}()
+	time.Sleep(400 * time.Millisecond) // the request now waits for the row above
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := h.record("same"); !slices.Equal(got, []string{Replayed}) {
+		t.Fatalf("the record of the key is %v, want one replayed line", got)
+	}
+	if status, _ := h.send("new", m); status != http.StatusOK {
+		t.Errorf("a new key: status %d, although the only request so far was a repeat", status)
+	}
+}
+
+// A 429 that takes long to arrive must not name a moment that has passed.
+func TestARetryAfterDateHasNotPassedAfterASlowAnswer(t *testing.T) {
+	cfg := quiet()
+	cfg.ThrottleRate, cfg.SlowRate = 1, 1
+	cfg.SlowDelay = 5500 * time.Millisecond
+	cfg.RetryAfter = RetryAfterDate
+	h := start(t, cfg)
+	h.sleeps(h.clock.Add)
+	_, header := h.send("k", sms("hello"))
+	at, err := http.ParseTime(header.Get("Retry-After"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !at.After(h.clock.Now()) {
+		t.Errorf("Retry-After is %v, and it is already %v", at, h.clock.Now())
+	}
+}
+
+// An outage of more seconds than a duration can hold would end in the past
+// and never start. The provider refuses it; the command does not report
+// success.
+func TestAnOutageLongerThanADayIsRefused(t *testing.T) {
+	h := start(t, quiet())
+	for _, seconds := range []string{"86401", "10000000000"} {
+		response, err := http.Post(h.url+"/control/outage", "application/json",
+			strings.NewReader(`{"channel": "sms", "seconds": `+seconds+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusBadRequest {
+			t.Errorf("an outage of %s seconds: status %d, want 400", seconds, response.StatusCode)
+		}
+	}
+	h.control("outage", SMS, MaxControlSeconds)
+	if status, _ := h.send("k", sms("hello")); status != http.StatusServiceUnavailable {
+		t.Errorf("a message in an outage of a day: status %d, want 503", status)
+	}
+}
+
+// An outage comes before everything else, also before the question whether
+// the rest of the request can be read.
+func TestAnOutageComesBeforeARequestThatCannotBeRead(t *testing.T) {
+	h := start(t, quiet())
+	h.control("outage", SMS, 60)
+	if status, _ := h.send("", sms("hello")); status != http.StatusServiceUnavailable {
+		t.Errorf("an SMS without a key in the outage: status %d, want 503", status)
+	}
+	if status, _ := h.send("k", message{Channel: SMS, Address: "905321110001"}); status != http.StatusServiceUnavailable {
+		t.Errorf("an SMS without a text in the outage: status %d, want 503", status)
+	}
+	// Without a channel nobody knows which outage it would be.
+	if status, _ := h.send("k2", message{Address: "905321110001", Text: "hello"}); status != http.StatusBadRequest {
+		t.Errorf("a message without a channel: status %d, want 400", status)
+	}
+}
+
+// The time an answer takes: between the two bounds, not always the same, and
+// now and then the long one.
+func TestTheTimeAnAnswerTakes(t *testing.T) {
+	cfg := quiet()
+	cfg.DelayMin, cfg.DelayMax = 20*time.Millisecond, 150*time.Millisecond
+	h := start(t, cfg)
+	var mu sync.Mutex
+	var waits []time.Duration
+	h.sleeps(func(d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		waits = append(waits, d)
+	})
+	for i := range 80 {
+		h.send(fmt.Sprintf("k%d", i), sms("hello"))
+	}
+	mu.Lock()
+	spread := slices.Clone(waits)
+	waits = nil
+	mu.Unlock()
+	if len(spread) != 80 {
+		t.Fatalf("80 answers waited %d times", len(spread))
+	}
+	if low, high := slices.Min(spread), slices.Max(spread); low < cfg.DelayMin || high > cfg.DelayMax || low == high {
+		t.Errorf("the answers took between %v and %v; want different times from %v to %v", low, high, cfg.DelayMin, cfg.DelayMax)
+	}
+
+	cfg.SlowRate, cfg.SlowDelay = 1, 5500*time.Millisecond
+	h.set(cfg)
+	h.send("slow", sms("hello"))
+	mu.Lock()
+	defer mu.Unlock()
+	if len(waits) != 1 || waits[0] != 5500*time.Millisecond {
+		t.Errorf("a slow answer waited %v, want one wait of 5.5 s", waits)
 	}
 }

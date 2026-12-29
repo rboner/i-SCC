@@ -189,92 +189,123 @@ func (m message) fingerprint() string {
 }
 
 // message decides one request, in the order of the contract: an outage first,
-// then a key that is known, then the limit, a throttle and the injected
-// faults. The moment of arrival is taken before anything else, and the limit
+// then a key that is known, then a throttle, the injected faults and the
+// limit. The moment of arrival is taken before anything else, and the limit
 // and the record use that moment, not the moment of the answer.
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	arrived := s.now()
 	cfg := s.config()
-	ctx := r.Context()
+	// The record does not depend on the sender staying: a sender that gives
+	// up while the provider is still busy is in the record all the same.
+	ctx := context.WithoutCancel(r.Context())
 	key := r.Header.Get("Idempotency-Key")
 	var m message
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&m); err != nil ||
-		key == "" || (m.Channel != SMS && m.Channel != Email) || m.Address == "" || m.Text == "" {
-		s.answer(ctx, w, arrived, m, key, PermanentError, http.StatusBadRequest, "")
+	readable := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&m) == nil
+	channel := readable && (m.Channel == SMS || m.Channel == Email)
+
+	// 1. An outage. The provider is closed: it looks at nothing but the
+	// channel, not at the key and not at whether the rest can be read, and
+	// it answers at once.
+	if channel && s.until(s.outage, m.Channel).After(arrived) {
+		s.answer(ctx, w, arrived, m, key, Outage, http.StatusServiceUnavailable, noWait, false)
 		return
 	}
-
-	// 1. An outage. The provider is closed and does not even look at the key.
-	if s.until(s.outage, m.Channel).After(arrived) {
-		s.answer(ctx, w, arrived, m, key, Outage, http.StatusServiceUnavailable, "")
+	if !channel || key == "" || m.Address == "" || m.Text == "" {
+		s.answer(ctx, w, arrived, m, key, PermanentError, http.StatusBadRequest, noWait, true)
 		return
 	}
 
 	// 2. A key that was accepted before gets its first answer again, whatever
 	// the limit or the dice would say.
-	var known string
-	err := s.pool.QueryRow(ctx, "select fingerprint from accepted_keys where key = $1", key).Scan(&known)
-	switch {
-	case err == nil && known == m.fingerprint():
-		s.pause()
-		s.answer(ctx, w, arrived, m, key, Replayed, http.StatusOK, "")
-		return
-	case err == nil:
-		s.pause()
-		s.answer(ctx, w, arrived, m, key, Conflict, http.StatusUnprocessableEntity, "")
-		return
-	case !errors.Is(err, pgx.ErrNoRows):
+	result, status, found, err := s.known(ctx, key, m)
+	if err != nil {
 		http.Error(w, "the provider's database failed", http.StatusInternalServerError)
+		return
+	}
+	if found {
+		s.answer(ctx, w, arrived, m, key, result, status, noWait, true)
 		return
 	}
 
 	// 3. A throttle, the injected faults and the limit. None of them leaves a
 	// key behind.
 	if until := s.until(s.throttle, m.Channel); until.After(arrived) {
-		s.pause()
-		s.answer(ctx, w, arrived, m, key, Throttled, http.StatusTooManyRequests, s.retryAfter(arrived, until.Sub(arrived)))
+		s.answer(ctx, w, arrived, m, key, Throttled, http.StatusTooManyRequests, until.Sub(arrived), true)
 		return
 	}
 	dice := s.roll()
 	switch {
 	case dice < cfg.ThrottleRate:
-		s.pause()
-		s.answer(ctx, w, arrived, m, key, Throttled, http.StatusTooManyRequests, s.retryAfter(arrived, time.Second))
+		s.answer(ctx, w, arrived, m, key, Throttled, http.StatusTooManyRequests, time.Second, true)
 		return
 	case dice < cfg.ThrottleRate+cfg.RetryableRate:
-		s.pause()
-		s.answer(ctx, w, arrived, m, key, RetryableError, http.StatusInternalServerError, "")
+		s.answer(ctx, w, arrived, m, key, RetryableError, http.StatusInternalServerError, noWait, true)
 		return
 	case dice < cfg.ThrottleRate+cfg.RetryableRate+cfg.PermanentRate:
-		s.pause()
-		s.answer(ctx, w, arrived, m, key, PermanentError, http.StatusBadRequest, "")
+		s.answer(ctx, w, arrived, m, key, PermanentError, http.StatusBadRequest, noWait, true)
 		return
 	}
-	if ok, wait := s.windows[m.Channel].take(arrived); !ok {
-		s.pause()
-		s.answer(ctx, w, arrived, m, key, RateLimited, http.StatusTooManyRequests, s.retryAfter(arrived, wait))
+	room := s.windows[m.Channel]
+	if ok, wait := room.take(arrived); !ok {
+		// A request with this key may have been accepted while this one was
+		// on its way here. Then it is a repeat, and a repeat is never refused.
+		result, status, found, err := s.known(ctx, key, m)
+		if err != nil {
+			http.Error(w, "the provider's database failed", http.StatusInternalServerError)
+			return
+		}
+		if found {
+			s.answer(ctx, w, arrived, m, key, result, status, noWait, true)
+			return
+		}
+		s.answer(ctx, w, arrived, m, key, RateLimited, http.StatusTooManyRequests, wait, true)
 		return
 	}
 
 	// Accepting is inserting the key. Of two requests that come together with
 	// one key, one inserts and the other finds the key taken.
 	lost := s.roll() < cfg.LostRate
-	result, status, err := s.accept(ctx, arrived, m, key, lost)
+	result, status, err = s.accept(ctx, arrived, m, key, lost)
 	if err != nil {
+		room.giveBack(arrived)
 		http.Error(w, "the provider's database failed", http.StatusInternalServerError)
 		return
 	}
+	if result != Accepted {
+		// The limit counts acceptances, and this was none.
+		room.giveBack(arrived)
+	}
 	s.pause()
 	if lost && result == Accepted {
-		// The provider has the message, and the sender never hears of it.
+		// The provider has the message, and the sender never hears of it. The
+		// answer is cut off after its first bytes. A connection that is
+		// closed before any byte makes Go's own client send the request
+		// again by itself, and the sender would not notice the loss.
 		if hijacker, ok := w.(http.Hijacker); ok {
 			if conn, _, err := hijacker.Hijack(); err == nil {
+				_, _ = conn.Write([]byte("HTTP/1.1 "))
 				_ = conn.Close()
 				return
 			}
 		}
 	}
 	write(w, status, result)
+}
+
+// known says whether a key was accepted before, and what a request with it
+// gets: the first answer again, or a conflict when it is another message.
+func (s *Server) known(ctx context.Context, key string, m message) (result string, status int, found bool, err error) {
+	var fingerprint string
+	err = s.pool.QueryRow(ctx, "select fingerprint from accepted_keys where key = $1", key).Scan(&fingerprint)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", 0, false, nil
+	case err != nil:
+		return "", 0, false, err
+	case fingerprint != m.fingerprint():
+		return Conflict, http.StatusUnprocessableEntity, true, nil
+	}
+	return Replayed, http.StatusOK, true, nil
 }
 
 // accept inserts the key and writes the record in one transaction, so that
@@ -284,7 +315,7 @@ func (s *Server) accept(ctx context.Context, arrived time.Time, m message, key s
 	if err != nil {
 		return "", 0, err
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	tag, err := tx.Exec(ctx,
 		"insert into accepted_keys (key, channel, address, fingerprint, accepted_at) values ($1, $2, $3, $4, $5) on conflict (key) do nothing",
@@ -304,32 +335,38 @@ func (s *Server) accept(ctx context.Context, arrived time.Time, m message, key s
 			result, status = Conflict, http.StatusUnprocessableEntity
 		}
 	}
-	if err := record(ctx, tx, arrived, m, key, result, status, lost); err != nil {
+	if _, err := tx.Exec(ctx,
+		"insert into requests (arrived_at, channel, key, address, result, status, lost_response) values ($1, $2, $3, $4, $5, $6, $7)",
+		arrived, m.Channel, key, m.Address, result, status, lost); err != nil {
 		return "", 0, err
 	}
 	return result, status, tx.Commit(ctx)
 }
 
-// answer writes the line of the record for a request that was not accepted
-// now, and then the answer.
-func (s *Server) answer(ctx context.Context, w http.ResponseWriter, arrived time.Time, m message, key, result string, status int, retryAfter string) {
+// noWait is for an answer that carries no Retry-After.
+const noWait time.Duration = 0
+
+// answer is for a request that is not accepted now. It writes the line of the
+// record first, so that the line is there whatever happens to the answer,
+// then takes the time an answer takes, and then answers. wait is how long the
+// sender is told to wait, counted from the arrival.
+func (s *Server) answer(ctx context.Context, w http.ResponseWriter, arrived time.Time, m message, key, result string, status int, wait time.Duration, pause bool) {
 	if _, err := s.pool.Exec(ctx,
 		"insert into requests (arrived_at, channel, key, address, result, status) values ($1, $2, $3, $4, $5, $6)",
 		arrived, m.Channel, key, m.Address, result, status); err != nil {
 		http.Error(w, "the provider's database failed", http.StatusInternalServerError)
 		return
 	}
-	if retryAfter != "" {
-		w.Header().Set("Retry-After", retryAfter)
+	if pause {
+		s.pause()
+	}
+	if status == http.StatusTooManyRequests {
+		// The time the answer took is over already. What is left is counted
+		// from now, so that a date in the header has not passed on arrival.
+		answered := s.now()
+		w.Header().Set("Retry-After", s.retryAfter(answered, wait-answered.Sub(arrived)))
 	}
 	write(w, status, result)
-}
-
-func record(ctx context.Context, tx pgx.Tx, arrived time.Time, m message, key, result string, status int, lost bool) error {
-	_, err := tx.Exec(ctx,
-		"insert into requests (arrived_at, channel, key, address, result, status, lost_response) values ($1, $2, $3, $4, $5, $6, $7)",
-		arrived, m.Channel, key, m.Address, result, status, lost)
-	return err
 }
 
 // write sends the answer. A key that was accepted before gets the same body
@@ -382,11 +419,12 @@ func (s *Server) pause() {
 	}
 }
 
-// retryAfter writes how long to wait, as a number of seconds or as an HTTP
-// date. Both are rounded up to a full second: a date that was rounded down
-// would lie in the past when it arrives. The provider never asks for more
-// than MaxRetryAfter.
-func (s *Server) retryAfter(arrived time.Time, wait time.Duration) string {
+// retryAfter writes how long to wait from the moment of the answer, as a
+// number of seconds or as an HTTP date. Both are whole seconds and at least
+// one. A date is rounded up, because one that was rounded down could lie in
+// the past when it arrives; and it is taken a second back when the rounding
+// would carry it past MaxRetryAfter, which the provider never exceeds.
+func (s *Server) retryAfter(answered time.Time, wait time.Duration) string {
 	wait = min(max(wait, time.Second), MaxRetryAfter)
 	s.mu.Lock()
 	asDate := s.cfg.RetryAfter == RetryAfterDate
@@ -398,12 +436,19 @@ func (s *Server) retryAfter(arrived time.Time, wait time.Duration) string {
 	if !asDate {
 		return strconv.Itoa(int(math.Ceil(wait.Seconds())))
 	}
-	at := arrived.Add(wait)
+	at := answered.Add(wait)
 	if rounded := at.Truncate(time.Second); !rounded.Equal(at) {
 		at = rounded.Add(time.Second)
 	}
+	if at.Sub(answered) > MaxRetryAfter {
+		at = at.Add(-time.Second)
+	}
 	return at.UTC().Format(http.TimeFormat)
 }
+
+// MaxControlSeconds is the longest outage or throttle a command can ask for:
+// a day.
+const MaxControlSeconds = 24 * 60 * 60
 
 // control switches an outage or a throttle on for some seconds, for one
 // channel or, without a channel, for both. Zero seconds switch it off.
@@ -413,8 +458,8 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, column string, 
 		Seconds int    `json:"seconds"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil ||
-		body.Seconds < 0 || (body.Channel != "" && body.Channel != SMS && body.Channel != Email) {
-		http.Error(w, `want {"channel": "sms" or "email" or "", "seconds": 0 or more}`, http.StatusBadRequest)
+		body.Seconds < 0 || body.Seconds > MaxControlSeconds || (body.Channel != "" && body.Channel != SMS && body.Channel != Email) {
+		http.Error(w, `want {"channel": "sms" or "email" or "", "seconds": 0 to 86400}`, http.StatusBadRequest)
 		return
 	}
 	channels := []string{body.Channel}
