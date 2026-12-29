@@ -37,10 +37,14 @@ services:
       - "127.0.0.1:15672:15672"
     healthcheck:
       # Fails while the node runs but its listeners are closed, which a plain
-      # ping would report as healthy.
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # ping would report as healthy. It runs as the user of the broker: a
+      # check runs as root otherwise, and when it comes before the broker has
+      # written its cookie file, root writes that file and the broker cannot
+      # read it and stops. That happens when the broker starts slowly.
+      test: ["CMD", "gosu", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
-      timeout: 10s
+      # The check starts a runtime of its own, which takes long on a busy machine.
+      timeout: 30s
       retries: 12
 
   # Runs once and exits: brings the database to the schema of this build.
