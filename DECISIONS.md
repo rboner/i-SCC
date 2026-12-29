@@ -49,7 +49,11 @@ The developer named no spending limit, so the agent chose the rest. Each line is
 - Per run: 20 turns, 10 minutes, and a new push cancels the review that is still running. This caps one run, not a month.
 - A review on every push to a pull request. Alternative: only when it is opened, to pay once per pull request.
 - `--permission-mode default` with a tool list, so a call that no rule covers is denied. The action's default, auto mode, may pass other calls.
+- The session gets the title and the description of the pull request in a file and is told not to read the comments, because anyone can comment on a public repository. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is on, so the key is not in the environment of the commands the session runs.
+- The checkout is the head of the branch, not its merge with `main`, so that line numbers match the diff.
 - Forks and drafts are skipped, and the job is not a required check.
+
+The review of this job reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch.
 
 Not run yet: there is no pushed repository and no pull request to try it on.
 
@@ -60,3 +64,11 @@ The 14 from the preparation are in the commit named above.
 ### 2026-12-29 A relative `cd` let both area checks pass without checking
 
 To take git out of `make test`, the agent replaced `git rev-parse --show-toplevel` with `cd "$(dirname "$0")/.."` in the two area scripts. With `CDPATH` exported, that `cd` may enter another folder and prints where it went, so `top` was wrong: the script printed "no checks yet" and exited 0 while `backend/` existed. The agent had broken four things on purpose to test the change, and none of them was the environment of the shell. Both reviewers found the fault by reading, and a run confirmed it. Fix: `CDPATH= cd ...` in both scripts. The line under "Hazards" in `CLAUDE.md` is the rule.
+
+### 2026-12-29 The first AI review job could have posted the API key
+
+The agent wrote the job with the allow rules `Bash(gh pr view:*)` and `Bash(gh pr comment:*)`, with the API key in the environment of every command, and with the comments of the pull request in reach. On a public repository a stranger's comment could then have asked the session to post its environment. The agent had thought only about text written by the author of the pull request. The reviewer found it by reading the action's files; no run was possible. Fix: the comments are not read, the key is removed from the environment of commands, and `docs/harness.md` names what is left of the risk. Rule: an allow rule that ends in `:*` allows every argument, so for a session that holds a secret, ask what any argument could send out.
+
+### 2026-12-29 A spending limit per API key was stated from memory
+
+The same change said in `docs/harness.md` that a monthly limit is set for the API key. The documentation says it is set for an organisation or a workspace. The reviewer listed the sentence as not checked, and the agent then read the documentation. Fix: the sentence is corrected. Rule: a statement about a product is checked in its documentation before it is written down.
