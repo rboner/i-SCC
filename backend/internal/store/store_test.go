@@ -279,21 +279,27 @@ func TestTheDatabaseRefusesWhatTheCodeMustNotWrite(t *testing.T) {
 	// one thing that differs, not about the rest of the statement.
 	const customer = "insert into customers (id, last_name, birth_date, language, loyalty_tier, phone, email) values ($1, 'Test', '1990-01-01', 'tr', 'none', $2, $3)"
 	const consent = "insert into channel_consents (channel, address, allowed) values ($1, $2, true)"
+	const spend = "insert into customers (id, last_name, birth_date, language, loyalty_tier, lifetime_spend_try) values ($1, 'Test', '1990-01-01', 'tr', 'none', $2)"
 	const event = "insert into customer_events (customer_id, type, occurred_at) values (1, $1, now())"
+	const amount = "insert into customer_events (customer_id, type, amount_try, occurred_at) values (1, 'purchase', $1, now())"
 	const campaign = "insert into campaigns (brief, status) values ('brief', $1)"
 	const segment = `insert into segment_versions (campaign_id, brief_hash, channels, criteria, offer, origin, model, effort, prompt_version, schema_version, catalog_version)
-		values (1, 'hash', $1, '[]', '{}', $2, $3, 'high', '1', '1', '1')`
-	const content = "insert into content_versions (campaign_id, segment_version_id, channel, status, subject, body, origin) values (1, 1, $1, $2, $3, $4, 'model')"
+		values (1, 'hash', $1, '[]', '{}', $2, $3, $4, $5, '1', '1')`
+	const content = "insert into content_versions (campaign_id, segment_version_id, channel, status, subject, body, origin) values (1, 1, $1, $2, $3, $4, $5)"
+	const call = "insert into llm_calls (step, model, prompt_version, attempt) values ('audience', 'claude', '1', $1)"
 
 	exec(t, conn, customer, 1, "905321110001", "one@example.com")
 	exec(t, conn, consent, "sms", "905321110001")
 	exec(t, conn, consent, "email", "one@example.com")
 	exec(t, conn, event, "purchase")
 	exec(t, conn, campaign, "draft")
-	exec(t, conn, segment, []string{"sms", "email"}, "model", "claude")
-	exec(t, conn, segment, []string{"sms"}, "human", nil)
-	exec(t, conn, content, "email", "ready", "subject", "body")
-	exec(t, conn, content, "sms", "generating", nil, nil)
+	exec(t, conn, segment, []string{"sms", "email"}, "model", "claude", "high", "1")
+	exec(t, conn, segment, []string{"sms"}, "human", nil, nil, nil)
+	exec(t, conn, content, "email", "ready", "subject", "body", "model")
+	exec(t, conn, content, "sms", "generating", nil, nil, "human")
+	exec(t, conn, spend, 20, 0)
+	exec(t, conn, amount, 0)
+	exec(t, conn, call, 1)
 
 	refused(t, conn, checkViolation, "a customer e-mail with a capital letter", customer, 2, nil, "Two@example.com")
 	refused(t, conn, checkViolation, "a customer e-mail with a space in front", customer, 3, nil, " two@example.com")
@@ -311,9 +317,18 @@ func TestTheDatabaseRefusesWhatTheCodeMustNotWrite(t *testing.T) {
 	refused(t, conn, checkViolation, "consent on a channel that does not exist", consent, "push", "905321110002")
 	refused(t, conn, checkViolation, "an event of a type that does not exist", event, "refund")
 	refused(t, conn, checkViolation, "a campaign in a status that does not exist", campaign, "paused")
-	refused(t, conn, checkViolation, "a segment version without a channel", segment, []string{}, "human", nil)
-	refused(t, conn, checkViolation, "a segment version on a channel that does not exist", segment, []string{"push"}, "human", nil)
-	refused(t, conn, checkViolation, "a segment version from a model without the model's name", segment, []string{"sms"}, "model", nil)
-	refused(t, conn, checkViolation, "a ready text without a body", content, "sms", "ready", nil, nil)
-	refused(t, conn, checkViolation, "an SMS with a subject", content, "sms", "ready", "subject", "body")
+	refused(t, conn, checkViolation, "a segment version without a channel", segment, []string{}, "human", nil, nil, nil)
+	refused(t, conn, checkViolation, "a segment version on a channel that does not exist", segment, []string{"push"}, "human", nil, nil, nil)
+	refused(t, conn, checkViolation, "a segment version of an origin that does not exist", segment, []string{"sms"}, "robot", nil, nil, nil)
+	refused(t, conn, checkViolation, "a segment version from a model without the model's name", segment, []string{"sms"}, "model", nil, "high", "1")
+	refused(t, conn, checkViolation, "a segment version from a model without the effort", segment, []string{"sms"}, "model", "claude", nil, "1")
+	refused(t, conn, checkViolation, "a segment version from a model without the prompt version", segment, []string{"sms"}, "model", "claude", "high", nil)
+	refused(t, conn, checkViolation, "a ready text without a body", content, "sms", "ready", nil, nil, "model")
+	refused(t, conn, checkViolation, "an SMS with a subject", content, "sms", "ready", "subject", "body", "model")
+	refused(t, conn, checkViolation, "a text on a channel that does not exist", content, "push", "generating", nil, nil, "model")
+	refused(t, conn, checkViolation, "a text in a status that does not exist", content, "sms", "sent", nil, "body", "model")
+	refused(t, conn, checkViolation, "a text of an origin that does not exist", content, "sms", "generating", nil, nil, "robot")
+	refused(t, conn, checkViolation, "a customer who has spent less than nothing", spend, 21, -1)
+	refused(t, conn, checkViolation, "a purchase of less than nothing", amount, -1)
+	refused(t, conn, checkViolation, "a model call with attempt 0", call, 0)
 }
