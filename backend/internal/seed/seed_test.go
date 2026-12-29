@@ -134,6 +134,12 @@ func TestTheSeedHasWhatTheDesignAsksFor(t *testing.T) {
 		}
 	}
 
+	// What a customer has spent in all covers what the same customer paid in the events.
+	if n := count(`select count(*) from customers c where lifetime_spend_try <
+		(select coalesce(sum(amount_try), 0) from customer_events e where e.customer_id = c.id and e.type = 'purchase')`); n != 0 {
+		t.Errorf("%d customers have spent less in all than their own purchases add up to", n)
+	}
+
 	// Every event lies in the days before the seed, none after it.
 	if n := count("select count(*) from customer_events where occurred_at > $1 or occurred_at <= $2", day, day.AddDate(0, 0, -seed.EventDays)); n != 0 {
 		t.Errorf("%d events are outside the %d days before the seed", n, seed.EventDays)

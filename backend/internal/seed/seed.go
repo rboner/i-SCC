@@ -162,10 +162,11 @@ func generate(now time.Time) rows {
 			}
 		}
 
+		var paid int64
+		out.events, paid = appendEvents(out.events, eventNumbers, id, now)
 		out.customers = append(out.customers, []any{
-			id, first, last, email, phone, city, birth, language, catalog.LoyaltyTiers[tierIndex], spend(r, tierIndex),
+			id, first, last, email, phone, city, birth, language, catalog.LoyaltyTiers[tierIndex], spend(r, tierIndex, paid),
 		})
-		out.events = appendEvents(out.events, eventNumbers, id, now)
 	}
 	return out
 }
@@ -182,7 +183,8 @@ func appendConsent(consents [][]any, r *rand.Rand, channel, addr string, allowed
 	return append(consents, []any{channel, addr, n < allowedShare, changed})
 }
 
-// appendEvents adds what one customer did in the last EventDays days.
+// appendEvents adds what one customer did in the last EventDays days, and
+// returns what the customer paid in those days, in kuruş.
 //
 // Sixteen customers in a hundred belong to one of three groups, built for the
 // rule "added to the cart and did not buy". The rule looks at what came after
@@ -190,7 +192,8 @@ func appendConsent(consents [][]any, r *rand.Rand, channel, addr string, allowed
 // events of the group and visits, and nothing else: no purchase on a random
 // day, which would move the customer into another case. The other customers
 // never put anything into the cart.
-func appendEvents(events [][]any, r *rand.Rand, id int, now time.Time) [][]any {
+func appendEvents(events [][]any, r *rand.Rand, id int, now time.Time) ([][]any, int64) {
+	var paid int64
 	at := func(daysAgo int) time.Time {
 		return now.AddDate(0, 0, -daysAgo).Add(-time.Duration(r.IntN(20*3600)) * time.Second)
 	}
@@ -200,7 +203,9 @@ func appendEvents(events [][]any, r *rand.Rand, id int, now time.Time) [][]any {
 			category = pick(r, catalog.Categories)
 		}
 		if kind == "purchase" {
-			amount = money(int64(5000 + r.IntN(495000)))
+			kurus := int64(5000 + r.IntN(495000))
+			paid += kurus
+			amount = money(kurus)
 		}
 		events = append(events, []any{id, kind, category, amount, at(daysAgo)})
 	}
@@ -224,14 +229,16 @@ func appendEvents(events [][]any, r *rand.Rand, id int, now time.Time) [][]any {
 			add("purchase", day)
 		}
 	}
-	return events
+	return events, paid
 }
 
-// spend is what a customer has spent so far. A higher tier has spent more.
-func spend(r *rand.Rand, tier int) pgtype.Numeric {
+// spend is what a customer has spent so far: an amount from before the
+// events, larger for a higher tier, and on top of it what the customer paid
+// in the events. So nobody has spent less than their own purchases add up to.
+func spend(r *rand.Rand, tier int, paid int64) pgtype.Numeric {
 	low := []int64{0, 300000, 1000000, 3000000}[tier]
 	high := []int64{500000, 1500000, 4000000, 15000000}[tier]
-	return money(low + r.Int64N(high-low))
+	return money(low + r.Int64N(high-low) + paid)
 }
 
 // money turns an amount in kuruş into the exact number the database stores.
