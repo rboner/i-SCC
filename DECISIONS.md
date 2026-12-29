@@ -217,6 +217,14 @@ The two reviewers read the step before its pull request was opened. A run confir
 
 Open, for the step that reads the answer of the model: a writer of a new rule can set the mark of an assumed window together with 30 days, and the sentence then says that nobody named the window. The answer of the model has to be read without that mark.
 
+### 2026-12-30 The provider contract, the states of a delivery and the guard tests, as drafts
+
+Section 15 of the plan reserves three documents for the developer, to be written before any agent writes sending code. The developer asked the agent to write them from the plan and to go on; the entry "From step 2 on" has the words. They are `docs/provider-contract.md`, `docs/delivery-states.md` and `docs/guard-tests.md`. Each says at its top that it is a draft by the agent which the developer has not read.
+
+- They restate sections 11 and 14 of the plan in English and add nothing to the design. Where the plan leaves something open that the code will need, the document has a last section that names it as the agent's addition or reading: the shape of the HTTP request and of its answers, the words in the provider's record, how the six calls are counted, and which further guards could join the three the plan names.
+- The sending code is written against these three files. A correction by the developer is made in the file first and in the code after it.
+- Alternative: no documents, and the code written from the plan directly. Then the developer would have nothing short to correct, and the plan's rule would be dropped and not only delegated.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
