@@ -39,7 +39,9 @@ The review of the cut reported one blocking and four advisory findings. The deve
 
 ### 2026-12-29 The frontend is React with Material UI
 
-The developer decided to build the frontend with React and Material UI. The case brief, read again on that day, says "Frontend Vue.js" and names neither. The agent pointed this out, and the developer confirmed the choice. Alternative: Vue.js, as the brief says.
+The developer decided to build the frontend with React and Material UI. The case brief, read again on that day, says "Frontend Vue.js" and names neither. The agent pointed this out, and the developer confirmed the choice. Alternative: Vue.js, which the brief names.
+
+Added later on that day: the official case mail allows React and leaves the choice of frontend to the candidate, and where the mail and the case page differ, the mail counts. So React does not depart from what was asked. This is recorded from the developer's word and from section 21 of `docs/design-plan.md`; the mail is not in the repository, and the agent that wrote this paragraph has not read it.
 
 The Vue reviewer is replaced by a React reviewer, `.claude/agents/react-reviewer.md`. Its list was written from the documentation of that day: React 19.3.1 and Material UI 9.6.0, the newest versions in the npm registry, with react.dev and mui.com for the rules and for what version 9 removed. The frontend check needs no change: it runs the project's own four npm scripts, whatever the framework.
 
