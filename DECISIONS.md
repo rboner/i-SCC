@@ -47,7 +47,7 @@ The Vue reviewer is replaced by a React reviewer, `.claude/agents/react-reviewer
 
 ### 2026-12-29 An AI review job in CI
 
-The developer chose an API key as the credential. It is the repository secret `ANTHROPIC_API_KEY`, which the developer adds. Alternatives: an OAuth token of a Claude subscription, or workload identity federation, which stores no key.
+The developer chose an API key as the credential. It is the repository secret `ANTHROPIC_API_KEY`, which the developer adds. Alternatives: an OAuth token of a Claude subscription, or workload identity federation, which stores no key. On 2026-12-30 the developer replaced the key by workload identity and the action by one API request; the end of this entry says where the job stands.
 
 The developer named no spending limit, so the agent chose the rest. Each line is open to change:
 
@@ -63,14 +63,14 @@ The developer named no spending limit, so the agent chose the rest. Each line is
 
 The review of this job reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch.
 
-The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a second after the session started, and the log hid why. On 2026-12-30 two steps were added. The session that wrote the plan wrote both, in pull request #5, and that branch is merged into this one:
+The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a second after the session started, and the log hid why. What followed was done by the developer with the session that wrote the plan, in pull requests #5, #7 and #8, and their descriptions give the reasons. This entry only says where the job stands now, so that it does not contradict the workflow:
 
-- A step installs bubblewrap and socat and lifts the AppArmor limit on user namespaces, as the action's own step "Install subprocess isolation dependencies" does. The action runs that step only when `allowed_non_write_users` is set, so it skips it for this job, which turns the scrub on by itself. That session ran Claude Code with the scrub on in a container without bubblewrap, and it did not start. The runner is not that container: its image had bubblewrap already, so the step added socat and changed the limit. Whether the earlier runs failed for this is not known.
-- A step that runs only when the job failed prints why the session ended: the reason, the status the API gave and the first 300 characters of the result, nothing else of the session. Alternative: the action's `show_full_output`, which prints everything the session said and did.
+- #5 installed bubblewrap and socat, which the scrub setting needs, printed the reason of a failed session, and replaced the stored key by workload identity: the job shows the Claude API GitHub's identity token for the run and gets a short-lived access token for a service account. The four ids it needs are repository variables, not secrets. The reason then printed was the API's answer 400, "Credit balance is too low".
+- #7 replaced Claude Code by one request to the Messages API without tools. By its description the monthly API credit of the plan pays for such a request and not for Claude Code. The reviewer gets the review contract, the title and description of the pull request, and the diff, cut off at 600,000 bytes; it cannot open a file, run a command or post, and the job posts its reply as one comment. So the lines above about turns, the permission mode, the tool list and the scrub setting no longer apply, and the installation of #5 is gone again. The price: the reviewer no longer reads the code around the diff.
+- The job ran to the end for the first time on #7, where it reviewed its own pull request.
+- #8 added a step to `docs/triage.md`: the comment of a finding is marked as resolved when its fix is pushed.
 
-The first run with both steps, on pull request #5, lasted 0.3 seconds, and the new step gave the reason: the API answered 400, "Credit balance is too low". So the job has still reviewed nothing. Next is credit for the workspace of the key, which only the developer can add; after that a run shows whether anything else is in the way.
-
-For a few minutes this branch had a step of its own for the same installation (`3d67e41`), written at the same time as pull request #5. Both together would have installed twice, so the merge took the file of #5 as it is, and the two pull requests now hold the same file.
+For a few minutes `step-1` had a step of its own for the installation (`3d67e41`), written at the same time as #5 and replaced by a merge of #5. The agent of this session also recorded a cause for the failures before a run had shown one; that is under "Agent mistakes".
 
 ### 2026-12-29 The services, the queues and three proofs
 

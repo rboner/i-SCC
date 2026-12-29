@@ -1,5 +1,5 @@
-# NOT RUN YET. docs/harness.md, section "Not run yet", says what to verify on
-# the first run.
+# First ran to the end on pull request #7. docs/harness.md, section "Not run
+# yet", says what is still not confirmed.
 #
 # Claude reviews a pull request by docs/review-contract.md and posts the reply
 # as a comment. It is advice for the developer, not a gate: do not make this job
