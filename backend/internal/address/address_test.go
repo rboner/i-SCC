@@ -71,6 +71,10 @@ func TestPhone(t *testing.T) {
 		// without its country code.
 		{"+53 5123 4567", "5351234567", true},
 		{"53 5123 4567", "905351234567", true},
+		// With "00" such a number is refused: it looks like a Turkish mobile
+		// number with one 0 too many, and that is the likelier of the two.
+		{"00532 123 45 67", "", false},
+		{"0053 5123 4567", "", false},
 		// What people write between the digits.
 		{"0532-123-45-67", "905321234567", true},
 		{"0532.123.45.67", "905321234567", true},

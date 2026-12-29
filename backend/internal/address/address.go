@@ -77,8 +77,15 @@ func Phone(raw string) (normal string, ok bool) {
 	normal = digits.String()
 
 	// "+" and "00" both say that a country code follows.
-	international := plus || strings.HasPrefix(normal, "00")
+	zeros := strings.HasPrefix(normal, "00")
+	international := plus || zeros
 	normal = strings.TrimPrefix(normal, "00")
+	// "00532 123 45 67" is a Turkish mobile number with one 0 too many. That
+	// is far more likely than a number of the country with the code 53,
+	// which can be written with a "+".
+	if zeros && !plus && len(normal) == 10 && strings.HasPrefix(normal, "5") {
+		return "", false
+	}
 	if !international {
 		switch {
 		case len(normal) == 11 && strings.HasPrefix(normal, "05"):
