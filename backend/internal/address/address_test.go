@@ -52,6 +52,7 @@ func TestPhone(t *testing.T) {
 		{"0090 532 123 45 67", "905321234567", true},
 		// With the country code and the 0 that is only dialled inside the country.
 		{"+90 (0532) 123 45 67", "905321234567", true},
+		{"(+90) 532 123 45 67", "905321234567", true},
 		{"+90 0532 123 45 67", "905321234567", true},
 		{"0090 0532 123 45 67", "905321234567", true},
 		{"90 0532 123 45 67", "905321234567", true},
@@ -59,10 +60,13 @@ func TestPhone(t *testing.T) {
 		{"(532) 123-45-67", "905321234567", true},
 		{"5321234567", "905321234567", true},
 		// A number with another country code stays as it is, also when it has
-		// ten digits like a Turkish number without its country code.
+		// ten digits like a Turkish number without its country code. It has to
+		// come with "+" or "00": without them nothing says that it is one.
 		{"+44 20 7946 0958", "442079460958", true},
+		{"0044 20 7946 0958", "442079460958", true},
 		{"+47 12 34 56 78", "4712345678", true},
-		{"4712345678", "4712345678", true},
+		{"4712345678", "", false},
+		{"12345678", "", false},
 		// Only the "+" says that this is not a Turkish mobile number written
 		// without its country code.
 		{"+53 5123 4567", "5351234567", true},
@@ -72,6 +76,9 @@ func TestPhone(t *testing.T) {
 		{"0532.123.45.67", "905321234567", true},
 		{"0532/123 45 67", "905321234567", true},
 		{"0532\u00a0123\u00a045\u00a067", "905321234567", true},
+		{"0532 123\u201345\u201367", "905321234567", true},
+		// Copied from a contact, with the marks for the direction of the text.
+		{"\u202a+90 532 123 45 67\u202c", "905321234567", true},
 		// The shortest and the longest number.
 		{"+1234567", "", false},
 		{"+12345678", "12345678", true},
@@ -82,6 +89,9 @@ func TestPhone(t *testing.T) {
 		{"+90 532 123 45", "", false},
 		{"+90 532 123 45 678", "", false},
 		{"+90 00532 123 45 67", "", false},
+		// Two zeros and a digit missing: twelve digits, and still no number.
+		{"+90 00532 123 45 6", "", false},
+		{"+90 0032 123 45 67", "", false},
 		{"0532 123 45 6", "", false},
 		// Something else than the number. Dropping it would store a different
 		// number.
@@ -89,11 +99,15 @@ func TestPhone(t *testing.T) {
 		{"+90 532 123 45 6\u0667", "", false},
 		{"0532 123 45 67 x12", "", false},
 		{"+90 532 +123 45 67", "", false},
+		{"++90 532 123 45 67", "", false},
+		{"532 123 45 67+", "", false},
 		{"0532 123 45 67\xff", "", false},
-		// Ten digits without "+" that do not start with 5 are taken as a number
-		// with its country code. A Turkish landline typed without its 0 looks
-		// like that; the comment of Phone says why it is kept.
-		{"212 123 45 67", "2121234567", true},
+		// Without "+" or "00" only a Turkish number is one: a mobile number
+		// without its 0 and with a digit missing or one too many, and a
+		// landline without its 0, are not kept as numbers of another country.
+		{"532 123 45 6", "", false},
+		{"532 123 45 678", "", false},
+		{"212 123 45 67", "", false},
 		{"", "", false},
 		{"no digits", "", false},
 		{"12345", "", false},
@@ -111,9 +125,17 @@ func TestPhone(t *testing.T) {
 
 // A normal form stays as it is when it is normalised again. The database
 // stores what these functions return and checks only its shape, so this
-// side has to hold on its own.
+// side has to hold on its own. For a phone number it holds for Turkish
+// numbers; one of another country is refused without its "+".
 func TestNormalFormsAreStable(t *testing.T) {
-	for _, raw := range []string{"+90 532 123 45 67", "0532 123 45 67", "+44 20 7946 0958"} {
+	foreign, ok := address.Phone("+44 20 7946 0958")
+	if !ok {
+		t.Fatal("Phone(+44 20 7946 0958) is not ok")
+	}
+	if again, ok := address.Phone(foreign); ok {
+		t.Errorf("Phone(%q) = %q, true; without its + a number of another country has to be refused", foreign, again)
+	}
+	for _, raw := range []string{"+90 532 123 45 67", "0532 123 45 67"} {
 		once, ok := address.Phone(raw)
 		if !ok {
 			t.Fatalf("Phone(%q) is not ok", raw)

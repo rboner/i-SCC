@@ -40,31 +40,36 @@ func unseen(r rune) bool {
 // Phone returns the normal form of a phone number: digits only, starting with
 // the country code. A Turkish mobile number written without its country code
 // gets it: "0532 123 45 67" and "532 123 45 67" both become "905321234567".
-// Any other number has to come with its country code and is kept as it is;
-// only for Turkey is a 0 between the country code and the number removed.
+// A number of another country has to say so with a "+" or "00" in front and
+// is then kept as it is; only for Turkey is a 0 between the country code and
+// the number removed.
 //
-// ok is false when raw is not a number and nothing else. Between the digits
-// only what people write there is passed over: space, "-", ".", "/" and
-// brackets, and one "+" at the start. A word, an extension or a digit of
-// another script makes the whole input wrong; dropping it would store a
-// different number. ok is also false when what is left does not have a
-// plausible length, which for a Turkish number is exactly twelve digits.
+// ok is false when raw is not one number and nothing else. Between the digits
+// only what people write there is passed over: space, dashes, ".", "/",
+// brackets and the direction marks that copied text carries, and one "+"
+// before the first digit. A word, an extension or a digit of another script
+// makes the whole input wrong; dropping it would store a different number.
+// ok is also false when the length is not plausible, which for a Turkish
+// number means exactly twelve digits, and when a number without "+" or "00"
+// is not a Turkish one: a mobile number with a digit missing, or a landline
+// without its 0, would otherwise be kept as a number of another country.
 //
-// The normal form has no "+", so two things are lost. A foreign number of
-// exactly ten digits that starts with 5 would be read as a Turkish mobile
-// number if it were normalised a second time. And ten digits without "+"
-// that do not start with 5 are taken as a number with its country code, so a
-// Turkish landline typed without its 0 is kept as a foreign number. The
-// customers are Turkish and are reached on mobile numbers.
+// The normal form has no "+". So Phone is for what a person wrote, not for a
+// value that is stored already: a stored number of another country is
+// refused when it is passed again, and one of exactly ten digits that starts
+// with 5 would come back as a Turkish mobile number. The customers are
+// Turkish and are reached on mobile numbers.
 func Phone(raw string) (normal string, ok bool) {
-	raw = strings.TrimSpace(raw)
-	rest, plus := strings.CutPrefix(raw, "+")
+	plus := false
 	var digits strings.Builder
-	for _, r := range rest {
+	for _, r := range raw {
 		switch {
 		case r >= '0' && r <= '9':
 			digits.WriteRune(r)
-		case unicode.IsSpace(r), strings.ContainsRune("-./()", r):
+		case unicode.IsSpace(r), strings.ContainsRune("./()", r), unicode.Is(unicode.Pd, r), unicode.Is(unicode.Cf, r):
+		case r == '+' && !plus && digits.Len() == 0:
+			// "+90 ..." and also "(+90) ...".
+			plus = true
 		default:
 			return "", false
 		}
@@ -80,6 +85,14 @@ func Phone(raw string) (normal string, ok bool) {
 			normal = "90" + normal[1:]
 		case len(normal) == 10 && strings.HasPrefix(normal, "5"):
 			normal = "90" + normal
+		case strings.HasPrefix(normal, "90"):
+			// Written with the country code and without the "+".
+		default:
+			// Nothing says that a country code comes first, so this is a
+			// Turkish number with a digit missing or one too many, or a
+			// landline. Kept as it is, it would be a number of another
+			// country.
+			return "", false
 		}
 	}
 	// "+90 (0532) 123 45 67": the country code and, after it, the 0 that is
@@ -89,9 +102,10 @@ func Phone(raw string) (normal string, ok bool) {
 		normal = "90" + normal[3:]
 	}
 	// No other country code starts with 90, and every Turkish number has ten
-	// digits after it. A digit too few or too many is a typing mistake, and
-	// a second 0 after the country code is one as well.
-	if strings.HasPrefix(normal, "90") && len(normal) != 12 {
+	// digits after it, the first of which is not 0. A digit too few or too
+	// many is a typing mistake, and so is a second 0 after the country code:
+	// with a digit missing elsewhere the length would be right.
+	if strings.HasPrefix(normal, "90") && (len(normal) != 12 || normal[2] == '0') {
 		return "", false
 	}
 	// No country code starts with 0. With its country code a number has at
