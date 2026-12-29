@@ -189,6 +189,7 @@ func TestTheSmallAudienceReachesAboutThreeHundredPerChannel(t *testing.T) {
 			from channel_reach r join customers c on c.id = r.customer_id
 			where r.channel = $1 and r.unreachable_reason is null
 			and c.city in ('Ankara', 'İzmir') and c.loyalty_tier = 'silver'`, channel)
+		t.Logf("the small audience reaches %d addresses by %s", n, channel)
 		if n < 250 || n > 350 {
 			t.Errorf("the small audience reaches %d addresses by %s, want 250 to 350", n, channel)
 		}

@@ -143,7 +143,7 @@ func generate(now time.Time) rows {
 				local = ascii(name) + "." + ascii(last)
 			}
 			email = mustEmail(fmt.Sprintf("%s%d@example.com", local, id))
-			out.consents = appendConsent(out.consents, r, "email", email.(string), 85, 8)
+			out.consents = appendConsent(out.consents, r, "email", email.(string), 80, 12)
 		}
 
 		var phone any
