@@ -22,6 +22,7 @@ One request sends one message to one address.
 - Accepting means inserting the key, and it happens after the decisions about errors. A 5xx, a 4xx and a 429 leave no key behind.
 - The key is unique in the provider's database. Of two requests that arrive at the same moment with one key, the one that loses the insert gets the first 2xx answer, recorded as `replayed`.
 - The same key with another text gets 422.
+- The mock keeps a key without a time limit. That a repeat does not reach the customer a second time depends on this: a provider that forgets its keys would send again after a redrive some days later.
 
 ## Answers
 
@@ -29,11 +30,12 @@ One request sends one message to one address.
 | :- | :- | :- |
 | 2xx | accepted; recorded as `accepted`, or `replayed` for a key seen before | stop: the provider has the message |
 | 5xx, or the connection is refused | this request was not accepted. It says nothing about earlier requests with the same key | try again |
-| 4xx other than 429 and 422 | permanent, for example an address that is not valid. Not accepted, and a repeat does not change it. Not remembered per key | not try again |
+| 4xx other than 429 | permanent, for example an address that is not valid, or the 422 above. Not accepted, and a repeat does not change it. Not remembered per key | not try again |
 | 429 | the rate limit. It always carries `Retry-After` | try again, not before the header says |
 | no answer in time, or the answer is lost | unknown: the provider may have accepted the message | try again with the same key; that is what the key is for |
 
 - `Retry-After` comes as a number of seconds or as an HTTP date. The mock produces both (a setting chooses, the default is a mix) and rounds an HTTP date up to the next full second, so that the date has not passed when it arrives.
+- The mock never asks for more than 60 seconds, also during a throttle that lasts longer. The sender holds its message unacknowledged for the time of a pause, and the broker cancels a consumer that does so for more than 30 minutes.
 
 ## What the provider records, and its limit
 
@@ -52,6 +54,5 @@ The plan does not fix these, and the mock needs them:
 
 - The request is `POST /v1/messages` with a JSON body `{"channel": "...", "address": "...", "text": "..."}`. An e-mail also carries `"subject"`. The plan names channel, address and text only; a subject is added because `content_versions` has one.
 - "The same key with another text" compares channel, address, subject and text together: any difference gets 422.
-- A 2xx answer is `200` with `{"status": "accepted"}` or `{"status": "replayed"}`. The sender treats both alike.
+- A 2xx answer is `200` with `{"status": "accepted"}`. A key that was accepted before gets that same answer again, as the order above says; that it was a repeat stands only in the provider's record, as `replayed`.
 - The words the provider writes into its record: `accepted`, `replayed`, `outage` (503), `rate_limited` (429 by its own limit), `throttled` (429 by the command or injected), `retryable_error` (injected 5xx), `permanent_error` (4xx), `conflict` (422), and `lost_response` next to `accepted` when the answer was dropped on purpose.
-- A 422 is a permanent error for the sender: it means the sending code has a fault, and a repeat does not change it.

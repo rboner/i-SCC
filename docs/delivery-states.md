@@ -41,8 +41,8 @@ Each line is one transaction. A change that needs a message writes its `outbox` 
 | `sending` | a timeout or a lost answer, and `attempts` is then at most 5 | `retry_wait` | as above, and `maybe_delivered` is set |
 | `sending` | a 429, and `attempts` is then at most 5 | `retry_wait` | as above; the wait is the larger of 2^n and `Retry-After`. The channel is paused in a write of its own |
 | `sending` | the lease ran out (the sweeper finds the row) | `retry_wait` | as for a timeout: the token is cleared, `maybe_delivered` is set, the attempt counts |
-| `sending` | any of the four lines above, and `attempts` is then 6 | `dead` | `attempts + 1`, `last_error`, `finished_at`; outbox row for `dlq.<channel>` on `notifications.dlx` |
-| `dead` | `make dlq-redrive` for its campaign | `queued` | `attempt_no + 1`, `attempts = 0`, `next_attempt_at = now`, `finished_at` and the lease cleared, `maybe_delivered` kept; outbox row for `send.<channel>` |
+| `sending` | any of the four lines above, and `attempts` is then 6 | `dead` | `attempts + 1`, `last_error`, `finished_at`; outbox row for `dlq.<channel>` on `notifications.dlx`. As in those lines: `maybe_delivered` is set after a timeout, a lost answer or a lease that ran out, and a 429 pauses the channel |
+| `dead` | `make dlq-redrive` for its campaign | `queued` | `attempt_no + 1`, `attempts = 0`, `next_attempt_at = now`, `finished_at` and the lease cleared, `maybe_delivered` kept; outbox row for `send.<channel>`. An outbox row for the dead letter queue that belongs to the row and is not published yet is marked as published, so that no stale message goes there later |
 
 The wait before repeat n is between 2^n / 2 and 2^n seconds: half of it fixed, half random. Five repeats follow the first call, so a row has at most six calls before a redrive.
 
@@ -66,9 +66,14 @@ The wait before repeat n is between 2^n / 2 and 2^n seconds: half of it fixed, h
 | `sending` | the sweeper finds no open row. It locks the campaign row first and reads the state again | `completed` |
 | `completed` | a redrive puts `dead` rows back to `queued` | `sending` |
 
+## What is not a transition
+
+These are in the plan. They are listed because a reader of the table may look for them there:
+
+- A claim that finds the channel paused, or the row not yet due, changes nothing in the row. The worker keeps the message unacknowledged until then and starts again from the first step.
+- A call that is not made because less than 6 seconds of the lease are left changes nothing either. The sweeper then counts it as an attempt without a call.
+
 ## Agent's reading, for the developer to confirm or change
 
-- "`attempts` is then at most 5" is counted after the failed call was added: the first call that fails makes it 1 and leads to the first repeat; the sixth makes it 6 and leads to `dead`. The plan's example says the same: after six failed calls `attempts` is 6 and `attempt_no` is 6.
-- A claim that finds the channel paused or the row not yet due changes nothing in the row. The worker keeps the message unacknowledged until then and starts again from the first step. This is not a transition.
-- A call that is not made because less than 6 seconds of the lease are left changes nothing either; the sweeper then counts it as an attempt without a call.
-- The plan does not say which state a row has between the approval and the first claim when its consent was withdrawn before the approval. Such an address is not in the review's recipients, so no row is written for it.
+- "`attempts` is then at most 5" is counted after the failed call was added: the first call that fails makes it 1 and leads to the first repeat; the sixth makes it 6 and leads to `dead`. The plan's example agrees: after six failed calls `attempts` is 6 and `attempt_no` is 6.
+- An address without consent never gets a row, and there are two ways to that. Without consent when the review is opened, the address is not among the review's recipients. With consent then and without it at the approval, the address is among them, the fingerprint no longer matches, the approval answers 409, and no row is written for anyone.
