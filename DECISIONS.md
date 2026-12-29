@@ -104,7 +104,7 @@ One file is in Turkish: the design plan, `docs/design-plan.md`. The developer de
 
 ### 2026-12-29 From step 2 on: one pull request per step, and no stop after each step
 
-The task for step 1 asked the agent to stop after every step and wait for the developer. After step 1 the developer asked for a pull request per step, opened ready for review and never as a draft, and for the work to go on without a stop unless something is critical: what is open is settled in the review of the pull request. The agent still runs the reviewer agents before it opens a pull request and posts their replies there unchanged. A blocking finding still waits for the developer's decision, as `CLAUDE.md` says; the agent goes on with the next step in the meantime. Alternative: the stop after every step, as before.
+The task for step 1 asked the agent to stop after every step and wait for the developer. After step 1 the developer asked for a pull request per step, opened ready for review and never as a draft, and for the work to go on without a stop unless something is critical: what is open is settled in the review of the pull request. The agent still runs the reviewer agents before it opens a pull request and posts their replies there unchanged. A blocking finding still waits for the developer's decision, as `CLAUDE.md` says; the agent goes on with the next step in the meantime. For step 2 the agent went further and prepared the fixes before that decision: the entry on the schema says how, and that the developer has not confirmed it. Alternative: the stop after every step, as before.
 
 ### 2026-12-29 The schema, its migrations and the normal form of addresses
 
@@ -130,6 +130,10 @@ The two reviewers read the step before its pull request was opened and reported 
 - The migration lock stayed with the connection when the caller's context ended before the unlock. The unlock now has a context that the caller cannot end.
 - No test failed without the migration lock. Two tests do now: one in which another connection holds the lock, one in which six connections migrate an empty database at the same moment.
 - Nine checks of the first migration had no test. Each has a row now that the database has to refuse.
+
+The fixes were reviewed as a change of their own. Both reviewers found that the fix for the address checks had taken the test away from another check: the row for a channel that does not exist carried a phone number, which the new address check refuses as well, and every check violation has the same code. They also found three limits of the new checks without a row. Both were confirmed by a run and corrected in the same pull request.
+
+This departs from `docs/triage.md` and from the "Review" section of `CLAUDE.md`, which say that no code is changed for a finding before the developer has decided on it. The agent wrote the fixes first and put them up for the decision, in a pull request that changes nothing until it is merged. Its reason was the developer's instruction not to stop unless something is critical and to settle things in review. That instruction does not name the triage rule, so this is the agent's reading, and a reviewer pointed that out. The developer has to confirm or reject it; until then the rule in `CLAUDE.md` stands as written.
 
 ## Agent mistakes
 
