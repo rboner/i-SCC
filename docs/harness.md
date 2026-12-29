@@ -24,7 +24,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 | `scripts/check-frontend.sh` | `npm ci` and the frontend's own four check scripts from a pinned Node image. |
 | `scripts/secret-scan.sh` | One pinned secret scanner for the hook and `make check`. It fails when the scan did not happen. |
 | `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool and every compose image. |
-| `.claude/settings.json` | Denies agents the secret files and the usual destructive commands, and makes the app ask the developer before an agent pushes. |
+| `.claude/settings.json` | Denies agents the secret files and the usual destructive commands. It has no rule for `git push`: `CLAUDE.md` says what an agent may push. |
 | `.claude/agents/` | Three reviewers whose only tools are Read, Grep and Glob. |
 | `.claude/skills/review-change/` | How the working session hands a change to the reviewers. |
 | `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
@@ -34,7 +34,8 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 
 ## Limits
 
-- Deny and ask rules match the text of a command and the paths given to file tools. They prevent the usual accident. They are not a sandbox: a push written in another form than `git push ...`, such as `git -C <folder> push` or a script, may match neither. That was not tried.
+- Deny rules match the text of a command and the paths given to file tools. They prevent the usual accident. They are not a sandbox.
+- Nothing in the settings stops an agent from pushing, with or without `--force`. `CLAUDE.md` forbids a push the developer did not ask for and every forced one, and that holds only for an agent that follows it. Branch protection on GitHub would hold for everyone; none is set.
 - A person can skip the hook with `git commit --no-verify`. CI is the second line.
 - The secret scanner reads what git prints as a diff, with the key formats of its pinned version. It does not scan files that git treats as binary, and its own configuration skips some paths, `package-lock.json` among them.
 - `make frontend` runs whatever the four npm scripts say. It cannot tell a real linter from a script that prints a line, and a script that writes fixes repairs a copy and passes.

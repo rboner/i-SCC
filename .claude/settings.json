@@ -18,9 +18,6 @@
       "Bash(git reset --hard *)",
       "Bash(git clean *)",
       "Bash(rm -rf *)"
-    ],
-    "ask": [
-      "Bash(git push *)"
     ]
   }
 }

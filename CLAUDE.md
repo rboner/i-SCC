@@ -35,7 +35,7 @@ Only things an agent got wrong in this project, each with an entry under "Agent 
 ## Never
 
 - Read, print or edit `.env`, `.env.*`, `secrets/`, `*.pem` or `*.key`. Variable names go in `.env.example`, without values.
-- Run `git commit --no-verify`, `git reset --hard`, `git clean` or `rm -rf`. Push anything the developer did not ask you to push in this session, push with `--force`, or push in another form than a command that starts with `git push`: the app asks the developer first, and its rule matches that text.
+- Run `git commit --no-verify`, `git reset --hard`, `git clean` or `rm -rf`. Push anything the developer did not ask you to push in this session, or push with `--force`: the settings of this repository have no rule for `git push` any more, so this line is what stops a wrong push.
 - Call the real Claude API from a test. Model calls go through an interface with a fake implementation; `make` removes `ANTHROPIC_API_KEY` from the environment of every check.
 - Add an allowlist entry to `.gitleaks.toml` or weaken a check without a `DECISIONS.md` entry in the same commit.
 - Pin a Docker image, CI action or tool without its line in `docs/dependencies.md` (`make check` fails then), or add a package without confirming the five points in that file and committing the lockfile.
