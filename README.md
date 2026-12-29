@@ -96,7 +96,7 @@ make outage CHANNEL=sms SECONDS=180
 make throttle CHANNEL=sms SECONDS=30
 ```
 
-Both act on the provider of the running stack. Without `CHANNEL` they apply to both channels, and `SECONDS=0` ends them. By default the provider injects a few faults: 2% retryable errors, 0.5% permanent errors, 0.1% 429s, 0.2% lost answers, an answer after 5.5 seconds in 0.1% of the cases, and 20 to 150 ms for every other answer. `PROVIDER_FAULTS=off` switches all of that off; each rate also has a variable of its own (`PROVIDER_RETRYABLE_RATE`, `PROVIDER_PERMANENT_RATE`, `PROVIDER_THROTTLE_RATE`, `PROVIDER_LOST_RATE`, `PROVIDER_SLOW_RATE`), and `PROVIDER_RETRY_AFTER` chooses `seconds`, `date` or `mixed`.
+Both act on the provider of the running stack. Without `CHANNEL` they apply to both channels, and `SECONDS=0` ends them. By default the provider injects a few faults: 2% retryable errors, 0.5% permanent errors, 0.1% 429s, 0.2% lost answers, an answer after 5.5 seconds in 0.1% of the cases, and 20 to 150 ms for every other answer. `PROVIDER_FAULTS=off docker compose up` switches all of that off; each rate also has a variable of its own (`PROVIDER_RETRYABLE_RATE`, `PROVIDER_PERMANENT_RATE`, `PROVIDER_THROTTLE_RATE`, `PROVIDER_LOST_RATE`, `PROVIDER_SLOW_RATE`), and `PROVIDER_RETRY_AFTER` chooses `seconds`, `date` or `mixed`.
 
 ## Known limits
 
@@ -107,6 +107,7 @@ Both act on the provider of the running stack. Without `CHANNEL` they apply to b
 - The schema has eight of the eleven planned tables. The three of the sending path come with the sending step.
 - One RabbitMQ node keeps its messages on disk, but it is not highly available.
 - The queue arguments are tested by letting the broker compare them with the designed ones. What most of them do is not tested yet: no test puts two consumers on one queue, fills a queue, or drives a message past its delivery limit.
+- The plan gives the mock provider a database and a user of its own, so that the application cannot write to its record. It has the database. It does not have the user yet: every service connects as `scc`, the superuser of the server, which can write anywhere. That is the next change.
 - The mock provider checks nobody: whoever reaches it can send a message or switch on an outage. It publishes no port, so that is the other containers of the stack. It keeps the last second of its limit in memory, so right after a restart it can accept more than 100 in one second. The rates of its faults are the agent's numbers, not measured ones.
 - The credentials in `compose.yaml` are development defaults. PostgreSQL publishes no port, and RabbitMQ only its management UI on 127.0.0.1.
 
