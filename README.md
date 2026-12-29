@@ -12,7 +12,7 @@ Needs Docker with Compose, GNU Make and git. No `.env` file is needed. It was ru
 docker compose up
 ```
 
-Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows no queues yet: a process declares them when it starts, and so far only the tests do.
+Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. A third command keeps running: `provider`, the mock of the SMS and e-mail provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows no queues yet: a process declares them when it starts, and so far only the tests do.
 
 ```bash
 make hooks
@@ -38,7 +38,8 @@ make check
 - `backend/internal/catalog`: the values an attribute or an event can have, and the other names a brief may use for them, listed below.
 - `backend/internal/segment`: the language in which an audience is described, see "The rule language". `Check` says what is wrong with a rule, `Compile` builds its query from fixed pieces with every value as an argument, `Audience` runs that query as a database role that can only read, and `Sentence` writes in Turkish what the rule selects.
 - `backend/internal/seed`: 5,000 made-up customers with their consent and about 25,000 events, the same rows on every run. Only the dates of the events follow the day of the seed. On purpose there are customers without a first name, a city, a phone or an e-mail address, a few very long names, 38 phones that more than one customer has, and three groups for the rule "added to the cart and did not buy": 146 customers who bought and then filled the cart again, 268 who filled the cart and bought afterwards, and 378 who filled the cart and bought nothing.
-- `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate` and `seed`, in an image that holds nothing else.
+- `backend/internal/provider`: the mock of the SMS and e-mail provider, see "The mock provider". It is written against `docs/provider-contract.md`.
+- `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate`, `seed`, `provider`, `outage` and `throttle`, in an image that holds nothing else.
 
 ## The catalogue
 
@@ -68,6 +69,35 @@ A rule is a list of at most 15 conditions joined by one `all` or one `any`; ther
 
 "The last N days" are whole days in Turkey: the window starts with the first moment of the day N days back and ends at the moment the audience is counted for. A condition that names no window gets 30 days and a mark, and the sentence says that the system assumed them.
 
+## The mock provider
+
+The provider stands in for a third party. It has a database of its own, `scc_provider`, on the same PostgreSQL server, which it creates when it starts, and it shares no table with the application. Nothing sends it a message yet; the sending path comes next.
+
+It takes `POST /v1/messages` with the header `Idempotency-Key` and decides in this order: an outage, then a key it has accepted before, then a throttle, an injected fault and its own limit of 100 acceptances in any second for each channel. It writes every request into its table `requests`, with the moment the request arrived and one of these words:
+
+| Word | Answer | Means |
+| :- | :- | :- |
+| `accepted` | 200 | the provider took the message |
+| `replayed` | 200, the same body | a key it had taken before; nothing is sent again |
+| `outage` | 503 | closed by `make outage`; the key is not looked at |
+| `rate_limited` | 429 with `Retry-After` | its own limit |
+| `throttled` | 429 with `Retry-After` | `make throttle`, or an injected 429 |
+| `retryable_error` | 500 | injected |
+| `permanent_error` | 400 | injected, or a request it cannot read |
+| `conflict` | 422 | a key it had taken before, with other content |
+
+A line with `accepted` can also say `lost_response`: the provider took the message and closed the connection without an answer.
+
+```bash
+make outage CHANNEL=sms SECONDS=180
+```
+
+```bash
+make throttle CHANNEL=sms SECONDS=30
+```
+
+Both act on the provider of the running stack. Without `CHANNEL` they apply to both channels, and `SECONDS=0` ends them. By default the provider injects a few faults: 2% retryable errors, 0.5% permanent errors, 0.1% 429s, 0.2% lost answers, an answer after 5.5 seconds in 0.1% of the cases, and 20 to 150 ms for every other answer. `PROVIDER_FAULTS=off` switches all of that off; each rate also has a variable of its own (`PROVIDER_RETRYABLE_RATE`, `PROVIDER_PERMANENT_RATE`, `PROVIDER_THROTTLE_RATE`, `PROVIDER_LOST_RATE`, `PROVIDER_SLOW_RATE`), and `PROVIDER_RETRY_AFTER` chooses `seconds`, `date` or `mixed`.
+
 ## Known limits
 
 - `docker compose up --wait` ends with an error although everything started: `seed` is a service that exits, and no service depends on it yet. Plain `docker compose up` and `docker compose up --detach` are not affected.
@@ -77,6 +107,7 @@ A rule is a list of at most 15 conditions joined by one `all` or one `any`; ther
 - The schema has eight of the eleven planned tables. The three of the sending path come with the sending step.
 - One RabbitMQ node keeps its messages on disk, but it is not highly available.
 - The queue arguments are tested by letting the broker compare them with the designed ones. What most of them do is not tested yet: no test puts two consumers on one queue, fills a queue, or drives a message past its delivery limit.
+- The mock provider checks nobody: whoever reaches it can send a message or switch on an outage. It publishes no port, so that is the other containers of the stack. It keeps the last second of its limit in memory, so right after a restart it can accept more than 100 in one second. The rates of its faults are the agent's numbers, not measured ones.
 - The credentials in `compose.yaml` are development defaults. PostgreSQL publishes no port, and RabbitMQ only its management UI on 127.0.0.1.
 
 ## How it is built

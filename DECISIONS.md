@@ -227,6 +227,26 @@ Section 15 of the plan reserves three documents for the developer, to be written
 - The sending code is written against these three files. A correction by the developer is made in the file first and in the code after it.
 - Alternative: no documents, and the code written from the plan directly. Then the developer would have nothing short to correct, and the plan's rule would be dropped and not only delegated.
 
+### 2026-12-30 The mock provider
+
+Written against `docs/provider-contract.md`, which is still a draft. The agent's choices, each open to change:
+
+- A database of its own, `scc_provider`, on the same PostgreSQL server, created by the provider when it starts. Alternatives: a schema in the application's database, which puts the record that the sending code is checked against into the hands of that code; or a second PostgreSQL service, which is more to run.
+- A pool of connections, `pgxpool`, because requests are answered at the same time. It is part of pgx and brings two modules that pgx itself requires: `github.com/jackc/puddle/v2` and `golang.org/x/sync`. The commit message has the five points for both.
+- The limit is a list of the moments of the last acceptances for each channel, in memory. A restart empties it. Alternative: counting in the database, which is one more query for every request.
+- Inside the third step of the contract the order is: a throttle, an injected fault, the provider's own limit. The contract does not order these three.
+- An injected retryable error is a 500 and an outage a 503, so that the two can be told apart in a log; the sender treats both alike.
+- An outage or a throttle is switched on over HTTP and kept in the provider's database, so that it outlives a restart. `make outage` runs the binary inside the provider's container, because the image has no shell and no curl; the healthcheck of the container is the binary as well. Nobody is checked: the provider publishes no port.
+- A lost answer closes the connection after the key is stored. A mixed `Retry-After` takes turns between the two forms.
+- The default rates of the faults are the agent's numbers; the README lists them. `PROVIDER_FAULTS=off` is for the tests of the sending path that want none.
+- Asked to stop, the provider gives open requests five seconds and then cuts off what is left, and that is no failure. The first version returned the error of the shutdown. `make check` caught it once: a connection on which no request had come kept the server waiting past the five seconds, and the command ended with an error. A test now holds such a connection open.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: the key looked at before the outage; an answer in an outage that waits; a second that starts at each full second; a key that is there taken again; the subject left out of what a message is; the parts of a message run together; a date rounded down; no upper bound for the wait; a throttle before the key; a lost answer that is answered; a restart that forgets an outage; a refused request that keeps its key.
+
+A run of the stack: the provider is healthy, a message is `accepted` and then `replayed`, both get 503 in an outage, a throttle of an hour answers 429 with `Retry-After: 60`, and a key that was accepted before still gets its 200 in the throttle.
+
+Not tested: the limit against a real clock and real load. The tests use a clock that stands still; a hundred requests a second arrive only with the test of two workers in the sending step. Nor that the time in the record is the moment of arrival when the database is slow: in the tests nothing passes between the arrival and the record.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
