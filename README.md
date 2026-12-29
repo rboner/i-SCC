@@ -43,4 +43,4 @@ make check
 
 ## How it is built
 
-With coding agents, inside a harness of check commands, reviewer agents and working rules that was prepared before the case started. `docs/harness.md` describes it, including where the record of that preparation is. `DECISIONS.md` has the choices and their alternatives, `CLAUDE.md` the rules for agents.
+With coding agents, inside a harness of check commands, reviewer agents and working rules that was prepared before the case started. `docs/harness.md` describes it, including where the record of that preparation is. `DECISIONS.md` has the choices and their alternatives, `CLAUDE.md` the rules for agents. `docs/design-plan.md` is the design plan the work started from, in Turkish; it is not kept up to date, and its first lines say where it comes from.

@@ -92,6 +92,8 @@ The review reported two blocking findings, and a run confirmed both. The develop
 
 The plan had `README.md` and this file in Turkish, because the brief is Turkish. Asked on that day, the developer first chose a mix and then English for everything. Alternative: those two files in Turkish.
 
+One file is in Turkish: the design plan, `docs/design-plan.md`. The developer decided that it goes into the repository as it was written, with a note above it that says where it comes from and that it is not kept up to date. The agent had recommended that, because the sessions refer to the plan by section and a reader of their records could not follow them without it. Alternatives: leave it outside the repository, or translate it.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
