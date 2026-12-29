@@ -8,6 +8,9 @@
 # the host. The linter has its own image. The caches live in three Docker
 # volumes, harness-go-mod, harness-go-build and harness-golangci, so a second
 # run is fast.
+#
+# The tests talk to a real RabbitMQ. The script starts one for them, from the
+# service in compose.yaml, and removes it with its data when it exits.
 set -eu
 
 IMAGE='golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a'
@@ -55,14 +58,17 @@ if [ -n "$nested" ]; then
   exit 1
 fi
 
+# in_go <shell command> [options for docker run...]
 # Runs a shell command in the Go image, in backend/.
 # The source is mounted read-only: a check must not change what it checks.
 # The image sets GOTOOLCHAIN=local, so Go does not fetch another toolchain.
 in_go() {
-  docker run --rm \
+  script=$1
+  shift
+  docker run --rm "$@" \
     -v "$dir:/src:ro" -w /src \
     -v harness-go-mod:/go/pkg/mod -v harness-go-build:/root/.cache/go-build \
-    "$IMAGE" sh -c "$1"
+    "$IMAGE" sh -c "$script"
 }
 
 rc=0
@@ -76,6 +82,31 @@ if [ "$mode" = audit ]; then
   fi
   echo "audit: ok (govulncheck found no known vulnerability that the code calls)"
   exit 0
+fi
+
+# The RabbitMQ for the tests is the service from compose.yaml, so the tests
+# meet the image and the settings that `docker compose up` runs. It gets a
+# project name of its own: no container, port or data is shared with a
+# development stack that is up. compose.test.yaml takes the host port away and
+# names the network. -p and -f are given here, so COMPOSE_PROJECT_NAME and
+# COMPOSE_FILE from the caller's shell do not apply.
+compose() {
+  docker compose -p scc-test -f "$top/compose.yaml" -f "$top/compose.test.yaml" "$@"
+}
+# Removes the test broker, its network and its data.
+stop_broker() {
+  compose down --volumes --remove-orphans >/dev/null 2>&1 ||
+    echo "backend: could not remove the test broker. Remove it with: docker compose -p scc-test down --volumes" >&2
+}
+trap stop_broker EXIT
+trap 'exit 130' INT TERM
+# An earlier run that was killed may have left its broker behind.
+stop_broker
+# --wait returns when the service's healthcheck passes, and fails when it does not.
+if ! compose up --detach --wait rabbitmq; then
+  compose logs --tail 20 rabbitmq >&2 || true
+  echo "backend: FAIL: the RabbitMQ for the tests did not start or did not become healthy. Its last log lines are above. Check that Docker is running." >&2
+  exit 1
 fi
 
 in_go '
@@ -96,7 +127,7 @@ in_go '
   fi
   # -count=1 runs the tests every time instead of replaying a stored result.
   go test -race -count=1 ./...
-' || rc=$?
+' --network scc-test -e TEST_AMQP_URL=amqp://guest:guest@rabbitmq:5672/ || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "backend: FAIL: the Go checks failed (exit $rc). If nothing above names gofmt, vet or a test, check that Docker is running." >&2
   exit 1
