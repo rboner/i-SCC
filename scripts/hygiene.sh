@@ -99,7 +99,19 @@ actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml \
   -e 's/^ *-* *uses: *\([^ ]*\).*$/\1/p' \
   -e 's/^ *container: *\([^ #]*\).*$/\1/p' \
   -e 's/^ *image: *\([^ #]*\).*$/\1/p')
-for pin in $images $actions; do
+# So is the base image of a stage in a Dockerfile. "scratch" is no image,
+# and a stage may start from an earlier stage by its name.
+bases=""
+for dockerfile in $(git ls-files -co --exclude-standard | grep -E '(^|/)Dockerfile[^/]*$' || true); do
+  stages=$(sed -n 's/^FROM .* [Aa][Ss] \([^ ]*\) *$/\1/p' "$dockerfile" | tr '\n' ' ')
+  for base in $(sed -n 's/^FROM  *\([^ ]*\).*$/\1/p' "$dockerfile"); do
+    case " scratch $stages " in
+      *" $base "*) continue ;;
+    esac
+    bases="$bases $base"
+  done
+done
+for pin in $images $actions $bases; do
   grep -q -F "\`$pin\`" docs/dependencies.md 2>/dev/null ||
     bad "$pin is used but has no entry with that exact pin in docs/dependencies.md"
 done

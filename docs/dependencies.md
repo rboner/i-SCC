@@ -12,7 +12,7 @@ Before adding a dependency (a package, a container image, a CI action, a tool), 
 
 Then pin it. For a package that means committing the lockfile. For an image, a CI action or a tool it means a tag with its digest or commit, and one line below with the reason.
 
-`make check` fails when one of these has no line here with the same pin: an image or a Go tool that a script names (`IMAGE=`, `GO_TOOL=`), an action or a container image that a workflow names (`uses:`, `container:`, `image:`), and the image of a service in a compose file (`image:`). Packages in `go.mod` and `package.json` get no line here: their lockfiles pin them.
+`make check` fails when one of these has no line here with the same pin: an image or a Go tool that a script names (`IMAGE=`, `GO_TOOL=`), an action or a container image that a workflow names (`uses:`, `container:`, `image:`), the image of a service in a compose file (`image:`), and the base image of a stage in a Dockerfile (`FROM`). Packages in `go.mod` and `package.json` get no line here: their lockfiles pin them.
 
 The frontend is an npm project in `frontend/`. Commit `package-lock.json` with `package.json`: `make frontend` fails without it.
 

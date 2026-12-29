@@ -1,5 +1,6 @@
 # The services the product runs on. `docker compose up` starts them without a
-# .env file. The api, the workers and the mock provider are not written yet.
+# .env file, creates the schema and fills an empty database with made-up
+# customers. The api, the workers and the mock provider are not written yet.
 #
 # The PostgreSQL password and RabbitMQ's guest user are development defaults.
 # They protect nothing and are not meant to: PostgreSQL publishes no port, and
@@ -41,6 +42,29 @@ services:
       interval: 5s
       timeout: 10s
       retries: 12
+
+  # Runs once and exits: brings the database to the schema of this build.
+  migrate:
+    build: ./backend
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # Runs once after migrate and exits: fills an empty database with made-up
+  # customers. On a database that has customers it changes nothing.
+  seed:
+    build: ./backend
+    command: ["seed"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
 
 volumes:
   postgres-data:
