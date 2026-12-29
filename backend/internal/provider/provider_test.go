@@ -1,0 +1,592 @@
+package provider
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/rboner/i-SCC/backend/internal/testdb"
+)
+
+// clock is a time that only moves when a test moves it.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) Add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// quiet is a provider without faults and without delay: a test switches on
+// the one thing it is about.
+func quiet() Config {
+	return Config{Limit: 100, RetryAfter: RetryAfterSeconds}
+}
+
+type harness struct {
+	t      *testing.T
+	server *Server
+	url    string
+	pool   *pgxpool.Pool
+	clock  *clock
+
+	mu      sync.Mutex
+	onSleep func(time.Duration)
+}
+
+// sleeps sets what happens when the provider wants to wait. The default is
+// nothing: a test does not really wait.
+func (h *harness) sleeps(f func(time.Duration)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.onSleep = f
+}
+
+// set changes what is set on the mock while it runs.
+func (h *harness) set(cfg Config) {
+	h.server.mu.Lock()
+	defer h.server.mu.Unlock()
+	h.server.cfg = cfg
+}
+
+// start runs a provider on a database of its own, with a clock that stands
+// still and without real waiting.
+func start(t *testing.T, cfg Config) *harness {
+	t.Helper()
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, testdb.New(t))
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	if err := CreateSchema(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	c := &clock{t: time.Date(2026, 12, 30, 9, 0, 0, 250_000_000, time.UTC)}
+	h := &harness{t: t, pool: pool, clock: c}
+	h.server = New(pool, cfg)
+	h.server.now = c.Now
+	h.server.sleep = func(d time.Duration) {
+		h.mu.Lock()
+		f := h.onSleep
+		h.mu.Unlock()
+		if f != nil {
+			f(d)
+		}
+	}
+	web := httptest.NewServer(h.server)
+	t.Cleanup(web.Close)
+	h.url = web.URL
+	return h
+}
+
+func sms(text string) message {
+	return message{Channel: SMS, Address: "905321110001", Text: text}
+}
+
+// send posts one message and returns the status and the headers of the answer.
+func (h *harness) send(key string, m message) (int, http.Header) {
+	h.t.Helper()
+	status, header, err := h.try(key, m)
+	if err != nil {
+		h.t.Fatalf("send %s: %v", key, err)
+	}
+	return status, header
+}
+
+func (h *harness) try(key string, m message) (int, http.Header, error) {
+	body, err := json.Marshal(m)
+	if err != nil {
+		return 0, nil, err
+	}
+	request, err := http.NewRequest(http.MethodPost, h.url+"/v1/messages", bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	if key != "" {
+		request.Header.Set("Idempotency-Key", key)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	var answer map[string]string
+	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
+		return 0, nil, fmt.Errorf("the answer is not JSON: %w", err)
+	}
+	// A repeat must not be told apart from the first answer by its body.
+	if response.StatusCode == http.StatusOK && answer["status"] != Accepted {
+		return 0, nil, fmt.Errorf("a 200 with the body %v", answer)
+	}
+	return response.StatusCode, response.Header, nil
+}
+
+// control switches an outage or a throttle on.
+func (h *harness) control(what, channel string, seconds int) {
+	h.t.Helper()
+	body := fmt.Sprintf(`{"channel": %q, "seconds": %d}`, channel, seconds)
+	response, err := http.Post(h.url+"/control/"+what, "application/json", strings.NewReader(body))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		h.t.Fatalf("switch on %s: status %d", what, response.StatusCode)
+	}
+}
+
+// record returns what the provider wrote down for a key, oldest first.
+func (h *harness) record(key string) []string {
+	h.t.Helper()
+	rows, err := h.pool.Query(context.Background(), "select result from requests where key = $1 order by id", key)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	results, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return results
+}
+
+func (h *harness) count(sql string, args ...any) int {
+	h.t.Helper()
+	var n int
+	if err := h.pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		h.t.Fatal(err)
+	}
+	return n
+}
+
+func (h *harness) expect(what string, key string, m message, status int, want ...string) {
+	h.t.Helper()
+	if got, _ := h.send(key, m); got != status {
+		h.t.Errorf("%s: status %d, want %d", what, got, status)
+	}
+	if got := h.record(key); !slices.Equal(got, want) {
+		h.t.Errorf("%s: the record of %s is %v, want %v", what, key, got, want)
+	}
+}
+
+// The provider accepts a hundred requests in any second, and the second is
+// one that slides: it starts wherever one looks.
+func TestTheHundredAndFirstAcceptanceInASecondIsRefused(t *testing.T) {
+	h := start(t, quiet())
+	for i := range 60 {
+		if status, _ := h.send(fmt.Sprintf("a%d", i), sms("hello")); status != http.StatusOK {
+			t.Fatalf("request %d of the first sixty: status %d", i, status)
+		}
+	}
+	h.clock.Add(600 * time.Millisecond)
+	for i := range 40 {
+		if status, _ := h.send(fmt.Sprintf("b%d", i), sms("hello")); status != http.StatusOK {
+			t.Fatalf("request %d of the next forty: status %d", i, status)
+		}
+	}
+	status, header := h.send("c0", sms("hello"))
+	if status != http.StatusTooManyRequests {
+		t.Fatalf("the 101st request in one second: status %d, want 429", status)
+	}
+	if got := header.Get("Retry-After"); got != "1" {
+		t.Errorf("Retry-After is %q, want 1: the first sixty leave the second in 400 ms", got)
+	}
+	if got := h.record("c0"); !slices.Equal(got, []string{RateLimited}) {
+		t.Errorf("the record of the refused request is %v", got)
+	}
+	// The other channel has a limit of its own.
+	if status, _ := h.send("e0", message{Channel: Email, Address: "one@example.com", Text: "hello"}); status != http.StatusOK {
+		t.Errorf("an e-mail while the SMS limit is used up: status %d", status)
+	}
+	// 399 ms later the first sixty are still inside the second.
+	h.clock.Add(399 * time.Millisecond)
+	if status, _ := h.send("c1", sms("hello")); status != http.StatusTooManyRequests {
+		t.Errorf("999 ms after the first sixty: status %d, want 429", status)
+	}
+	// One millisecond more and they are a second old: sixty places are free.
+	h.clock.Add(time.Millisecond)
+	for i := range 60 {
+		if status, _ := h.send(fmt.Sprintf("d%d", i), sms("hello")); status != http.StatusOK {
+			t.Fatalf("request %d after the first sixty left: status %d", i, status)
+		}
+	}
+	if status, _ := h.send("d60", sms("hello")); status != http.StatusTooManyRequests {
+		t.Errorf("the 61st then: status %d, want 429", status)
+	}
+	if got := h.count("select count(*) from accepted_keys where channel = 'sms'"); got != 160 {
+		t.Errorf("%d SMS were accepted, want 160", got)
+	}
+}
+
+// Of several requests that arrive together with one key, exactly one is
+// accepted. The others get the same answer and are recorded as repeats.
+func TestRequestsWithOneKeyAtTheSameMoment(t *testing.T) {
+	h := start(t, quiet())
+	const together = 12
+	statuses := make([]int, together)
+	errs := make([]error, together)
+	var begin, done sync.WaitGroup
+	begin.Add(1)
+	for i := range together {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			begin.Wait()
+			statuses[i], _, errs[i] = h.try("same", sms("hello"))
+		}()
+	}
+	begin.Done()
+	done.Wait()
+	for i := range together {
+		if errs[i] != nil || statuses[i] != http.StatusOK {
+			t.Errorf("request %d: status %d, %v", i, statuses[i], errs[i])
+		}
+	}
+	record := h.record("same")
+	accepted := 0
+	for _, result := range record {
+		if result == Accepted {
+			accepted++
+		} else if result != Replayed {
+			t.Errorf("the record has a line %q", result)
+		}
+	}
+	if accepted != 1 || len(record) != together {
+		t.Errorf("the record has %d lines, %d of them accepted; want %d and 1", len(record), accepted, together)
+	}
+	if got := h.count("select count(*) from accepted_keys where key = 'same'"); got != 1 {
+		t.Errorf("the key is stored %d times", got)
+	}
+}
+
+func TestTheSameKeyWithOtherContentIsAConflict(t *testing.T) {
+	h := start(t, quiet())
+	mail := message{Channel: Email, Address: "one@example.com", Subject: "Offer", Text: "hello"}
+	h.expect("the first", "k", mail, http.StatusOK, Accepted)
+
+	other := mail
+	other.Text = "goodbye"
+	h.expect("another text", "k", other, http.StatusUnprocessableEntity, Accepted, Conflict)
+	other = mail
+	other.Subject = "Another offer"
+	h.expect("another subject", "k", other, http.StatusUnprocessableEntity, Accepted, Conflict, Conflict)
+	other = mail
+	other.Address = "two@example.com"
+	h.expect("another address", "k", other, http.StatusUnprocessableEntity, Accepted, Conflict, Conflict, Conflict)
+	other = message{Channel: SMS, Address: mail.Address, Subject: mail.Subject, Text: mail.Text}
+	h.expect("another channel", "k", other, http.StatusUnprocessableEntity, Accepted, Conflict, Conflict, Conflict, Conflict)
+
+	// What was accepted is still accepted, and the same message is a repeat.
+	h.expect("the first again", "k", mail, http.StatusOK, Accepted, Conflict, Conflict, Conflict, Conflict, Replayed)
+	// Two parts that would look alike when run together are told apart.
+	h.expect("a subject that ends where the text began", "k2", message{Channel: Email, Address: "a@example.com", Subject: "ab", Text: "c"}, http.StatusOK, Accepted)
+	h.expect("the same letters, cut elsewhere", "k2", message{Channel: Email, Address: "a@example.com", Subject: "a", Text: "bc"}, http.StatusUnprocessableEntity, Accepted, Conflict)
+}
+
+// During an outage the provider is closed: it does not look at the key, so a
+// key it took before gets 503 as well, and the answer does not wait.
+func TestAnOutageComesBeforeTheKey(t *testing.T) {
+	cfg := quiet()
+	cfg.DelayMin, cfg.DelayMax = 50*time.Millisecond, 50*time.Millisecond
+	h := start(t, cfg)
+	var pauses atomic.Int32
+	h.sleeps(func(time.Duration) { pauses.Add(1) })
+
+	h.expect("before the outage", "k", sms("hello"), http.StatusOK, Accepted)
+	h.control("outage", SMS, 180)
+	pauses.Store(0)
+	h.expect("a known key in the outage", "k", sms("hello"), http.StatusServiceUnavailable, Accepted, Outage)
+	h.expect("a new key in the outage", "n", sms("hello"), http.StatusServiceUnavailable, Outage)
+	if n := pauses.Load(); n != 0 {
+		t.Errorf("an answer in the outage waited %d times; it has to come at once", n)
+	}
+	if got := h.count("select count(*) from accepted_keys where key = 'n'"); got != 0 {
+		t.Errorf("a request in the outage left its key behind")
+	}
+	// The other channel is open.
+	h.expect("an e-mail in the SMS outage", "e", message{Channel: Email, Address: "one@example.com", Text: "hello"}, http.StatusOK, Accepted)
+
+	h.clock.Add(179 * time.Second)
+	h.expect("one second before the end", "k", sms("hello"), http.StatusServiceUnavailable, Accepted, Outage, Outage)
+	h.clock.Add(time.Second)
+	h.expect("after the outage", "k", sms("hello"), http.StatusOK, Accepted, Outage, Outage, Replayed)
+	h.expect("the new key after the outage", "n", sms("hello"), http.StatusOK, Outage, Accepted)
+}
+
+// A key that was accepted before is answered before the limit, a throttle
+// and the injected faults are looked at.
+func TestAKnownKeyComesBeforeTheLimitAndAThrottle(t *testing.T) {
+	h := start(t, quiet())
+	for i := range 100 {
+		if status, _ := h.send(fmt.Sprintf("k%d", i), sms("hello")); status != http.StatusOK {
+			t.Fatalf("request %d: status %d", i, status)
+		}
+	}
+	h.expect("a new key with the limit used up", "new", sms("hello"), http.StatusTooManyRequests, RateLimited)
+	h.expect("a known key with the limit used up", "k7", sms("hello"), http.StatusOK, Accepted, Replayed)
+
+	h.clock.Add(2 * time.Second)
+	h.control("throttle", "", 30)
+	status, header := h.send("new", sms("hello"))
+	if status != http.StatusTooManyRequests || header.Get("Retry-After") != "30" {
+		t.Errorf("a new key in a throttle of 30 seconds: status %d, Retry-After %q", status, header.Get("Retry-After"))
+	}
+	if got := h.record("new"); !slices.Equal(got, []string{RateLimited, Throttled}) {
+		t.Errorf("the record of the new key is %v", got)
+	}
+	h.expect("a known key in the throttle", "k7", sms("hello"), http.StatusOK, Accepted, Replayed, Replayed)
+	// A throttle is for both channels when the command names none.
+	if status, _ := h.send("mail", message{Channel: Email, Address: "one@example.com", Text: "hello"}); status != http.StatusTooManyRequests {
+		t.Errorf("an e-mail in a throttle of both channels: status %d", status)
+	}
+
+	// Every fault switched on: the known key still gets its answer.
+	h.clock.Add(31 * time.Second)
+	failing := quiet()
+	failing.RetryableRate = 1
+	h.set(failing)
+	h.expect("a known key when every new request fails", "k7", sms("hello"), http.StatusOK, Accepted, Replayed, Replayed, Replayed)
+	h.expect("a new key then", "new", sms("hello"), http.StatusInternalServerError, RateLimited, Throttled, RetryableError)
+}
+
+// A request that was refused leaves no key behind: the same key is taken as
+// new when it comes again.
+func TestARefusedRequestLeavesNoKey(t *testing.T) {
+	cases := []struct {
+		name   string
+		set    func(*Config)
+		status int
+		result string
+	}{
+		{"a retryable error", func(c *Config) { c.RetryableRate = 1 }, http.StatusInternalServerError, RetryableError},
+		{"a permanent error", func(c *Config) { c.PermanentRate = 1 }, http.StatusBadRequest, PermanentError},
+		{"an injected 429", func(c *Config) { c.ThrottleRate = 1 }, http.StatusTooManyRequests, Throttled},
+	}
+	for _, c := range cases {
+		cfg := quiet()
+		c.set(&cfg)
+		h := start(t, cfg)
+		status, header := h.send("k", sms("hello"))
+		if status != c.status {
+			t.Errorf("%s: status %d, want %d", c.name, status, c.status)
+		}
+		if c.status == http.StatusTooManyRequests && header.Get("Retry-After") != "1" {
+			t.Errorf("%s: Retry-After %q, want 1", c.name, header.Get("Retry-After"))
+		}
+		if got := h.count("select count(*) from accepted_keys"); got != 0 {
+			t.Errorf("%s left %d keys behind", c.name, got)
+		}
+		h.set(quiet())
+		h.expect(c.name+", and then the same key again", "k", sms("hello"), http.StatusOK, c.result, Accepted)
+	}
+}
+
+// "Accepted, but the answer is lost": the provider has the message, the
+// sender gets no answer, and the next try with the same key is a repeat.
+func TestALostAnswer(t *testing.T) {
+	cfg := quiet()
+	cfg.LostRate = 1
+	h := start(t, cfg)
+	if status, _, err := h.try("k", sms("hello")); err == nil {
+		t.Fatalf("the sender got an answer with status %d, although it was to be lost", status)
+	}
+	if got := h.count("select count(*) from requests where key = 'k' and result = 'accepted' and lost_response"); got != 1 {
+		t.Errorf("the record has %d accepted lines with a lost answer for the key, want 1", got)
+	}
+	h.set(quiet())
+	h.expect("the same key again", "k", sms("hello"), http.StatusOK, Accepted, Replayed)
+}
+
+// Every request is in the record, also one the provider cannot read, and its
+// time is the moment it arrived, not the moment of the answer.
+func TestTheRecordHasEveryRequestAtTheMomentItArrived(t *testing.T) {
+	cfg := quiet()
+	cfg.DelayMin, cfg.DelayMax = 80*time.Millisecond, 80*time.Millisecond
+	h := start(t, cfg)
+	// Waiting moves the clock, as it would in a real provider.
+	h.sleeps(h.clock.Add)
+	arrived := h.clock.Now()
+
+	h.expect("a message", "k", sms("hello"), http.StatusOK, Accepted)
+	var at time.Time
+	if err := h.pool.QueryRow(context.Background(), "select arrived_at from requests where key = 'k'").Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	if !at.Equal(arrived) {
+		t.Errorf("the record says %v, the request arrived at %v", at, arrived)
+	}
+	if !h.clock.Now().Equal(arrived.Add(80 * time.Millisecond)) {
+		t.Errorf("the answer did not take its 80 ms: the clock is at %v", h.clock.Now())
+	}
+
+	unreadable := []struct {
+		name string
+		key  string
+		m    message
+	}{
+		{"no key", "", sms("hello")},
+		{"no text", "x1", message{Channel: SMS, Address: "905321110001"}},
+		{"no address", "x2", message{Channel: SMS, Text: "hello"}},
+		{"a channel that does not exist", "x3", message{Channel: "push", Address: "905321110001", Text: "hello"}},
+	}
+	for _, u := range unreadable {
+		if status, _ := h.send(u.key, u.m); status != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", u.name, status)
+		}
+	}
+	if got := h.count("select count(*) from requests where result = 'permanent_error' and status = 400"); got != len(unreadable) {
+		t.Errorf("the record has %d lines for requests it could not read, want %d", got, len(unreadable))
+	}
+	if got := h.count("select count(*) from accepted_keys"); got != 1 {
+		t.Errorf("%d keys are stored, want only the one that was accepted", got)
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	arrived := time.Date(2026, 12, 30, 9, 0, 0, 250_000_000, time.UTC)
+	server := New(nil, Config{RetryAfter: RetryAfterSeconds})
+	for wait, want := range map[time.Duration]string{
+		100 * time.Millisecond:  "1",
+		time.Second:             "1",
+		1001 * time.Millisecond: "2",
+		30 * time.Second:        "30",
+		time.Hour:               "60",
+	} {
+		if got := server.retryAfter(arrived, wait); got != want {
+			t.Errorf("a wait of %v as seconds: %q, want %q", wait, got, want)
+		}
+	}
+
+	// A date is rounded up to a full second, so it has not passed on arrival.
+	server = New(nil, Config{RetryAfter: RetryAfterDate})
+	for wait, want := range map[time.Duration]time.Time{
+		30 * time.Second:         time.Date(2026, 12, 30, 9, 0, 31, 0, time.UTC),
+		29750 * time.Millisecond: time.Date(2026, 12, 30, 9, 0, 30, 0, time.UTC),
+		100 * time.Millisecond:   time.Date(2026, 12, 30, 9, 0, 2, 0, time.UTC),
+		time.Hour:                time.Date(2026, 12, 30, 9, 1, 1, 0, time.UTC),
+	} {
+		text := server.retryAfter(arrived, wait)
+		got, err := http.ParseTime(text)
+		if err != nil {
+			t.Errorf("a wait of %v as a date: %q is not an HTTP date: %v", wait, text, err)
+			continue
+		}
+		if !got.Equal(want) {
+			t.Errorf("a wait of %v as a date: %v, want %v", wait, got, want)
+		}
+	}
+
+	// Mixed: one of each, in turn.
+	server = New(nil, Config{RetryAfter: RetryAfterMixed})
+	first, second := server.retryAfter(arrived, 5*time.Second), server.retryAfter(arrived, 5*time.Second)
+	_, firstIsDate := http.ParseTime(first)
+	_, secondIsDate := http.ParseTime(second)
+	if (firstIsDate == nil) == (secondIsDate == nil) {
+		t.Errorf("mixed gave %q and then %q; want one number and one date", first, second)
+	}
+}
+
+// An outage that a command switched on is still on after the provider was
+// started again.
+func TestAnOutageOutlivesARestart(t *testing.T) {
+	h := start(t, quiet())
+	h.control("outage", SMS, 180)
+	h.control("throttle", Email, 180)
+
+	again := New(h.pool, quiet())
+	again.now = h.clock.Now
+	again.sleep = func(time.Duration) {}
+	if err := again.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	web := httptest.NewServer(again)
+	defer web.Close()
+	restarted := &harness{t: t, server: again, url: web.URL, pool: h.pool, clock: h.clock}
+	if status, _ := restarted.send("k", sms("hello")); status != http.StatusServiceUnavailable {
+		t.Errorf("an SMS after the restart: status %d, want 503", status)
+	}
+	if status, _ := restarted.send("m", message{Channel: Email, Address: "one@example.com", Text: "hello"}); status != http.StatusTooManyRequests {
+		t.Errorf("an e-mail after the restart: status %d, want 429", status)
+	}
+	// Zero seconds switch it off.
+	restarted.control("outage", SMS, 0)
+	if status, _ := restarted.send("k", sms("hello")); status != http.StatusOK {
+		t.Errorf("an SMS after the outage was switched off: status %d", status)
+	}
+}
+
+func TestEnsureDatabase(t *testing.T) {
+	ctx := context.Background()
+	base := testdb.New(t)
+	u, err := url.Parse(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(u.Path, "/") + "_provider"
+	u.Path = "/" + name
+	t.Cleanup(func() {
+		conn, err := pgx.Connect(ctx, base)
+		if err != nil {
+			t.Errorf("connect to remove %s: %v", name, err)
+			return
+		}
+		defer func() { _ = conn.Close(ctx) }()
+		if _, err := conn.Exec(ctx, "drop database if exists "+name+" with (force)"); err != nil {
+			t.Errorf("remove %s: %v", name, err)
+		}
+	})
+
+	// Several providers start together on a server that does not have the database.
+	errs := make([]error, 4)
+	var done sync.WaitGroup
+	for i := range errs {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			errs[i] = EnsureDatabase(ctx, u.String())
+		}()
+	}
+	done.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("start %d: %v", i, err)
+		}
+	}
+	pool, err := pgxpool.New(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := CreateSchema(ctx, pool); err != nil {
+		t.Fatalf("the database is there, but its tables cannot be made: %v", err)
+	}
+	// With the database and its tables there, both do nothing.
+	if err := EnsureDatabase(ctx, u.String()); err != nil {
+		t.Errorf("a second start: %v", err)
+	}
+	if err := CreateSchema(ctx, pool); err != nil {
+		t.Errorf("a second start: %v", err)
+	}
+}
