@@ -104,8 +104,11 @@ type rows struct {
 }
 
 func generate(now time.Time) rows {
-	// A fixed start: the same numbers in the same order on every run.
+	// A fixed start: the same numbers in the same order on every run. The
+	// events have a generator of their own, so that a change to how events
+	// are made does not change who the customers are.
 	r := rand.New(rand.NewPCG(2026, 1229))
+	eventNumbers := rand.New(rand.NewPCG(2026, 1230))
 	now = now.UTC().Truncate(time.Second)
 
 	var out rows
@@ -162,7 +165,7 @@ func generate(now time.Time) rows {
 		out.customers = append(out.customers, []any{
 			id, first, last, email, phone, city, birth, language, catalog.LoyaltyTiers[tierIndex], spend(r, tierIndex),
 		})
-		out.events = appendEvents(out.events, r, id, now)
+		out.events = appendEvents(out.events, eventNumbers, id, now)
 	}
 	return out
 }
@@ -179,10 +182,14 @@ func appendConsent(consents [][]any, r *rand.Rand, channel, addr string, allowed
 	return append(consents, []any{channel, addr, n < allowedShare, changed})
 }
 
-// appendEvents adds what one customer did in the last EventDays days. Three
-// small groups are built on purpose, for the rule "added to the cart and did
-// not buy": the rule looks at what came after the last time something went
-// into the cart.
+// appendEvents adds what one customer did in the last EventDays days.
+//
+// Sixteen customers in a hundred belong to one of three groups, built for the
+// rule "added to the cart and did not buy". The rule looks at what came after
+// the last time something went into the cart. A customer of a group has the
+// events of the group and visits, and nothing else: no purchase on a random
+// day, which would move the customer into another case. The other customers
+// never put anything into the cart.
 func appendEvents(events [][]any, r *rand.Rand, id int, now time.Time) [][]any {
 	at := func(daysAgo int) time.Time {
 		return now.AddDate(0, 0, -daysAgo).Add(-time.Duration(r.IntN(20*3600)) * time.Second)
@@ -198,20 +205,22 @@ func appendEvents(events [][]any, r *rand.Rand, id int, now time.Time) [][]any {
 		events = append(events, []any{id, kind, category, amount, at(daysAgo)})
 	}
 
-	switch n := r.IntN(100); {
-	case n < 3: // bought, then filled the cart again and did not buy: abandoned
+	group := r.IntN(100)
+	switch {
+	case group < 3: // bought, then filled the cart again and bought nothing after: abandoned
 		add("purchase", 20)
 		add("cart_add", 10)
-	case n < 8: // filled the cart and bought a day later: not abandoned
+	case group < 8: // filled the cart and bought a day later: not abandoned
 		add("cart_add", 12)
 		add("purchase", 11)
-	case n < 16: // filled the cart and never bought: abandoned
+	case group < 16: // filled the cart and bought nothing at all: abandoned
 		add("cart_add", 1+r.IntN(29))
 	}
+	inGroup := group < 16
 	for range r.IntN(9) {
 		day := 1 + r.IntN(EventDays-1)
 		add("visit", day)
-		if r.IntN(100) < 25 {
+		if !inGroup && r.IntN(100) < 25 {
 			add("purchase", day)
 		}
 	}

@@ -110,14 +110,6 @@ func TestTheSeedHasWhatTheDesignAsksFor(t *testing.T) {
 		"a first name of 30 letters":      "select count(*) from customers where length(first_name) >= 30",
 		"a phone that is refused":         "select count(*) from channel_consents where channel = 'sms' and not allowed",
 		"a phone without a consent row":   "select count(*) from customers c where phone is not null and not exists (select from channel_consents where channel = 'sms' and address = c.phone)",
-		// The three groups the rule "added to the cart and did not buy" has to tell apart.
-		"a customer who bought and then filled the cart again": `select count(*) from customers c where exists (
-			select from customer_events p join customer_events a on a.customer_id = p.customer_id
-			where p.customer_id = c.id and p.type = 'purchase' and a.type = 'cart_add' and a.occurred_at > p.occurred_at
-			and not exists (select from customer_events l where l.customer_id = c.id and l.type = 'purchase' and l.occurred_at > a.occurred_at))`,
-		"a customer who filled the cart and then bought": `select count(*) from customers c where exists (
-			select from customer_events a join customer_events p on p.customer_id = a.customer_id
-			where a.customer_id = c.id and a.type = 'cart_add' and p.type = 'purchase' and p.occurred_at > a.occurred_at)`,
 	}
 	for what, sql := range atLeastOne {
 		if count(sql) == 0 {
@@ -194,5 +186,43 @@ func TestTheSmallAudienceReachesAboutThreeHundredPerChannel(t *testing.T) {
 		if n < 250 || n > 350 {
 			t.Errorf("the small audience reaches %d addresses by %s, want 250 to 350", n, channel)
 		}
+	}
+}
+
+// The rule "added to the cart and did not buy" looks at what came after the
+// last time something went into the cart. The seed builds a group for each of
+// the three cases, and every customer with a cart event is in exactly one.
+func TestTheSeedHasTheThreeCasesOfACart(t *testing.T) {
+	conn := seeded(t, day)
+	// For every customer with a cart event: the purchases before the last
+	// one and the purchases after it.
+	const carts = `with last as (
+			select customer_id, max(occurred_at) as cart from customer_events where type = 'cart_add' group by customer_id
+		), counted as (
+			select last.customer_id,
+				count(p.id) filter (where p.occurred_at < last.cart) as before,
+				count(p.id) filter (where p.occurred_at > last.cart) as after
+			from last left join customer_events p on p.customer_id = last.customer_id and p.type = 'purchase'
+			group by last.customer_id
+		) select count(*) from counted where `
+	cases := []struct {
+		what    string
+		where   string
+		atLeast int
+	}{
+		{"bought, then filled the cart again and bought nothing after", "before = 1 and after = 0", 100},
+		{"filled the cart and bought afterwards", "before = 0 and after = 1", 150},
+		{"filled the cart and bought nothing at all", "before = 0 and after = 0", 300},
+	}
+	inACase := 0
+	for _, c := range cases {
+		n := one[int](t, conn, carts+c.where)
+		if n < c.atLeast {
+			t.Errorf("%d customers %s, want at least %d", n, c.what, c.atLeast)
+		}
+		inACase += n
+	}
+	if all := one[int](t, conn, carts+"true"); all != inACase {
+		t.Errorf("%d customers have a cart event, but only %d of them are in one of the three cases", all, inACase)
 	}
 }
