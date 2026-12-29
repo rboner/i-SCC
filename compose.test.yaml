@@ -1,13 +1,9 @@
 # Read on top of compose.yaml by scripts/check-backend.sh, for the RabbitMQ
-# that the Go tests talk to. That stack has a project name of its own, so it
-# shares no container and no data with a `docker compose up` that is running.
+# that the Go tests talk to. Every run gives that stack a project name of its
+# own, so it shares no container, network or data with another run or with a
+# `docker compose up` that is running.
 
 services:
   rabbitmq:
-    # No port on the host. It would collide with the development stack.
+    # No port on the host. Two stacks cannot publish the same one.
     ports: !reset []
-
-networks:
-  default:
-    # A fixed name: the script attaches the Go container to this network.
-    name: scc-test

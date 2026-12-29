@@ -85,39 +85,38 @@ if [ "$mode" = audit ]; then
 fi
 
 # The RabbitMQ for the tests is the service from compose.yaml, so the tests
-# meet the image and the settings that `docker compose up` runs. It gets a
-# project name of its own: no container, port or data is shared with a
-# development stack that is up. compose.test.yaml takes the host port away and
-# names the network. -p and -f are given here, so COMPOSE_PROJECT_NAME and
+# meet the image and the settings that `docker compose up` runs.
+# compose.test.yaml takes the host port away.
+#
+# Every run has a compose project of its own, named after the process id of
+# this script. Two runs share no container, network or data, so they can go
+# at the same time, and neither can remove what belongs to the other. The same
+# holds for a development stack that is up. The name is unique among the
+# processes of one machine, not across machines or containers that share one
+# Docker daemon. -p and -f are given here, so COMPOSE_PROJECT_NAME and
 # COMPOSE_FILE from the caller's shell do not apply.
+project=scc-test-$$
 compose() {
-  docker compose -p scc-test -f "$top/compose.yaml" -f "$top/compose.test.yaml" "$@"
+  docker compose -p "$project" -f "$top/compose.yaml" -f "$top/compose.test.yaml" "$@"
 }
-# Removes the test broker, its network and its data.
+# Removes the test broker of this run, its network and its data.
 stop_broker() {
   compose down --volumes --remove-orphans >/dev/null 2>&1 ||
-    echo "backend: could not remove the test broker. Remove it with: docker compose -p scc-test down --volumes" >&2
+    echo "backend: could not remove the test broker. Remove it with: docker compose -p $project down --volumes" >&2
 }
-# The project name is fixed, so one Docker host runs one test broker at a time.
-# A second run must not take the broker away from a run that is still going:
-# it stops here and removes nothing. The same message appears after a run that
-# was killed before it could clean up, and says how to remove what it left.
-# This is a check, not a lock: two runs that start within the same second can
-# both pass it, and then they disturb each other as two runs did before.
-if ! existing=$(compose ps --all --quiet); then
-  echo "backend: FAIL: docker compose could not look for a test broker. Check that Docker is running." >&2
-  exit 1
+# A run that is killed cannot clean up, and its broker keeps running. This run
+# names such brokers and leaves them alone: it cannot tell them from the
+# broker of a run that is going. If the list cannot be read, the start of the
+# broker below fails for the same reason and says so.
+others=$(docker compose ls --all --quiet 2>/dev/null | grep '^scc-test-' | grep -v -x "$project" | tr '\n' ' ' || true)
+if [ -n "$others" ]; then
+  echo "backend: note: other test brokers exist: $others" >&2
+  echo "backend: note: each belongs to a run that is going, or was left by a run that was killed. To remove one that no run uses: docker compose -p <name> down --volumes" >&2
 fi
-if [ -n "$existing" ]; then
-  echo "backend: FAIL: a test broker exists already (compose project scc-test). Another make test or make check is running on this machine: wait for it. If none is, a killed run left it behind: docker compose -p scc-test down --volumes" >&2
-  exit 1
-fi
-# From here on the broker is this run's own, so this run removes it when it
-# exits. The trap is set only now: set earlier, it would remove the broker of
-# the other run on the way out of the check above.
 trap stop_broker EXIT
 trap 'exit 130' INT TERM
-# No container is left, but a killed run may have left the network or the data.
+# Process ids are used again. This removes what a killed run with the same id
+# may have left, so that the broker below starts empty.
 stop_broker
 # --wait returns when the service's healthcheck passes, and fails when it does not.
 if ! compose up --detach --wait rabbitmq; then
@@ -144,7 +143,7 @@ in_go '
   fi
   # -count=1 runs the tests every time instead of replaying a stored result.
   go test -race -count=1 ./...
-' --network scc-test -e TEST_AMQP_URL=amqp://guest:guest@rabbitmq:5672/ || rc=$?
+' --network "${project}_default" -e TEST_AMQP_URL=amqp://guest:guest@rabbitmq:5672/ || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "backend: FAIL: the Go checks failed (exit $rc). If nothing above names gofmt, vet or a test, check that Docker is running." >&2
   exit 1
