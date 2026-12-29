@@ -63,7 +63,14 @@ The developer named no spending limit, so the agent chose the rest. Each line is
 
 The review of this job reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch.
 
-The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a second after the session started, with no call to the model. The cause was in the job: with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` on, Claude Code isolates the commands it runs and does not start without bubblewrap, and the action installs bubblewrap only for runs that strangers can start. The session that wrote the plan found this and reproduced it in a container; the action's own file and the log of a failed run, where that step is skipped, agree with it. Fix, asked for by the developer: a first step that installs bubblewrap and socat, as the action's step does. Alternative: the setting off, which leaves the key in the environment of every command.
+The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a second after the session started, and the log hid why. On 2026-12-30 two steps were added. The session that wrote the plan wrote both, in pull request #5, and that branch is merged into this one:
+
+- A step installs bubblewrap and socat and lifts the AppArmor limit on user namespaces, as the action's own step "Install subprocess isolation dependencies" does. The action runs that step only when `allowed_non_write_users` is set, so it skips it for this job, which turns the scrub on by itself. That session ran Claude Code with the scrub on in a container without bubblewrap, and it did not start. The runner is not that container: its image had bubblewrap already, so the step added socat and changed the limit. Whether the earlier runs failed for this is not known.
+- A step that runs only when the job failed prints why the session ended: the reason, the status the API gave and the first 300 characters of the result, nothing else of the session. Alternative: the action's `show_full_output`, which prints everything the session said and did.
+
+The first run with both steps, on pull request #5, lasted 0.3 seconds, and the new step gave the reason: the API answered 400, "Credit balance is too low". So the job has still reviewed nothing. Next is credit for the workspace of the key, which only the developer can add; after that a run shows whether anything else is in the way.
+
+For a few minutes this branch had a step of its own for the same installation (`3d67e41`), written at the same time as pull request #5. Both together would have installed twice, so the merge took the file of #5 as it is, and the two pull requests now hold the same file.
 
 ### 2026-12-29 The services, the queues and three proofs
 
@@ -126,6 +133,10 @@ The review of the first fix found that a second run passes the check while the f
 
 The same change said in `docs/harness.md` that a monthly limit is set for the API key. The documentation says it is set for an organisation or a workspace. The reviewer listed the sentence as not checked, and the agent then read the documentation. Fix: the sentence is corrected. Rule: a statement about a product is checked in its documentation before it is written down.
 
-### 2026-12-30 The agent looked for the failure of the AI review in the key
+### 2026-12-30 The agent recorded a cause of the AI review failure that no run had shown
 
-The AI review job failed before the model answered, and its log hid the reason. The agent of this session told the developer that the cause was probably the key or the credit of its workspace, and the developer checked a key that was fine. The agent had read in `docs/harness.md` that the job might have to install bubblewrap, and had seen in the debug log how the action treats the scrub setting, and followed neither. The session that wrote the plan ran Claude Code with that setting in a container and got the message that names bubblewrap. Rule: when a log hides the reason, reproduce the failing program outside the place that hides it, before pointing at a credential.
+The AI review job failed a tenth of a second after its session started, and its log hid the reason. The agent of this session first told the developer that the cause was probably the key or the credit of its workspace. Then the session that wrote the plan reported that Claude Code does not start without bubblewrap. The agent added the installation and wrote into this file that the cause was found and that its own first guess had been the mistake. It wrote that before the run with the installation had finished. That run failed as well. The step of pull request #5 that prints the reason showed why: the API answers 400, "Credit balance is too low". And the runner had bubblewrap already. So the credit is in the way, as first guessed, and whether the installation was needed is not known. Rule: record a cause when a run has shown it, not when the fix for it is written. And when a log hides the reason, make the job print the reason before guessing.
+
+### 2026-12-30 The agent wrote a comment on a pull request that was not its own
+
+The agent expected its next pull request to get the number 5. It named a file after that number and passed 5 to `gh pr comment` in the same command that created the pull request. Another session had opened #5 a few minutes earlier, so the new one became #6, and the replies of the reviewers went onto #5. The agent deleted that comment and posted the replies on #6. The description of #4 named #5 as the place of the fixes until it was corrected. Rule: the number of a pull request is read from the output of `gh pr create`, in a command of its own, before anything uses it. `CLAUDE.md` says the same of hashes and versions.
