@@ -34,7 +34,8 @@ case $mode in
     ;;
 esac
 
-top=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+# The repository is the folder above this script, so `make test` needs no git.
+top=$(cd "$(dirname "$0")/.." && pwd -P)
 dir=$top/backend
 
 if [ ! -d "$dir" ]; then

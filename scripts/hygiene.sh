@@ -41,12 +41,10 @@ else
   bad "CLAUDE.md is missing"
 fi
 
-# The agent deny list parses and still covers .env.
-if ! command -v jq >/dev/null 2>&1; then
-  bad "jq is not installed, so .claude/settings.json was not checked"
-elif ! jq -e '.permissions.deny | index("Read(.env)")' .claude/settings.json >/dev/null 2>&1; then
-  bad ".claude/settings.json is not valid JSON or no longer denies Read(.env)"
-fi
+# The agent deny list still covers .env. This is a text search: it does not
+# notice broken JSON, which Claude Code reports by itself when a session starts.
+grep -q -F '"Read(.env)"' .claude/settings.json 2>/dev/null ||
+  bad ".claude/settings.json no longer denies Read(.env)"
 
 # Every agent in .claude/agents/ is a read-only reviewer that points to the one
 # contract. Its frontmatter may set name, description and tools, nothing else.

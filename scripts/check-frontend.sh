@@ -11,7 +11,8 @@ set -eu
 IMAGE='node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e'
 STEPS='format:check lint typecheck test'
 
-top=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+# The repository is the folder above this script, so `make test` needs no git.
+top=$(cd "$(dirname "$0")/.." && pwd -P)
 dir=$top/frontend
 
 if [ ! -d "$dir" ]; then
@@ -27,14 +28,6 @@ if [ ! -f "$dir/package-lock.json" ]; then
   echo "frontend: FAIL: frontend/ has no package-lock.json. Commit the lockfile." >&2
   exit 1
 fi
-# A step that is not defined would be skipped, so each one has to exist.
-for step in $STEPS; do
-  if ! jq -e --arg s "$step" '.scripts[$s] // empty | length > 0' "$dir/package.json" >/dev/null 2>&1; then
-    echo "frontend: FAIL: frontend/package.json has no \"$step\" script. It needs: $STEPS." >&2
-    exit 1
-  fi
-done
-
 # The source is mounted read-only and copied inside the container, because
 # npm ci writes node_modules next to package.json. A node_modules folder on
 # the host is left out: it may hold binaries for another system.
@@ -43,6 +36,13 @@ docker run --rm \
   -v "$dir:/src:ro" -v harness-npm-cache:/root/.npm \
   "$IMAGE" sh -c '
     mkdir /work && cd /src && tar -cf - --exclude=./node_modules . | tar -xf - -C /work && cd /work || exit 1
+    # An empty script would run nothing and pass, so each of the four has to be defined.
+    for step in '"$STEPS"'; do
+      node -e "process.exit(require(\"./package.json\").scripts?.[process.argv[1]] ? 0 : 1)" "$step" || {
+        echo "frontend: package.json has no \"$step\" script. It needs: '"$STEPS"'."
+        exit 1
+      }
+    done
     npm ci --no-audit --no-fund || exit 1
     for step in '"$STEPS"'; do
       echo "frontend: npm run $step"
