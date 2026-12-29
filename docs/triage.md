@@ -16,5 +16,16 @@ The developer decides what happens with a finding. A reviewer is an agent, and i
 4. Only then is code changed. Then `make check` runs again. A fix that adds a file or a check is a change of its own and gets its own review.
 5. Advisory findings need no decision. When two reviewers report the same fault, it gets one decision.
 6. A decision that changes direction, and an agent's mistake that could repeat, get an entry in `DECISIONS.md`.
+7. When the fix for a finding is pushed, the agent marks the comment that reported it as resolved on the pull request. A comment with several findings is marked when each of them is fixed, or discarded with the decision written under the comment. What is still open on a pull request is then what still waits.
 
 There is no separate record file. The raw session record is the record.
+
+## Marking a comment as resolved
+
+A review thread on a line is resolved with "Resolve conversation". A comment outside a thread, such as the one the AI review job posts, is hidden with the reason "Resolved". The ids come from `gh pr view <number> --json comments`.
+
+```
+gh api graphql -f id=<comment id> -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: RESOLVED}) { minimizedComment { isMinimized minimizedReason } } }'
+```
+
+A hidden comment stays on the pull request and can be opened again; nothing is deleted.
