@@ -9,7 +9,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 1. A session starts. Claude Code loads `CLAUDE.md` and applies the deny list in `.claude/settings.json`.
 2. The work is done. A pinned image or tool needs a line in `docs/dependencies.md`, and a new or updated Go module a run of `make audit`.
 3. `make check` runs hygiene, the secret scan and `make test`.
-4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent, plus the `go-reviewer` or `vue-reviewer` when such files changed. They have no session history, can only read, and reply in the format of `docs/review-contract.md`.
+4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent, plus the `go-reviewer` or `react-reviewer` when such files changed. They have no session history, can only read, and reply in the format of `docs/review-contract.md`.
 5. The developer reads the replies and decides on each blocking finding, as `docs/triage.md` says. Only then is code changed.
 6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
 7. CI runs `make check` and `make audit`. For a pull request from a branch of this repository, a second workflow asks Claude for a review by the same contract and posts it as comments.

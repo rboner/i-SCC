@@ -9,7 +9,7 @@ Working rules for agents in this repository. `docs/harness.md` explains the part
 - `make hooks`: installs the commit hook, which runs `make precommit` (hygiene, secret scan of staged changes). Needed once per clone; `make check` fails until it is done.
 - `make audit`: known vulnerabilities in the Go modules of `backend/`. Run it after adding or updating a Go module. It needs the network, so it is not part of `make check`.
 
-The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
+The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is React with Material UI, an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
 
 ## Architecture
 
@@ -41,7 +41,7 @@ Only things an agent got wrong in this project, each with an entry under "Agent 
 
 ## Review
 
-- Every change gets one independent review before it goes into `main`. Use the `review-change` skill. For a change with Go files it also starts the `go-reviewer`, and for one with `.vue` files the `vue-reviewer`.
+- Every change gets one independent review before it goes into `main`. Use the `review-change` skill. For a change with Go files it also starts the `go-reviewer`, and for one with React files (`.tsx`, `.jsx`) the `react-reviewer`.
 - What counts as a finding is defined in `docs/review-contract.md` and nowhere else.
 - Show every reviewer reply to the developer unchanged. The developer decides on each blocking finding, as `docs/triage.md` says. Do not change code for a finding before that.
 - A reviewer's reply does not replace the developer reading the diff. Say what changed and where, so that they can.
