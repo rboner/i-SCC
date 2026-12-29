@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -110,6 +111,23 @@ func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, recipients []Reci
 	return nil
 }
 
+// rollback undoes a transaction that was not committed. After a commit it
+// does nothing. It does not end with the caller's context, which may be over
+// by now, and it has a time limit of its own, so that a database that has
+// stopped answering cannot hold a worker here for ever.
+func rollback(ctx context.Context, tx pgx.Tx) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_ = tx.Rollback(ctx)
+}
+
+// text returns an error text as PostgreSQL can store it: an answer of the
+// provider that was cut in the middle of a letter, or holds a NUL, must not
+// keep the result of its call from being written.
+func text(s string) string {
+	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "?")
+}
+
 // publish writes the outbox row for a message. The relay sends it later; the
 // row is written in the transaction of the change that needs the message.
 func publish(ctx context.Context, tx pgx.Tx, deliveryID, exchange, routingKey string, message any, deliverAt *time.Time) error {
@@ -129,7 +147,8 @@ func publish(ctx context.Context, tx pgx.Tx, deliveryID, exchange, routingKey st
 // The outcomes of a claim.
 const (
 	// Stale: the message asks for an attempt that is not the row's next one,
-	// or there is no such row. It is acknowledged and dropped.
+	// or there is no such row. It is acknowledged and dropped. Missing says
+	// which of the two: a message without a row is worth a line in the log.
 	Stale = "stale"
 	// Closed: consent for the address is gone. The row is skipped, without a call.
 	Closed = "closed"
@@ -142,6 +161,8 @@ const (
 // Claim is the result of a claim.
 type Claim struct {
 	Outcome string
+	// Missing is set for Stale when no row has the id of the message.
+	Missing bool
 	// Until is set for Wait: when to look again.
 	Until time.Time
 	// Early is set for Wait when the row was not due yet. The broker is meant
@@ -166,16 +187,17 @@ func ClaimDelivery(ctx context.Context, db DB, m Message, now time.Time) (Claim,
 	// A message whose id cannot be one is stale like one whose row is gone:
 	// neither is a fault of the database, and neither may block the queue.
 	if !uuidForm.MatchString(m.DeliveryID) {
-		return Claim{Outcome: Stale}, nil
+		return Claim{Outcome: Stale, Missing: true}, nil
 	}
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return Claim{}, fmt.Errorf("begin the claim: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollback(ctx, tx)
 
 	var (
 		state      string
+		attempts   int
 		attemptNo  int
 		due        time.Time
 		customerID int64
@@ -184,12 +206,12 @@ func ClaimDelivery(ctx context.Context, db DB, m Message, now time.Time) (Claim,
 		subject    *string
 	)
 	err = tx.QueryRow(ctx,
-		`select d.state, d.attempt_no, d.next_attempt_at, d.customer_id, d.channel, d.address, d.subject, d.body,
+		`select d.state, d.attempts, d.attempt_no, d.next_attempt_at, d.customer_id, d.channel, d.address, d.subject, d.body,
 		        (select paused_until from channel_state where channel = d.channel)
 		 from deliveries d where d.id = $1 for update of d`, m.DeliveryID).
-		Scan(&state, &attemptNo, &due, &customerID, &c.Channel, &c.Address, &subject, &c.Body, &paused)
+		Scan(&state, &attempts, &attemptNo, &due, &customerID, &c.Channel, &c.Address, &subject, &c.Body, &paused)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Claim{Outcome: Stale}, nil
+		return Claim{Outcome: Stale, Missing: true}, nil
 	}
 	if err != nil {
 		return Claim{}, fmt.Errorf("read delivery %s: %w", m.DeliveryID, err)
@@ -209,10 +231,10 @@ func ClaimDelivery(ctx context.Context, db DB, m Message, now time.Time) (Claim,
 		return Claim{}, fmt.Errorf("read the consent for delivery %s: %w", m.DeliveryID, err)
 	}
 	if !allowed {
-		if _, err := tx.Exec(ctx,
-			"update deliveries set state = 'skipped', finished_at = $2, last_error = 'consent withdrawn' where id = $1",
-			m.DeliveryID, now); err != nil {
-			return Claim{}, fmt.Errorf("skip delivery %s: %w", m.DeliveryID, err)
+		// No call is made, so the number of calls stays what it was.
+		skipped := attempt{id: m.DeliveryID, channel: c.Channel, attempts: attempts, attemptNo: attemptNo}
+		if err := skipped.final(ctx, tx, Skipped, attempts, "consent withdrawn", false, now); err != nil {
+			return Claim{}, err
 		}
 		if err := tx.Commit(ctx); err != nil {
 			return Claim{}, fmt.Errorf("skip delivery %s: %w", m.DeliveryID, err)
@@ -292,7 +314,7 @@ func Finish(ctx context.Context, db DB, deliveryID, token string, r Result, now 
 	if err != nil {
 		return false, fmt.Errorf("begin the result of %s: %w", deliveryID, err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollback(ctx, tx)
 
 	var row attempt
 	err = tx.QueryRow(ctx,
@@ -325,6 +347,7 @@ type attempt struct {
 // end moves the row out of sending. This is the one place that decides which
 // state follows, for a result of a call and for a lease that ran out alike.
 func (a attempt) end(ctx context.Context, tx pgx.Tx, r Result, now time.Time, b Backoff) error {
+	r.Error = text(r.Error)
 	calls := a.attempts + 1
 	maybe := r.Kind == Unknown
 	switch {
@@ -350,12 +373,17 @@ func (a attempt) end(ctx context.Context, tx pgx.Tx, r Result, now time.Time, b 
 
 	// The wait is at least what a 429 asked for. The moment is a whole
 	// millisecond, because the header that makes the broker hold the message
-	// carries no more: with a finer moment the message would be a little early.
+	// carries no more: with a finer moment the message would be a little
+	// early. It is rounded up, so that the row is never due before the
+	// moment a Retry-After named.
 	wait := b.wait(calls)
 	if r.Kind == RateLimited && r.RetryAfter > wait {
 		wait = r.RetryAfter
 	}
-	next := now.Add(wait).Truncate(time.Millisecond)
+	next := now.Add(wait)
+	if whole := next.Truncate(time.Millisecond); !whole.Equal(next) {
+		next = whole.Add(time.Millisecond)
+	}
 	_, err := tx.Exec(ctx,
 		`update deliveries set state = 'retry_wait', attempts = $2, attempt_no = attempt_no + 1, next_attempt_at = $3,
 		        last_error = $4, maybe_delivered = maybe_delivered or $5, lease_token = null, lease_until = null
@@ -367,7 +395,8 @@ func (a attempt) end(ctx context.Context, tx pgx.Tx, r Result, now time.Time, b 
 	return publish(ctx, tx, a.id, broker.Exchange, broker.RetryQueue(a.channel), message, &next)
 }
 
-// final sets a final state. finished_at is written here and nowhere else.
+// final sets a final state, for the result of a call and for a row that is
+// skipped at its claim. finished_at is written here and nowhere else.
 func (a attempt) final(ctx context.Context, tx pgx.Tx, state string, calls int, lastError string, maybe bool, now time.Time) error {
 	var reason any
 	if lastError != "" {
@@ -405,7 +434,7 @@ func SweepLeases(ctx context.Context, db DB, now time.Time, b Backoff) (ended in
 	if err != nil {
 		return 0, fmt.Errorf("begin the sweep: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollback(ctx, tx)
 
 	// Rows that another sweeper has locked are passed over, so two workers
 	// do not wait for each other here.
@@ -442,7 +471,7 @@ func CompleteCampaigns(ctx context.Context, db DB) (completed int, err error) {
 	if err != nil {
 		return 0, fmt.Errorf("begin the completion check: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	defer rollback(ctx, tx)
 
 	// The campaign rows are locked first and the open rows counted after
 	// that, in a statement of its own: a redrive locks the campaign too, so

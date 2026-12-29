@@ -19,6 +19,14 @@ import (
 // whole milliseconds shows.
 var t0 = time.Date(2026, 12, 30, 9, 0, 0, 123_456_000, time.UTC)
 
+// ceil rounds a moment up to a whole millisecond, as the next attempt is.
+func ceil(t time.Time) time.Time {
+	if whole := t.Truncate(time.Millisecond); !whole.Equal(t) {
+		return whole.Add(time.Millisecond)
+	}
+	return t
+}
+
 // Half way between the shortest and the longest wait.
 var steady = Backoff{Unit: time.Second, Random: func() float64 { return 0.5 }}
 
@@ -276,6 +284,7 @@ func TestAClaimTakesTheRow(t *testing.T) {
 func TestAStaleMessage(t *testing.T) {
 	conn, campaign := open(t)
 	ids := enqueue(t, conn, campaign, toPhone)
+	// Only the first of these has a row: the others are worth a line in a log.
 	for name, m := range map[string]Message{
 		"another attempt than the row's next": {DeliveryID: ids[0], AttemptNo: 2},
 		"a row that does not exist":           {DeliveryID: "00000000-0000-4000-8000-000000000000", AttemptNo: 1},
@@ -285,6 +294,9 @@ func TestAStaleMessage(t *testing.T) {
 		c, err := ClaimDelivery(context.Background(), conn, m, t0)
 		if err != nil || c.Outcome != Stale {
 			t.Errorf("%s: %s, %v; want stale and no error", name, c.Outcome, err)
+		}
+		if want := m.DeliveryID != ids[0]; c.Missing != want {
+			t.Errorf("%s: missing is %v, want %v", name, c.Missing, want)
 		}
 	}
 	if r := read(t, conn, ids[0]); r.state != Queued || r.token != nil {
@@ -392,7 +404,7 @@ func TestTheResultOfACall(t *testing.T) {
 		}},
 		{"a retryable error", Result{Kind: Retryable, Error: "503"}, func(t *testing.T, r row, letters []letter) {
 			// The wait before the first repeat: half of two seconds, and half of the rest.
-			due := t0.Add(1500 * time.Millisecond).Truncate(time.Millisecond)
+			due := ceil(t0.Add(1500 * time.Millisecond))
 			if r.state != RetryWait || r.attempts != 1 || r.attemptNo != 2 || r.maybe || r.finished != nil || !r.due.Equal(due) || r.lastError == nil || *r.lastError != "503" {
 				t.Errorf("%+v", r)
 			}
@@ -410,12 +422,12 @@ func TestTheResultOfACall(t *testing.T) {
 			}
 		}},
 		{"a 429 that asks for longer than the wait", Result{Kind: RateLimited, Error: "429", RetryAfter: 10 * time.Second}, func(t *testing.T, r row, letters []letter) {
-			if due := t0.Add(10 * time.Second).Truncate(time.Millisecond); r.state != RetryWait || r.maybe || !r.due.Equal(due) {
+			if due := ceil(t0.Add(10 * time.Second)); r.state != RetryWait || r.maybe || !r.due.Equal(due) {
 				t.Errorf("%+v, want due at %v", r, due)
 			}
 		}},
 		{"a 429 that asks for less than the wait", Result{Kind: RateLimited, Error: "429", RetryAfter: time.Second}, func(t *testing.T, r row, letters []letter) {
-			if due := t0.Add(1500 * time.Millisecond).Truncate(time.Millisecond); !r.due.Equal(due) {
+			if due := ceil(t0.Add(1500 * time.Millisecond)); !r.due.Equal(due) {
 				t.Errorf("due at %v, want %v", r.due, due)
 			}
 		}},
@@ -487,7 +499,7 @@ func TestSixFailedCallsEndInTheDeadLetterQueue(t *testing.T) {
 		now := fail(t, conn, id, n, Result{Kind: Retryable, Error: "503"})
 		r := read(t, conn, id)
 		// Three quarters of 2^n seconds, with the steady half of the random half.
-		want := now.Add(time.Duration(1500<<(n-1)) * time.Millisecond).Truncate(time.Millisecond)
+		want := ceil(now.Add(time.Duration(1500<<(n-1)) * time.Millisecond))
 		if r.state != RetryWait || r.attempts != n || r.attemptNo != n+1 || !r.due.Equal(want) {
 			t.Fatalf("after failed call %d: %+v, want retry_wait and due at %v", n, r, want)
 		}
@@ -736,5 +748,239 @@ func TestAResultAndItsMessageAreOneStep(t *testing.T) {
 	}
 	if state != Sending || attempts != 0 {
 		t.Errorf("the row is %s with %d attempts, although its message was not written", state, attempts)
+	}
+}
+
+// whileHeld runs hold in an open transaction and wait on a second connection.
+// It commits the first once PostgreSQL reports that the second one waits for
+// a lock. The tests above make their calls one after the other on one
+// connection; what keeps two workers apart only shows with two.
+func whileHeld(t *testing.T, conn *pgx.Conn, hold func(pgx.Tx), wait func(context.Context, DB)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	url := conn.Config().ConnString()
+	second, watcher := testdb.Connect(t, url), testdb.Connect(t, url)
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	hold(tx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		wait(ctx, second)
+	}()
+	waiting := false
+	for i := 0; i < 100 && !waiting; i++ {
+		time.Sleep(20 * time.Millisecond)
+		if err := watcher.QueryRow(ctx, "select exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')").Scan(&waiting); err != nil {
+			t.Error(err)
+			break
+		}
+	}
+	if !waiting {
+		t.Error("the second connection did not wait for the lock of the first")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Error(err)
+	}
+	<-done
+}
+
+// Two workers get the same message at the same moment. One takes the row,
+// and for the other the message is stale: one call, not two.
+func TestTwoClaimsAtTheSameMoment(t *testing.T) {
+	conn, campaign := open(t)
+	m := Message{DeliveryID: enqueue(t, conn, campaign, toPhone)[0], Channel: broker.SMS, AttemptNo: 1}
+	expect := func(ctx context.Context, db DB, want string) {
+		if c, err := ClaimDelivery(ctx, db, m, t0); err != nil || c.Outcome != want {
+			t.Errorf("claim: %q, %v; want %s", c.Outcome, err, want)
+		}
+	}
+	whileHeld(t, conn,
+		func(tx pgx.Tx) { expect(context.Background(), tx, Claimed) },
+		func(ctx context.Context, db DB) { expect(ctx, db, Stale) })
+}
+
+// The old worker comes back with its result while the sweeper is ending the
+// same attempt. It has to wait, and then finds that the lease is gone.
+func TestAResultWhileTheSweeperEndsTheAttempt(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	c := claim(t, conn, id, 1, t0)
+	late := t0.Add(Lease + time.Second)
+	whileHeld(t, conn,
+		func(tx pgx.Tx) {
+			if n, err := SweepLeases(context.Background(), tx, late, steady); err != nil || n != 1 {
+				t.Errorf("sweep: %d, %v; want 1", n, err)
+			}
+		},
+		func(ctx context.Context, db DB) {
+			if written, err := Finish(ctx, db, id, c.Token, Result{Kind: Accepted}, late, steady); err != nil || written {
+				t.Errorf("the late result: written %v, %v; want nothing written", written, err)
+			}
+		})
+	if r := read(t, conn, id); r.state != RetryWait || r.attempts != 1 || r.attemptNo != 2 {
+		t.Errorf("the row after both: %+v, want what the sweeper wrote", r)
+	}
+}
+
+// A second sweeper does not wait for a row the first one holds, and does not
+// end the attempt a second time: it passes the row over.
+func TestTwoSweepersAtTheSameMoment(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	claim(t, conn, id, 1, t0)
+	late := t0.Add(Lease + time.Second)
+	second := testdb.Connect(t, conn.Config().ConnString())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if n, err := SweepLeases(ctx, tx, late, steady); err != nil || n != 1 {
+		t.Fatalf("the first sweep: %d, %v; want 1", n, err)
+	}
+	if n, err := SweepLeases(ctx, second, late, steady); err != nil || n != 0 {
+		t.Errorf("the second sweep: %d, %v; want 0, and at once", n, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := read(t, conn, id); r.attempts != 1 || r.attemptNo != 2 {
+		t.Errorf("the row after two sweepers: %+v, want one attempt ended", r)
+	}
+}
+
+// A sweep takes at most a hundred rows, and its caller runs it again.
+func TestASweepTakesAHundredRowsAtMost(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	recipients := make([]Recipient, 101)
+	for i := range recipients {
+		recipients[i] = Recipient{CustomerID: 1, Channel: broker.SMS, Address: "9053211" + string(rune('0'+i/100)) + string(rune('0'+i/10%10)) + string(rune('0'+i%10)) + "00", Body: "hello"}
+	}
+	enqueue(t, conn, campaign, recipients...)
+	// Every row is in sending with a lease that has run out.
+	exec(t, conn, "update deliveries set state = 'sending', lease_token = gen_random_uuid(), lease_until = $1", t0)
+	late := t0.Add(time.Second)
+	for i, want := range []int{100, 1, 0} {
+		if n, err := SweepLeases(ctx, conn, late, steady); err != nil || n != want {
+			t.Fatalf("sweep %d ended %d attempts, %v; want %d", i+1, n, err, want)
+		}
+	}
+}
+
+// Taking a dead row out of the dead letter queue locks its campaign. A
+// completion check at that moment waits, and then sees the row that is open
+// again.
+func TestACampaignIsNotCompletedWhileARowIsPutBack(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	for n := 1; n <= 6; n++ {
+		fail(t, conn, id, n, Result{Kind: Retryable, Error: "503"})
+	}
+	whileHeld(t, conn,
+		func(tx pgx.Tx) {
+			ctx := context.Background()
+			// What a redrive does to the row, by hand: the redrive is not written yet.
+			if _, err := tx.Exec(ctx, "select 1 from campaigns where id = $1 for update", campaign); err != nil {
+				t.Error(err)
+			}
+			if _, err := tx.Exec(ctx, "update deliveries set state = 'queued', attempts = 0, attempt_no = attempt_no + 1, finished_at = null where id = $1", id); err != nil {
+				t.Error(err)
+			}
+		},
+		func(ctx context.Context, db DB) {
+			if n, err := CompleteCampaigns(ctx, db); err != nil || n != 0 {
+				t.Errorf("the check completed %d campaigns, %v; want none", n, err)
+			}
+		})
+	if got := status(t, conn, campaign); got != "sending" {
+		t.Errorf("the campaign is %s, although a row is queued again", got)
+	}
+}
+
+// "It may have arrived" is never taken back, also not by a later failure
+// that is certain.
+func TestTheMarkOutlivesALaterFailure(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	fail(t, conn, id, 1, Result{Kind: Unknown, Error: "timeout"})
+	fail(t, conn, id, 2, Result{Kind: Retryable, Error: "503"})
+	if r := read(t, conn, id); !r.maybe || r.state != RetryWait {
+		t.Errorf("after a timeout and then a 503: %+v, want the mark still set", r)
+	}
+	fail(t, conn, id, 3, Result{Kind: Permanent, Error: "400"})
+	if r := read(t, conn, id); !r.maybe || r.state != Failed {
+		t.Errorf("after a permanent error: %+v, want failed with the mark still set", r)
+	}
+}
+
+// A worker that forgets to say how its call ended must not send the message
+// again: a result without a kind is an error, and the row keeps its lease.
+func TestAnUnknownKindOfResultForALiveClaim(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	c := claim(t, conn, id, 1, t0)
+	if written, err := Finish(context.Background(), conn, id, c.Token, Result{}, t0, steady); err == nil || written {
+		t.Errorf("a result without a kind: written %v, %v; want an error", written, err)
+	}
+	if r := read(t, conn, id); r.state != Sending || r.attempts != 0 {
+		t.Errorf("the row after a result without a kind: %+v", r)
+	}
+}
+
+// An answer of the provider that was cut in the middle of a letter must not
+// keep the result from being written.
+func TestAnErrorTextThatCannotBeStored(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	c := claim(t, conn, id, 1, t0)
+	finish(t, conn, id, c.Token, Result{Kind: Permanent, Error: "k\xc3 and a \x00"}, t0)
+	r := read(t, conn, id)
+	if r.state != Failed || r.lastError == nil || *r.lastError != "k? and a " {
+		t.Errorf("the row: %+v, last error %v", r, r.lastError)
+	}
+}
+
+type watchedDB struct {
+	DB
+	limited *bool
+}
+
+func (d watchedDB) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := d.DB.Begin(ctx)
+	return watchedTx{tx, d.limited}, err
+}
+
+type watchedTx struct {
+	pgx.Tx
+	limited *bool
+}
+
+func (x watchedTx) Rollback(ctx context.Context) error {
+	_, *x.limited = ctx.Deadline()
+	return x.Tx.Rollback(ctx)
+}
+
+// The clean-up of a step does not end with the caller's context, and must
+// not be without any limit either: a database that has stopped answering
+// would hold the worker there.
+func TestTheRollbackHasATimeLimitOfItsOwn(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	limited := false
+	// No limit on the caller's side, and a stale message, so that the step
+	// ends in its rollback.
+	if _, err := ClaimDelivery(context.Background(), watchedDB{conn, &limited}, Message{DeliveryID: id, AttemptNo: 2}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if !limited {
+		t.Error("the rollback runs without a time limit")
 	}
 }
