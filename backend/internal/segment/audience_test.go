@@ -244,6 +244,18 @@ func TestAllAnyAndEveryone(t *testing.T) {
 	expect(t, conn, noon(t), "all, with istanbul in lower case", filtered(All, spelled, tier), 1)
 }
 
+// The ids come lowest first, whatever order the table holds its rows in.
+func TestTheAudienceComesInTheOrderOfItsIds(t *testing.T) {
+	conn := open(t)
+	add(t, conn,
+		person{id: 3, city: "Ankara"}, person{id: 1, city: "Ankara"}, person{id: 2, city: "İzmir"},
+		person{id: 5, city: "Ankara"}, person{id: 4, city: "Ankara"},
+	)
+	expect(t, conn, noon(t), "everyone", Segment{Scope: Everyone}, 1, 2, 3, 4, 5)
+	ankara := filtered(All, Condition{ID: "c1", Type: Attribute, Field: "city", Operator: In, Values: []string{"Ankara"}})
+	expect(t, conn, noon(t), "in Ankara", ankara, 1, 3, 4, 5)
+}
+
 func TestARuleWithAProblemSelectsNobody(t *testing.T) {
 	conn := open(t)
 	add(t, conn, person{id: 1, city: "İstanbul"})
