@@ -8,3 +8,7 @@ secrets/
 
 # Scratch files for the reviewer (the diff under review).
 .review/
+
+# Installed packages and editor settings.
+node_modules/
+.idea/

@@ -1,25 +1,33 @@
 # CLAUDE.md
 
-Working rules for agents in this repository. There is no product code yet. The reason for each rule is in `DECISIONS.md`.
+Working rules for agents in this repository. `docs/harness.md` explains the parts, `DECISIONS.md` the reasons.
 
 ## Commands
 
-- `make check`: every deterministic check. Run it before calling a change done.
-- `make hooks`: installs the commit hook. Needed once per clone; `make check` fails until it is done.
-- `make precommit`: what the commit hook runs (hygiene, secret scan of staged changes).
+- `make test`: the checks of `backend/` and `frontend/`. Needs Docker and nothing else.
+- `make check`: hygiene, the secret scan and `make test`. Run it before calling a change done.
+- `make hooks`: installs the commit hook, which runs `make precommit` (hygiene, secret scan of staged changes). Needed once per clone; `make check` fails until it is done.
 - `make audit`: known vulnerabilities in the Go modules of `backend/`. Run it after adding or updating a Go module. It needs the network, so it is not part of `make check`.
 
 The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
 
-## Hazards
+## Architecture
 
-Only things an agent actually got wrong here. Each has an entry under "Agent mistakes" in `DECISIONS.md`.
+Not written yet: there is no product code. The first change that adds product code writes this section.
+
+## Working rules
+
+Each comes from a mistake an agent made while the harness was prepared. `docs/harness.md` says where those are recorded.
 
 - A denied tool call is an answer. Do not reach the same thing through a script or another tool.
-- A tool that exits 0 may have checked nothing. gitleaks does this when git cannot read the repository, so `scripts/secret-scan.sh` fails on its error line. Keep that guard. For any new check, break the thing on purpose and see the check fail, for its own reason.
-- Join a check and the step that depends on it with `&&`, and do not pipe the check into a filter first. With `;`, and later with `| grep`, a commit went through after a failed check.
-- Copy commit hashes, versions and digests from command output. One record here named a commit that did not exist.
-- A check that reads the repository through git obeys the repository's own git settings. With `color.ui=always` the secret scan read nothing and printed ok. Override the settings a check depends on, and make it fail when it read nothing.
+- A tool that exits 0 may have checked nothing. `scripts/secret-scan.sh` fails on the scanner's error line for that reason: keep that guard. For any new check, break the thing on purpose and see the check fail, for its own reason.
+- Join a check and the step that depends on it with `&&`, and do not pipe the check into a filter first: the `&&` then tests the filter.
+- Copy commit hashes, versions and digests from command output. Do not type them from memory.
+- A check that reads the repository through git obeys the repository's own git settings. Override the settings it depends on, and make it fail when it read nothing.
+
+## Hazards
+
+Only things an agent got wrong in this project, each with an entry under "Agent mistakes" in `DECISIONS.md`. None yet.
 
 ## Never
 
@@ -27,10 +35,7 @@ Only things an agent actually got wrong here. Each has an entry under "Agent mis
 - Run `git push`, `git commit --no-verify`, `git reset --hard`, `git clean` or `rm -rf`.
 - Call the real Claude API from a test. Model calls go through an interface with a fake implementation; `make` removes `ANTHROPIC_API_KEY` from the environment of every check.
 - Add an allowlist entry to `.gitleaks.toml` or weaken a check without a `DECISIONS.md` entry in the same commit.
-
-## Dependencies
-
-Before adding a package, image, CI action or tool, follow `docs/dependencies.md` and add its line there. `make check` fails on a pinned tool that has no line.
+- Pin a Docker image, CI action or tool without its line in `docs/dependencies.md` (`make check` fails then), or add a package without confirming the five points in that file and committing the lockfile.
 
 ## Review
 
@@ -43,7 +48,7 @@ Before adding a package, image, CI action or tool, follow `docs/dependencies.md`
 
 - a secret or credential is needed;
 - a check fails and the only fix you see is to change the check;
-- the request conflicts with an approved design in `docs/superpowers/specs/`;
+- the request conflicts with a decision in `DECISIONS.md`;
 - a review finding is still unclear after you tried to verify it.
 
 ## Records

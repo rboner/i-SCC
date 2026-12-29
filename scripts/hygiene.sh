@@ -1,6 +1,6 @@
 #!/bin/sh
 # Repository checks that need no language toolchain.
-# Each one guards a rule from CLAUDE.md or the design. All failures are
+# Each one guards a rule from CLAUDE.md. All failures are
 # printed, then the script exits 1.
 set -u
 

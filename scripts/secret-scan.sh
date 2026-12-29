@@ -7,7 +7,7 @@
 # The scanner runs from a pinned Docker image, read-only and without network,
 # so nothing is installed on the host. If it cannot run, or reads nothing
 # although there was something to read, this script fails.
-# The scanner reads what git prints as a diff. README.md, "Limits", lists what
+# The scanner reads what git prints as a diff. docs/harness.md, "Limits", lists what
 # that leaves out.
 set -eu
 

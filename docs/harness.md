@@ -1,0 +1,47 @@
+# Harness
+
+Working rules and check tools for building this project with coding agents.
+
+They were prepared on 2026-12-23, before the case started, in the commits up to the tag `harness-prep`. The tag still holds what was cut on 2026-12-29: the self-test of the check scripts, 16 review records, the acceptance results, and a decision log with 36 decisions and 14 agent mistakes. `git show harness-prep:DECISIONS.md` prints the log.
+
+## How a change meets the parts
+
+1. A session starts. Claude Code loads `CLAUDE.md` and applies the deny list in `.claude/settings.json`.
+2. The work is done. A pinned image or tool needs a line in `docs/dependencies.md`, and a new or updated Go module a run of `make audit`.
+3. `make check` runs hygiene, the secret scan and `make test`.
+4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent, plus the `go-reviewer` or `vue-reviewer` when such files changed. They have no session history, can only read, and reply in the format of `docs/review-contract.md`.
+5. The developer reads the replies and decides on each blocking finding, as `docs/triage.md` says. Only then is code changed.
+6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
+7. CI runs `make check` and `make audit`.
+8. A choice that had an alternative, or a mistake an agent made, gets an entry in `DECISIONS.md`.
+
+## Files
+
+| File | Why it exists |
+| :- | :- |
+| `Makefile` | One place for the commands: `test`, `check`, `precommit`, `hooks`, `audit`. |
+| `scripts/check-backend.sh` | Go checks and the module audit from pinned images, so Go is not installed on the host. |
+| `scripts/check-frontend.sh` | `npm ci` and the frontend's own four check scripts from a pinned Node image. |
+| `scripts/secret-scan.sh` | One pinned secret scanner for the hook and `make check`. It fails when the scan did not happen. |
+| `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool. |
+| `.claude/settings.json` | Denies agents the secret files and the usual destructive commands. |
+| `.claude/agents/` | Three reviewers whose only tools are Read, Grep and Glob. |
+| `.claude/skills/review-change/` | How the working session hands a change to the reviewers. |
+| `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
+| `docs/triage.md` | How the developer decides on a finding. |
+| `docs/dependencies.md` | The rule for adding a dependency, and one line per pinned image or tool. |
+
+## Limits
+
+- Deny rules match the text of a command and the paths given to file tools. They prevent the usual accident. They are not a sandbox.
+- A person can skip the hook with `git commit --no-verify`. CI is the second line.
+- The secret scanner reads what git prints as a diff, with the key formats of its pinned version. It does not scan files that git treats as binary, and its own configuration skips some paths, `package-lock.json` among them.
+- `make frontend` runs whatever the four npm scripts say. It cannot tell a real linter from a script that prints a line, and a script that writes fixes repairs a copy and passes.
+- `make audit` reports a vulnerability only when non-test code can reach the affected function.
+- The check scripts have no tests in this tree. They were tested before the cut, and the tests are at the tag.
+- Nothing forces a review to happen, and a reviewer is an agent. The developer reading the diff is the check that counts.
+
+## Not run yet
+
+- The CI workflow has never run.
+- `make test` has run on a sample Go module and on a sample npm project, not on real product code.
