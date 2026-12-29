@@ -3,7 +3,8 @@
 #
 # Claude reviews a pull request by docs/review-contract.md and posts the reply
 # as comments. It is advice for the developer, not a gate: do not make this job
-# a required check. The API key is only in this workflow, never in `make check`.
+# a required check. Access to the Claude API exists only in this workflow, never
+# in `make check`.
 name: ai-review
 
 on:
@@ -30,8 +31,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    # Removes the API key from the environment of the commands Claude runs. The
-    # action turns this on by itself only for runs that strangers can start.
+      # Lets the job ask GitHub for the identity token that the Claude API
+      # exchanges for an access token.
+      id-token: write
+    # Removes the access token from the environment of the commands Claude
+    # runs. The action turns this on by itself only for runs that strangers
+    # can start.
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
@@ -73,7 +78,13 @@ jobs:
           fi
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # No stored key. The job shows the Claude API GitHub's identity
+          # token and gets a short-lived access token for a service account.
+          # The four ids are repository variables, not secrets.
+          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          anthropic_workspace_id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
           # The workflow token, so the Claude GitHub app is not needed. It has
           # only the permissions of this job.
           github_token: ${{ github.token }}
