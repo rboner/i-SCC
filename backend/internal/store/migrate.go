@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -45,7 +46,13 @@ func migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) (err error) {
 		return fmt.Errorf("take the migration lock: %w", err)
 	}
 	defer func() {
-		if _, unlockErr := conn.Exec(ctx, "select pg_advisory_unlock($1)", migrationLock); unlockErr != nil {
+		// The caller's context may have ended by now, and a call with an ended
+		// context is refused before it is sent. The lock has to go all the
+		// same, or everyone else waits until this connection is closed. So
+		// the unlock gets a context that the caller cannot end.
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, unlockErr := conn.Exec(unlockCtx, "select pg_advisory_unlock($1)", migrationLock); unlockErr != nil {
 			err = errors.Join(err, fmt.Errorf("release the migration lock: %w", unlockErr))
 		}
 	}()

@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -331,4 +332,41 @@ func TestTheDatabaseRefusesWhatTheCodeMustNotWrite(t *testing.T) {
 	refused(t, conn, checkViolation, "a customer who has spent less than nothing", spend, 21, -1)
 	refused(t, conn, checkViolation, "a purchase of less than nothing", amount, -1)
 	refused(t, conn, checkViolation, "a model call with attempt 0", call, 0)
+}
+
+// cancelOnOpen ends a context at the moment migrate starts to read the files:
+// after it has taken the lock, and before it gives it back.
+type cancelOnOpen struct {
+	fs.FS
+	cancel func()
+}
+
+func (f cancelOnOpen) Open(name string) (fs.File, error) {
+	f.cancel()
+	return f.FS.Open(name)
+}
+
+// A caller whose context ends in the middle must not leave with the lock:
+// every other process would wait for it until that connection is closed.
+func TestTheLockIsReleasedWhenTheContextEnds(t *testing.T) {
+	other := openEmpty(t)
+	conn := openEmpty(t)
+	files := fstest.MapFS{"0001_a.sql": file("create table a (id int);")}
+	if err := migrate(context.Background(), conn, files); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The outcome of this call does not matter here, only what it leaves.
+	err := migrate(ctx, conn, cancelOnOpen{FS: files, cancel: cancel})
+	t.Logf("migrate with a context that ends: %v", err)
+
+	var free bool
+	if err := other.QueryRow(context.Background(), "select pg_try_advisory_lock($1)", migrationLock).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
+	if !free && !conn.IsClosed() {
+		t.Fatal("the connection is open and still holds the migration lock")
+	}
 }
