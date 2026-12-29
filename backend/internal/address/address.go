@@ -24,7 +24,8 @@ func Email(raw string) (normal string, ok bool) {
 // Phone returns the normal form of a phone number: digits only, starting with
 // the country code. A Turkish mobile number written without its country code
 // gets it: "0532 123 45 67" and "532 123 45 67" both become "905321234567".
-// Any other number has to come with its country code and is kept as it is.
+// Any other number has to come with its country code and is kept as it is;
+// only for Turkey is a 0 between the country code and the number removed.
 // ok is false when what is left is not a number of a plausible length.
 //
 // The normal form has no "+", so one thing is lost: a foreign number of
@@ -49,6 +50,12 @@ func Phone(raw string) (normal string, ok bool) {
 		case len(normal) == 10 && strings.HasPrefix(normal, "5"):
 			normal = "90" + normal
 		}
+	}
+	// "+90 (0532) 123 45 67": the country code and, after it, the 0 that is
+	// only dialled inside the country. No Turkish number has a 0 there, so
+	// it goes. Left in, one phone would be stored as two addresses.
+	if strings.HasPrefix(normal, "900") {
+		normal = "90" + normal[3:]
 	}
 	// No country code starts with 0. With its country code a number has at
 	// most 15 digits, and none that could receive a message has fewer than 8.
