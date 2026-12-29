@@ -6,7 +6,6 @@
 # neither Node nor the tools have to be installed on the host:
 #   npm ci, then the npm scripts format:check, lint, typecheck and test.
 # The npm download cache lives in the Docker volume harness-npm-cache.
-# scripts/selftest.sh has the cases for this script.
 set -eu
 
 IMAGE='node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e'
