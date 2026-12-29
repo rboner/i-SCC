@@ -1,5 +1,5 @@
-# UNTESTED. This repository has no remote, so this workflow has never run.
-# README.md, section "Untested", says what to verify on its first run.
+# NOT RUN YET. docs/harness.md, section "Not run yet", says what to verify on
+# the first run.
 name: check
 
 on:

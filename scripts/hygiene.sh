@@ -41,9 +41,13 @@ else
   bad "CLAUDE.md is missing"
 fi
 
-# The agent deny list still covers .env. This is a text search: it does not
-# notice broken JSON, which Claude Code reports by itself when a session starts.
-grep -q -F '"Read(.env)"' .claude/settings.json 2>/dev/null ||
+# The agent deny list still covers .env. Only the "deny" list is read, so an
+# entry that moved to "allow" or "ask" does not count. This is a text search:
+# it does not notice broken JSON, which Claude Code reports by itself when a
+# session starts.
+tr -d '\n' 2>/dev/null <.claude/settings.json |
+  sed -n 's/.*"deny"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' |
+  grep -q -F '"Read(.env)"' ||
   bad ".claude/settings.json no longer denies Read(.env)"
 
 # Every agent in .claude/agents/ is a read-only reviewer that points to the one

@@ -2,7 +2,7 @@
 
 Working rules and check tools for building this project with coding agents.
 
-They were prepared on 2026-12-23, before the case started, in the commits up to the tag `harness-prep`. The tag still holds what was cut on 2026-12-29: the self-test of the check scripts, 16 review records, the acceptance results, and a decision log with 36 decisions and 14 agent mistakes. `git show harness-prep:DECISIONS.md` prints the log.
+They were prepared on 2026-12-23, before the case started, in the commits up to the tag `harness-prep` (commit `51016e0`). That commit still holds what was cut on 2026-12-29: the self-test of the check scripts, 16 review records, the acceptance results, and a decision log with 36 decisions and 14 agent mistakes. `git show 51016e0:DECISIONS.md` prints the log.
 
 ## How a change meets the parts
 
@@ -43,5 +43,5 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 
 ## Not run yet
 
-- The CI workflow has never run.
+- The CI workflow has never run. On its first run, confirm four things: the job has Docker, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it downloads the Go, linter and Node images and builds with a cold cache. The `make audit` step has never run there either.
 - `make test` has run on a sample Go module and on a sample npm project, not on real product code.

@@ -27,7 +27,9 @@ Each comes from a mistake an agent made while the harness was prepared. `docs/ha
 
 ## Hazards
 
-Only things an agent got wrong in this project, each with an entry under "Agent mistakes" in `DECISIONS.md`. None yet.
+Only things an agent got wrong in this project, each with an entry under "Agent mistakes" in `DECISIONS.md`.
+
+- A relative `cd` obeys `CDPATH` and prints the folder it entered. In a script, write `CDPATH= cd ...` when the result is used.
 
 ## Never
 

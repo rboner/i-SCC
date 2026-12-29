@@ -4,7 +4,7 @@ Dated choices for this project: what was decided, why, and what else was conside
 
 ## Harness
 
-The working rules and check tools were prepared on 2026-12-23, before the case started, in the commits up to the tag `harness-prep`. The full record of that work is at that tag: `git show harness-prep:DECISIONS.md` prints 36 decisions and 14 agent mistakes, each with its reason. What still holds:
+The working rules and check tools were prepared on 2026-12-23, before the case started, in the commits up to the tag `harness-prep` (commit `51016e0`). The full record of that work is in that commit: `git show 51016e0:DECISIONS.md` prints 36 decisions and 14 agent mistakes, each with its reason. What still holds:
 
 - Secret scan: gitleaks 8.30.1 from a pinned Docker image, in the commit hook and in `make check`. It fails when the scanner read nothing.
 - No toolchain on the host: Go, the Go linter and Node run from Docker images pinned by digest.
@@ -21,13 +21,13 @@ The working rules and check tools were prepared on 2026-12-23, before the case s
 The case brief asks for `make test` with nothing but Docker on the machine, and prefers little and correct documentation to much. The developer answered twelve questions, one decision each:
 
 - `make test` is added and `make check` stays as the development command. Alternative: one command for both.
-- The settings check uses a text search, so the host needs no `jq`. Cost: it does not notice broken JSON.
+- The settings check uses a text search of the `deny` list, so the host needs no `jq`. Cost: it does not notice broken JSON.
 - The self-test of the check scripts is not kept in the tree. Cost: a changed script has no test here. Alternative: a shortened self-test.
 - Findings are decided by the developer in the session. There are no per-change record files. Reason: the raw session records are handed in anyway, and the brief wants to see the developer's own judgement there.
 - All three reviewers stay. The developer chose this against the recommendation to drop the Vue reviewer, which had found nothing extra in its test runs.
 - `docs/dependencies.md` requires a line only for pinned images and tools. Packages are covered by the lockfile and `make audit`.
 - This file starts new, with the short summary above.
-- The CI workflow stays and has to be made green after the first push.
+- The CI workflow stays and has to be made green after the first push. The tag `harness-prep` has to be pushed by name: a branch push does not send it.
 - An AI review job in CI is still wanted. The developer chose this against the recommendation to drop it. Not written yet: it needs a credential and a spending limit.
 - The project repository starts from this repository's history, so the preparation is visible with its real dates. Alternatives: one import commit with a link to a public practice repository, or the same without a link.
 - The five rules from the preparation stay in `CLAUDE.md` as working rules. The hazards list of this project starts empty.
@@ -35,6 +35,12 @@ The case brief asks for `make test` with nothing but Docker on the machine, and 
 
 Also on that day: `make test` no longer needs git, because the two area scripts find the repository from their own location.
 
+The review of the cut reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch before it went into `main`.
+
 ## Agent mistakes
 
-None yet in this project. The 14 from the preparation are at the tag.
+The 14 from the preparation are in the commit named above.
+
+### 2026-12-29 A relative `cd` let both area checks pass without checking
+
+To take git out of `make test`, the agent replaced `git rev-parse --show-toplevel` with `cd "$(dirname "$0")/.."` in the two area scripts. With `CDPATH` exported, that `cd` may enter another folder and prints where it went, so `top` was wrong: the script printed "no checks yet" and exited 0 while `backend/` existed. The agent had broken four things on purpose to test the change, and none of them was the environment of the shell. Both reviewers found the fault by reading, and a run confirmed it. Fix: `CDPATH= cd ...` in both scripts. The line under "Hazards" in `CLAUDE.md` is the rule.

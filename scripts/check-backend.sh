@@ -35,7 +35,9 @@ case $mode in
 esac
 
 # The repository is the folder above this script, so `make test` needs no git.
-top=$(cd "$(dirname "$0")/.." && pwd -P)
+# CDPATH is emptied for this one command: with it set, a relative cd may
+# enter another folder and prints where it went, and $top would hold that.
+top=$(CDPATH= cd "$(dirname "$0")/.." && pwd -P)
 dir=$top/backend
 
 if [ ! -d "$dir" ]; then

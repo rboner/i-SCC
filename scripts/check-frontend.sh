@@ -12,7 +12,9 @@ IMAGE='node:22.24.0-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6db
 STEPS='format:check lint typecheck test'
 
 # The repository is the folder above this script, so `make test` needs no git.
-top=$(cd "$(dirname "$0")/.." && pwd -P)
+# CDPATH is emptied for this one command: with it set, a relative cd may
+# enter another folder and prints where it went, and $top would hold that.
+top=$(CDPATH= cd "$(dirname "$0")/.." && pwd -P)
 dir=$top/frontend
 
 if [ ! -d "$dir" ]; then
@@ -50,7 +52,7 @@ docker run --rm \
     done
   ' || rc=$?
 if [ "$rc" -ne 0 ]; then
-  echo "frontend: FAIL: a frontend check failed (exit $rc). The last \"npm run\" line above says which. If there is none, check that Docker is running." >&2
+  echo "frontend: FAIL: a frontend check failed (exit $rc). The last \"npm run\" line above says which step. If nothing above names a cause, check that Docker is running." >&2
   exit 1
 fi
 echo "frontend: ok ($STEPS)"
