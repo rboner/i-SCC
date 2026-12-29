@@ -63,7 +63,7 @@ The developer named no spending limit, so the agent chose the rest. Each line is
 
 The review of this job reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch.
 
-Not run yet: there is no pushed repository and no pull request to try it on.
+The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a second after the session started, with no call to the model. The cause was in the job: with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` on, Claude Code isolates the commands it runs and does not start without bubblewrap, and the action installs bubblewrap only for runs that strangers can start. The session that wrote the plan found this and reproduced it in a container; the action's own file and the log of a failed run, where that step is skipped, agree with it. Fix, asked for by the developer: a first step that installs bubblewrap and socat, as the action's step does. Alternative: the setting off, which leaves the key in the environment of every command.
 
 ### 2026-12-29 The services, the queues and three proofs
 
@@ -125,3 +125,7 @@ The review of the first fix found that a second run passes the check while the f
 ### 2026-12-29 A spending limit per API key was stated from memory
 
 The same change said in `docs/harness.md` that a monthly limit is set for the API key. The documentation says it is set for an organisation or a workspace. The reviewer listed the sentence as not checked, and the agent then read the documentation. Fix: the sentence is corrected. Rule: a statement about a product is checked in its documentation before it is written down.
+
+### 2026-12-30 The agent looked for the failure of the AI review in the key
+
+The AI review job failed before the model answered, and its log hid the reason. The agent of this session told the developer that the cause was probably the key or the credit of its workspace, and the developer checked a key that was fine. The agent had read in `docs/harness.md` that the job might have to install bubblewrap, and had seen in the debug log how the action treats the scrub setting, and followed neither. The session that wrote the plan ran Claude Code with that setting in a container and got the message that names bubblewrap. Rule: when a log hides the reason, reproduce the failing program outside the place that hides it, before pointing at a credential.

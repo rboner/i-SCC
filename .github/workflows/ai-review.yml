@@ -31,10 +31,25 @@ jobs:
       contents: read
       pull-requests: write
     # Removes the API key from the environment of the commands Claude runs. The
-    # action turns this on by itself only for runs that strangers can start.
+    # action turns this on by itself only for runs that strangers can start,
+    # and only then does it install what the setting needs. The first step
+    # below installs it for this job.
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
+      # With the setting above Claude Code runs every command in an isolated
+      # process, and does not start at all when bubblewrap is missing. This is
+      # the step "Install subprocess isolation dependencies" of the action,
+      # which the action skips for this job.
+      - name: Install what the isolation of commands needs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          # Ubuntu 24.04 and later keep a process without privileges from
+          # creating a user namespace, which bubblewrap does.
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The head of the branch, not its merge with main, so that line
