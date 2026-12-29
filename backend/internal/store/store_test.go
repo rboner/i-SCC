@@ -324,6 +324,8 @@ func TestTheDatabaseRefusesWhatTheCodeMustNotWrite(t *testing.T) {
 	refused(t, conn, checkViolation, "a customer who has spent less than nothing", spend, 21, -1)
 	refused(t, conn, checkViolation, "a purchase of less than nothing", amount, -1)
 	refused(t, conn, checkViolation, "a model call with attempt 0", call, 0)
+	refused(t, conn, uniqueViolation, "a second consent row for one phone", consent, "sms", "905321110001")
+	refused(t, conn, uniqueViolation, "a second consent row for one e-mail address", consent, "email", "one@example.com")
 }
 
 // cancelOnOpen ends a context at the moment migrate starts to read the files:
@@ -384,11 +386,33 @@ func TestMigrateWaitsForTheLock(t *testing.T) {
 	}
 }
 
+// Files that are new together are applied in the order of their names: each
+// one builds on the ones before it.
+func TestNewMigrationsAreAppliedInTheOrderOfTheirNames(t *testing.T) {
+	conn := openEmpty(t)
+	files := fstest.MapFS{
+		"0001_a.sql": file("create table a (id int);"),
+		"0002_b.sql": file("alter table a add column b int;"),
+		"0003_c.sql": file("alter table a rename column b to c;"),
+	}
+	if err := migrate(context.Background(), conn, files); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	// names returns them sorted.
+	columns := names(t, conn, "select column_name from information_schema.columns where table_name = 'a'")
+	if got := strings.Join(columns, ","); got != "c,id" {
+		t.Fatalf("table a has the columns %s, want c and id", got)
+	}
+}
+
 // What the lock is for: several processes start at the same moment on an
 // empty database, and each calls Migrate. All of them have to succeed, and
 // every file has to be applied once.
 func TestSeveralProcessesCanMigrateAtTheSameMoment(t *testing.T) {
-	ctx := context.Background()
+	// If one of them keeps the lock, the others wait for it. The limit ends
+	// that wait with an error, so this test fails and does not hang.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	url := testdb.New(t)
 
 	const processes = 6
