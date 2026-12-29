@@ -13,9 +13,11 @@ create table customers (
     first_name         text,
     last_name          text not null,
     -- An address is stored in its normal form (package address) or not at
-    -- all. The checks catch a writer that forgot to normalise.
-    email              text check (email <> '' and email = lower(btrim(email))),
-    phone              text check (phone ~ '^[0-9]+$'),
+    -- all. The checks are a second net for a writer that forgot to
+    -- normalise. They hold the shape of the normal form, not all of it: a
+    -- Turkish number without its country code, 5321110001, still passes.
+    email              text check (email = lower(email) and email ~ '^[^[:space:]@]+@[^[:space:]@]+$'),
+    phone              text check (phone ~ '^[1-9][0-9]{7,14}$'),
     city               text,
     birth_date         date not null,
     language           text not null,
@@ -43,11 +45,11 @@ create table channel_consents (
     allowed    boolean not null,
     changed_at timestamptz not null default now(),
     primary key (channel, address),
-    -- The same normal forms as customers.phone and customers.email.
+    -- The same shapes as customers.phone and customers.email.
     check (
         case channel
-            when 'sms' then address ~ '^[0-9]+$'
-            else address <> '' and address = lower(btrim(address))
+            when 'sms' then address ~ '^[1-9][0-9]{7,14}$'
+            else address = lower(address) and address ~ '^[^[:space:]@]+@[^[:space:]@]+$'
         end
     )
 );
