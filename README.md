@@ -2,7 +2,7 @@
 
 A marketer writes a campaign request in plain language. The system is meant to turn it into an audience and into SMS and e-mail texts with Claude, wait for a person to approve them, send the messages through a queue to a mock provider, and show the state of every message.
 
-**State on 2026-12-29: the first step.** What exists is the two services, the queues in the broker and four tests against a real RabbitMQ. There is no API, no worker, no mock provider and no frontend yet.
+**State on 2026-12-29: the first step.** What exists is the two services, the queues in the broker and five tests against a real RabbitMQ. There is no API, no worker, no mock provider and no frontend yet.
 
 ## Run
 
@@ -26,19 +26,19 @@ make test
 make check
 ```
 
-`make hooks` installs the commit hook and is needed once per clone. `make test` runs the checks of `backend/` and needs only Docker: it starts a RabbitMQ of its own for the Go tests, without a port on the host, and removes it afterwards. `make check` adds hygiene and the secret scan, and fails until `make hooks` has been run.
+`make hooks` installs the commit hook and is needed once per clone. `make test` runs the checks of `backend/` and needs only Docker: it starts a RabbitMQ of its own for the Go tests, without a port on the host, and removes it afterwards. One run at a time on a machine: a second one stops with a message. `make check` adds hygiene and the secret scan, and fails until `make hooks` has been run.
 
 ## What exists
 
 - `compose.yaml`: PostgreSQL and RabbitMQ, each pinned by digest and with a healthcheck. RabbitMQ has a fixed host name and a volume, so its queues outlive the container.
 - `backend/internal/broker`: `Declare` creates two exchanges and, for each of the channels `sms` and `email`, three quorum queues: `send`, `retry` and `dlq`. It can be run again. `DeliverAt` builds the header that makes a queue hold a message until a point in time.
-- `backend/internal/broker/broker_test.go`: `Declare` twice, and every routing key reaches its queue. Then the three things the sending design relies on: a message published for three seconds later does not arrive earlier, on a queue with a single active consumer; a message a consumer rejects reaches the dead-letter queue; the delivery time arrives as a 64-bit number.
+- `backend/internal/broker/broker_test.go`: `Declare` twice, and every routing key reaches its queue. The broker holds every exchange and queue with the designed arguments. Then the three things the sending design relies on: a message published for three seconds later does not arrive earlier, on a queue with a single active consumer; a message a consumer rejects reaches the dead-letter queue; the delivery time arrives as a 64-bit number.
 
 ## Known limits
 
 - Nothing uses PostgreSQL yet.
 - One RabbitMQ node keeps its messages on disk, but it is not highly available.
-- Five queue arguments have no test yet. Each was removed once, and every test still passed: `x-single-active-consumer`, `x-max-length`, `x-delivery-limit` on the work queues and on the dead-letter queues, and `x-dead-letter-strategy` together with `x-overflow`.
+- The queue arguments are tested by letting the broker compare them with the designed ones. What most of them do is not tested yet: no test puts two consumers on one queue, fills a queue, or drives a message past its delivery limit.
 - The credentials in `compose.yaml` are development defaults. PostgreSQL publishes no port, and RabbitMQ only its management UI on 127.0.0.1.
 
 ## How it is built

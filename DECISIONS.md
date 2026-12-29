@@ -81,7 +81,16 @@ What the three proofs showed on RabbitMQ 4.4.2, in `backend/internal/broker/brok
 2. A message that a consumer rejected reached the dead-letter queue of its channel.
 3. The delivery time arrived at the consumer as an `int64`. Written as a Go `int` it arrived as a negative `int32`, at once.
 
-Broken on purpose, each once: without the dead-letter exchange proof 2 fails; with an `int` delivery time proofs 1 and 3 fail; without `TEST_AMQP_URL` all four tests fail; a classic queue is refused by the broker, because the other arguments only exist for quorum queues. Not caught by any test: a queue without `x-single-active-consumer`, without `x-max-length`, without `x-delivery-limit` (either kind of queue), or without `x-dead-letter-strategy` and `x-overflow`.
+Broken on purpose, each once: without the dead-letter exchange proof 2 fails; with an `int` delivery time proofs 1 and 3 fail; without `TEST_AMQP_URL` all four tests fail; a classic queue is refused by the broker, because the other arguments only exist for quorum queues. At first no test caught a queue without `x-single-active-consumer`, without `x-max-length`, without `x-delivery-limit` (either kind of queue), or without `x-dead-letter-strategy` and `x-overflow`.
+
+The review reported two blocking findings, and a run confirmed both. The developer accepted both, and they were fixed on the same branch:
+
+- The untested arguments, reported by both reviewers. A test now declares every exchange and queue again with the designed arguments written out in the test, and the broker refuses a declaration that differs in one of them. Each of the arguments above was removed or changed once more, and the test failed each time, as it did for an exchange that was not durable. It shows that an argument is set, not what it does. Alternative, from the other reviewer: compare the Go tables with literals, without the broker.
+- Two overlapping `make test` runs: the second is under "Agent mistakes" below. Alternative: a project name per run, which lets two runs go at once but needs a way to clean up after a killed one.
+
+### 2026-12-29 Every document stays in English
+
+The plan had `README.md` and this file in Turkish, because the brief is Turkish. Asked on that day, the developer first chose a mix and then English for everything. Alternative: those two files in Turkish.
 
 ## Agent mistakes
 
@@ -94,6 +103,10 @@ To take git out of `make test`, the agent replaced `git rev-parse --show-topleve
 ### 2026-12-29 The first AI review job could have posted the API key
 
 The agent wrote the job with the allow rules `Bash(gh pr view:*)` and `Bash(gh pr comment:*)`, with the API key in the environment of every command, and with the comments of the pull request in reach. On a public repository a stranger's comment could then have asked the session to post its environment. The agent had thought only about text written by the author of the pull request. The reviewer found it by reading the action's files; no run was possible. Fix: the comments are not read, the key is removed from the environment of commands, and `docs/harness.md` names what is left of the risk. Rule: an allow rule that ends in `:*` allows every argument, so for a session that holds a secret, ask what any argument could send out.
+
+### 2026-12-29 A second test run removed the broker of the first
+
+The agent gave the test broker a fixed compose project name, `scc-test`, and let every run begin by removing whatever carried that name, so that a killed run could not block the next. It did not record the alternative, a name per run. It broke the change on purpose in several ways (a broker that never becomes healthy, an interrupt in the middle of a run, tests without the broker's address), and none of them was a second run at the same time. The reviewer found the fault by reading. A run confirmed it: the first of two overlapping runs failed on correct code, with a message that blamed Docker. It then happened unplanned, when a `make test` that the agent had not started ran at the same time as its own. Fix: the script looks for a test broker first, stops with a message when one exists and removes nothing; its cleanup trap is set only after that. What is left: two runs that start within the same second. Rule: when a check creates something under a fixed name, run it twice at once before calling it done.
 
 ### 2026-12-29 A spending limit per API key was stated from memory
 
