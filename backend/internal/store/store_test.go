@@ -9,8 +9,10 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -368,5 +370,73 @@ func TestTheLockIsReleasedWhenTheContextEnds(t *testing.T) {
 	}
 	if !free && !conn.IsClosed() {
 		t.Fatal("the connection is open and still holds the migration lock")
+	}
+}
+
+// While one process migrates, another waits. Here a second connection holds
+// the lock, as a migrating process would, and migrate must not get past it.
+func TestMigrateWaitsForTheLock(t *testing.T) {
+	holder := openEmpty(t)
+	conn := openEmpty(t)
+	exec(t, holder, "select pg_advisory_lock($1)", migrationLock)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	err := migrate(ctx, conn, fstest.MapFS{"0001_a.sql": file("create table a (id int);")})
+	if err == nil {
+		t.Fatal("migrate went on although another connection holds the migration lock")
+	}
+	if got := names(t, holder, "select table_name from information_schema.tables where table_schema = 'public'"); len(got) != 0 {
+		t.Fatalf("migrate created %v without the lock", got)
+	}
+}
+
+// What the lock is for: several processes start at the same moment on an
+// empty database, and each calls Migrate. All of them have to succeed, and
+// every file has to be applied once.
+func TestSeveralProcessesCanMigrateAtTheSameMoment(t *testing.T) {
+	ctx := context.Background()
+	first := openEmpty(t)
+
+	const processes = 6
+	conns := []*pgx.Conn{first}
+	for len(conns) < processes {
+		conn, err := pgx.Connect(ctx, os.Getenv("TEST_DATABASE_URL"))
+		if err != nil {
+			t.Fatalf("connect to PostgreSQL: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(ctx); err != nil {
+				t.Errorf("close the connection: %v", err)
+			}
+		})
+		conns = append(conns, conn)
+	}
+
+	errs := make([]error, processes)
+	var start, done sync.WaitGroup
+	start.Add(1)
+	for i, conn := range conns {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			start.Wait()
+			errs[i] = Migrate(ctx, conn)
+		}()
+	}
+	start.Done()
+	done.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("process %d: %v", i, err)
+		}
+	}
+	files, err := embedded.ReadDir("migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(t, first, "select name from schema_migrations"); len(got) != len(files) {
+		t.Fatalf("schema_migrations records %v, want one line for each of the %d files", got, len(files))
 	}
 }
