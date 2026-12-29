@@ -111,3 +111,20 @@ jobs:
             --max-turns 20
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*)"
+      # The action hides everything the session printed. When the job fails,
+      # say why the session ended, and nothing else of it.
+      - name: Say why the review failed
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/claude-execution-output.json"
+          if [ ! -f "$log" ]; then
+            echo "The action left no execution log at $log."
+            exit 0
+          fi
+          jq -r -s '
+            flatten(1) | map(select(type == "object" and .type == "result")) | last
+            | if . == null then "The execution log has no result message."
+              else "terminal_reason: \(.terminal_reason // "-")",
+                   "api_error_status: \(.api_error_status // "-")",
+                   "result: \((.result // "-") | tostring | .[0:300])"
+              end' "$log"
