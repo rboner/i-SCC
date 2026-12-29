@@ -143,6 +143,8 @@ jq -e '.grant_type == "urn:ietf:params:oauth:grant-type:jwt-bearer" and .asserti
   and .service_account_id == "svac_test" and .workspace_id == "wrkspc_test"' \
   "$FAKE/exchange.json" > /dev/null || fail "the exchange was not asked for as expected"
 grep -q -F "authorization: Bearer ACCESS-TEST" "$FAKE/headers" || fail "the request did not carry the access token"
+grep -q -x -F "anthropic-version: 2023-06-01" "$FAKE/headers" || fail "the request did not name the version of the API"
+grep -q -x -F "anthropic-beta: server-side-fallback-2026-07-01" "$FAKE/headers" || fail "the request did not ask for the beta that \"fallbacks\" needs"
 want_printed "::add-mask::JWT-TEST"
 want_printed "::add-mask::ACCESS-TEST"
 want_request '.model == "claude-test" and .max_tokens == 16000 and .fallbacks == "default" and .output_config.effort == "high"'

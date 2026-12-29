@@ -5,7 +5,8 @@
 # network; the test uses stand-ins for curl and gh.
 #
 # The first run builds a small image from the pinned base below and needs the
-# network for that. Docker keeps the image, so later runs do not.
+# network for that. Docker keeps its layers, and a later run reuses them. A
+# later run with the network off was not tried.
 set -eu
 
 IMAGE='alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e'
