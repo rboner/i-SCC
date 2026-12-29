@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -66,5 +68,23 @@ func TestMigrateThenSeedFillsAnEmptyDatabase(t *testing.T) {
 	said("migrate")
 	if got := said("seed"); !strings.Contains(got, "nothing was added") {
 		t.Errorf("the second seed said %q, want it to say that nothing was added", got)
+	}
+}
+
+// main itself, in a process of its own: a failure has to end with exit code 1.
+// With 0, compose would take a failed migrate for a finished one and start
+// the seed after it. The test is the Go reviewer's.
+func TestAFailureExitsWithOne(t *testing.T) {
+	if os.Getenv("SCC_TEST_MAIN") == "1" {
+		os.Args = []string{"scc", "migrate"}
+		main()
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestAFailureExitsWithOne$")
+	cmd.Env = append(os.Environ(), "SCC_TEST_MAIN=1", "DATABASE_URL=")
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("scc migrate without DATABASE_URL ended with %v, want exit code 1", err)
 	}
 }
