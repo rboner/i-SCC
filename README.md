@@ -2,7 +2,7 @@
 
 A marketer writes a campaign request in plain language. The system is meant to turn it into an audience and into SMS and e-mail texts with Claude, wait for a person to approve them, send the messages through a queue to a mock provider, and show the state of every message.
 
-**State on 2026-12-29: two steps.** What exists is the two services, the database schema for customers, consent, campaigns and reviews, the queues in the broker, and tests against a real PostgreSQL and a real RabbitMQ. There is no API, no worker, no mock provider and no frontend yet.
+**State on 2026-12-30: three steps.** What exists is the two services, the database schema for customers, consent, campaigns and reviews, a seed of 5,000 made-up customers, the queues in the broker, and tests against a real PostgreSQL and a real RabbitMQ. There is no API, no worker, no mock provider and no frontend yet.
 
 ## Run
 
@@ -12,7 +12,7 @@ Needs Docker with Compose, GNU Make and git. No `.env` file is needed.
 docker compose up
 ```
 
-Starts PostgreSQL 18.7 and RabbitMQ 4.4.2. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows no queues yet: a process declares them when it starts, and so far only the tests do.
+Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend, and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows no queues yet: a process declares them when it starts, and so far only the tests do.
 
 ```bash
 make hooks
@@ -35,10 +35,27 @@ make check
 - `backend/internal/broker/broker_test.go`: `Declare` twice, and every routing key reaches its queue. The broker holds every exchange and queue with the designed arguments. Then the three things the sending design relies on: a message published for three seconds later does not arrive earlier, on a queue with a single active consumer; a message a consumer rejects reaches the dead-letter queue; the delivery time arrives as a 64-bit number.
 - `backend/internal/store`: the schema as SQL files in `migrations/`, and `Migrate`, which applies each file once, in order, and refuses a file that was changed after it was applied. The first file has the tables for customers, consent, campaigns, segment and content versions, reviews and model calls, and the view `channel_reach`: for every customer and channel the address, and why it cannot be used, or nothing when it can.
 - `backend/internal/address`: the one form in which an e-mail address or a phone number is stored. The database checks the shape of that form on its side, as a second net: it does not catch everything the code would.
+- `backend/internal/catalog`: the values an attribute or an event can have, listed below.
+- `backend/internal/seed`: 5,000 made-up customers with their consent and about 26,000 events, the same rows on every run. Only the dates of the events follow the day of the seed. On purpose there are customers without a first name, a city, a phone or an e-mail address, a few very long names, 61 phones that two customers share, and three groups for the rule "added to the cart and did not buy".
+- `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate` and `seed`, in an image that holds nothing else.
+
+## The catalogue
+
+The seed writes only these values, and the rules that select an audience will accept only these.
+
+| Attribute | Values |
+| :- | :- |
+| City | İstanbul, Ankara, İzmir, Bursa, Antalya, Adana, Konya, Gaziantep, Kayseri, Eskişehir |
+| Category of an event | elektronik, giyim, ayakkabı, ev ve yaşam, kozmetik, spor |
+| Loyalty tier | standard, silver, gold, platinum |
+| Language | tr, en |
+
+One audience is kept small on purpose, for a demonstration that should stay small: silver members in Ankara and İzmir reach 305 addresses by SMS and 322 by e-mail.
 
 ## Known limits
 
-- `docker compose up` starts an empty database. The schema is a set of SQL files that the tests apply; no process applies it yet.
+- `docker compose up --wait` ends with an error although everything started: `seed` is a service that exits, and no service depends on it yet. Plain `docker compose up` and `docker compose up --detach` are not affected.
+- The image holds the binary and nothing else: no certificates and no time zone data. Both come with the first code that needs them.
 - The schema has eight of the eleven planned tables. The three of the sending path come with the sending step.
 - One RabbitMQ node keeps its messages on disk, but it is not highly available.
 - The queue arguments are tested by letting the broker compare them with the designed ones. What most of them do is not tested yet: no test puts two consumers on one queue, fills a queue, or drives a message past its delivery limit.

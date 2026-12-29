@@ -135,6 +135,21 @@ The fixes were reviewed as a change of their own. Both reviewers found that the 
 
 This departs from `docs/triage.md` and from the "Review" section of `CLAUDE.md`, which say that no code is changed for a finding before the developer has decided on it. The agent wrote the fixes first and put them up for the decision, in a pull request that changes nothing until it is merged. Its reason was the developer's instruction not to stop unless something is critical and to settle things in review. That instruction does not name the triage rule, so this is the agent's reading, and a reviewer pointed that out. The developer has to confirm or reject it; until then the rule in `CLAUDE.md` stands as written.
 
+### 2026-12-30 The seed, the catalogue, the first binary and its image
+
+The third step. The plan asks for 5,000 made-up customers from a fixed start, events that follow the day of the seed, shared phones, missing names and cities, long names, and one audience of about 300 per channel that needs only attributes (`docs/design-plan.md`, section 6). The agent chose the rest, and each line is open to change:
+
+- The values of the catalogue, which `README.md` lists. Cities and categories are stored under their Turkish names, loyalty tiers and languages under short English keys. Synonyms and spellings are left for the step that reads them, the rules. Alternative: Turkish names for the tiers too.
+- The customers do not depend on the day of the seed, only the events do: birth dates and consent dates are counted from 2026-12-29. So two people who seed on different days have the same customers.
+- The shares of cities and tiers are set so that the small audience, silver members in Ankara and İzmir, reaches about 300 addresses per channel: 305 by SMS and 322 by e-mail in a run. A test holds it between 250 and 350.
+- The seed writes every address through the package `address` and stops with a panic if that package refuses one: such an address is a fault in the seed's own code, not in its input.
+- One binary, `scc`, whose first argument chooses what it does, as the plan says. `migrate` and `seed` are two commands, and `compose.yaml` runs them as two services that exit, one after the other. Alternative: the API migrates when it starts. The image has no shell, so one service cannot run two commands.
+- The image is built from the pinned Go image into an empty one: the binary, no certificates, no time zone data. Both are added when code needs them. The hygiene check reads the base images of a Dockerfile, so the pin there cannot differ from the documented one.
+- Every test that needs PostgreSQL gets a database of its own, created and dropped by `internal/testdb`. Reason: the tests of different packages run at the same time. Alternative: run the packages one after another.
+- `docker compose up --wait` ends with an error at this stage, because `seed` exits and nothing depends on it. It is written down as a limit and goes away with the first service that depends on the seed.
+
+Broken on purpose, each once, and a test failed for that reason: a seed that depends on the clock; a seed that runs again on a full database; events that do not follow the day; fewer silver members; no shared phones; a phone stored without its country code; no long names; a `seed` command that does nothing; an unknown command that is accepted; no check for `DATABASE_URL`. For the hygiene check: a Dockerfile with another digest, and one with a tag and no digest.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
