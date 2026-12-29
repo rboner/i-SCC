@@ -51,6 +51,26 @@ jobs:
         run: |
           mkdir -p .review
           printf 'Title: %s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > .review/request.md
+      # With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set, Claude Code does not start
+      # unless bubblewrap is installed, and the action installs it only for
+      # runs that strangers can start. So this job installs what the action
+      # would, the same way.
+      - name: Install what removing the key from the environment needs
+        run: |
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq &&
+              sudo apt-get install -y --no-install-recommends bubblewrap socat &&
+              break
+            echo "apt-get attempt $attempt failed"
+            sleep 5
+          done
+          # Fails here, with a clear line, when the installation did not work.
+          bwrap --version
+          # Ubuntu 24.04 and later stop unprivileged user namespaces through
+          # AppArmor, and bubblewrap needs them.
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
