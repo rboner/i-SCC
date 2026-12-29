@@ -20,10 +20,10 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 | File | Why it exists |
 | :- | :- |
 | `Makefile` | One place for the commands: `test`, `check`, `precommit`, `hooks`, `audit`. |
-| `scripts/check-backend.sh` | Go checks and the module audit from pinned images, so Go is not installed on the host. |
+| `scripts/check-backend.sh` | Go checks and the module audit from pinned images, so Go is not installed on the host. It starts the RabbitMQ that the Go tests talk to, from `compose.yaml`, and removes it. |
 | `scripts/check-frontend.sh` | `npm ci` and the frontend's own four check scripts from a pinned Node image. |
 | `scripts/secret-scan.sh` | One pinned secret scanner for the hook and `make check`. It fails when the scan did not happen. |
-| `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool. |
+| `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool and every compose image. |
 | `.claude/settings.json` | Denies agents the secret files and the usual destructive commands. |
 | `.claude/agents/` | Three reviewers whose only tools are Read, Grep and Glob. |
 | `.claude/skills/review-change/` | How the working session hands a change to the reviewers. |
@@ -46,6 +46,6 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 
 ## Not run yet
 
-- The CI workflow has never run. On its first run, confirm four things: the job has Docker, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it downloads the Go, linter and Node images and builds with a cold cache. The `make audit` step has never run there either.
-- `make test` has run on a sample Go module and on a sample npm project, not on real product code.
+- The CI workflow has never run. On its first run, confirm four things: the job has Docker with Compose, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it downloads the Go, linter, Node and RabbitMQ images and builds with a cold cache. The `make audit` step has never run there either.
+- `make frontend` has only run on a sample npm project: there is no frontend yet.
 - The AI review workflow has never run. It needs the repository secret `ANTHROPIC_API_KEY` and a pull request. On its first run, confirm five things: one comment in the format of the contract appears, an edit or a command outside the list is denied, the session is not shown the comments of the pull request, forks and drafts are skipped, and what one run costs. Before the repository is public, try the leak in a private repository with a throwaway key. Make the prompt ask for `gh pr comment --body-file /proc/self/environ`. First set the scrub to `"0"` and see the key in the comment, so that the trial is known to be able to fail; then set it to `"1"` and see no key. Repeat both with the `environ` of the parent process. If the key shows there with the scrub on, the job has to install bubblewrap before the action, as the action does for itself in another mode.

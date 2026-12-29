@@ -63,6 +63,26 @@ The review of this job reported one blocking and four advisory findings. The dev
 
 Not run yet: there is no pushed repository and no pull request to try it on.
 
+### 2026-12-29 The services, the queues and three proofs
+
+The first product step. The developer had decided on Go, PostgreSQL, RabbitMQ 4.4.2 with three queues per channel, and the client `amqp091-go`. The agent chose the rest, and each line is open to change:
+
+- PostgreSQL 18.7. Docker Hub also has 19.0, the first release of its line and without a patch release yet; nothing planned needs it. Alternative: 19.0.
+- The PostgreSQL password and RabbitMQ's `guest` user stand in `compose.yaml` as plain text, because the stack has to start without a `.env`. They protect nothing: PostgreSQL publishes no port, RabbitMQ only its management UI on 127.0.0.1. Alternatives: no password at all (`trust`), which the image's documentation advises against and which would make a second database user meaningless; or values in `.env`.
+- `make test` starts a RabbitMQ of its own from the service in `compose.yaml`, under the project name `scc-test` and without a host port, and removes it with its data. So the image is pinned in one place, the tests meet the settings that `docker compose up` runs, and a running development stack is not touched. Alternatives: `docker run` in the script with a second pin; a container library inside the tests, which needs the Docker socket there; the tests against the development stack, whose queues they would purge.
+- A broker test fails without a broker. It does not skip: a skipped test looks like a passed one.
+- The hygiene check also reads the images of compose files. Without that, the two new pins would be the only ones that need no line in `docs/dependencies.md`.
+- Numbers in a queue's arguments are `int32` and the delivery time is `int64`, never a Go `int`: the client writes an `int` as a 32-bit field and cuts a larger value without an error (`write.go` of v1.17.0).
+- The Go module is named after the repository, `github.com/rboner/i-SCC/backend`. Alternative: a short local name.
+
+What the three proofs showed on RabbitMQ 4.4.2, in `backend/internal/broker/broker_test.go`:
+
+1. A message published with a delivery time three seconds ahead, to a quorum queue with a single active consumer, arrived after that time. Fifteen messages delayed by 500 ms arrived between 5 and 12 ms after their time, none before it. So the waiting can stay in the broker, and the fallback, in which the relay holds the outbox row until it is due, is not needed.
+2. A message that a consumer rejected reached the dead-letter queue of its channel.
+3. The delivery time arrived at the consumer as an `int64`. Written as a Go `int` it arrived as a negative `int32`, at once.
+
+Broken on purpose, each once: without the dead-letter exchange proof 2 fails; with an `int` delivery time proofs 1 and 3 fail; without `TEST_AMQP_URL` all four tests fail; a classic queue is refused by the broker, because the other arguments only exist for quorum queues. Not caught by any test: a queue without `x-single-active-consumer`, without `x-max-length`, without `x-delivery-limit` (either kind of queue), or without `x-dead-letter-strategy` and `x-overflow`.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

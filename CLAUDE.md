@@ -9,11 +9,12 @@ Working rules for agents in this repository. `docs/harness.md` explains the part
 - `make hooks`: installs the commit hook, which runs `make precommit` (hygiene, secret scan of staged changes). Needed once per clone; `make check` fails until it is done.
 - `make audit`: known vulnerabilities in the Go modules of `backend/`. Run it after adding or updating a Go module. It needs the network, so it is not part of `make check`.
 
-The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is React with Material UI, an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
+The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. For the tests it starts a RabbitMQ of its own from `compose.yaml` and `compose.test.yaml` (project `scc-test`) and removes it on exit; a broker test fails without `TEST_AMQP_URL`, it does not skip. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is React with Material UI, an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
 
 ## Architecture
 
-Not written yet: there is no product code. The first change that adds product code writes this section.
+- `compose.yaml` runs PostgreSQL and RabbitMQ and needs no `.env`. There is no API, worker, mock provider or frontend yet, and nothing uses PostgreSQL.
+- `backend/` is one Go module. `internal/broker` is the only place that names exchanges, queues and their arguments: `Declare` creates the exchanges `notifications` and `notifications.dlx` and, for each of the channels `sms` and `email`, the quorum queues `send`, `retry` and `dlq`. The arguments of an existing queue cannot be changed, so changing one means deleting the queue. A delivery time is built by `DeliverAt` and is an `int64`: the client cuts a Go `int` in a table to 32 bits without an error.
 
 ## Working rules
 
