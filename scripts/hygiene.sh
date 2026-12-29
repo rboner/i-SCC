@@ -93,7 +93,9 @@ for script in $(grep -rlE '^([A-Z0-9_]*IMAGE|GO_TOOL)=|docker[ ]+(container[ ]+)
 done
 [ -n "$images" ] || bad "no script with a pinned image was found in scripts/"
 # In a workflow, an action (uses:) and a container image (container:, image:) are pins too.
-actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml 2>/dev/null | sed -n \
+# So is the image of a service in a compose file at the top of the repository.
+actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml \
+  compose*.yaml compose*.yml docker-compose*.yaml docker-compose*.yml 2>/dev/null | sed -n \
   -e 's/^ *-* *uses: *\([^ ]*\).*$/\1/p' \
   -e 's/^ *container: *\([^ #]*\).*$/\1/p' \
   -e 's/^ *image: *\([^ #]*\).*$/\1/p')
