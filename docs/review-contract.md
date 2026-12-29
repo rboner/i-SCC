@@ -6,7 +6,7 @@ Every review of a change in this repository follows this file, whoever or whatev
 
 There are two levels.
 
-**blocking**: the author resolves it or discards it in writing (see `docs/triage.md`) before the change goes in. Only four things block:
+**blocking**: the developer accepts or discards it in writing (see `docs/triage.md`) before the change goes in. Only four things block:
 
 1. A bug: an input or state for which the change does the wrong thing.
 2. A security problem.

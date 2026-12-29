@@ -1,11 +1,11 @@
 ---
 name: review-change
-description: Get one independent review of a finished change from the read-only reviewer agent, and a second one from the Go or Vue reviewer when such files changed, then triage what they report. Use when a change is complete and `make check` passes, before it is committed to main or merged.
+description: Get one independent review of a finished change from the read-only reviewer agent, and a second one from the Go or Vue reviewer when such files changed, then put what they report to the developer. Use when a change is complete and `make check` passes, before it is committed to main or merged.
 ---
 
 # Review a change
 
-A reviewer starts with no session history and can only read files. It judges the change by `docs/review-contract.md`. Your part is to hand over a neutral packet and to record what comes back.
+A reviewer starts with no session history and can only read files. It judges the change by `docs/review-contract.md`. Your part is to hand over a neutral packet and to show the developer what comes back.
 
 1. Run `make check`. If it fails, stop and fix that first.
 2. Write the diff to a file, because the reviewer cannot run git. `.review/` is ignored by git.
@@ -23,5 +23,5 @@ A reviewer starts with no session history and can only read files. It judges the
    ```
 
    Leave out your opinion of the change, where you think it is safe, and anything else from this session.
-4. Save the packet and each reply, unchanged, as `docs/reviews/YYYY-MM-DD-<short-name>.md`.
-5. Follow `docs/triage.md` in that same file. Do not change code before the triage is written.
+4. Show the developer each reply, unchanged.
+5. Follow `docs/triage.md`: the developer decides on each blocking finding. Do not change code for a finding before that.
