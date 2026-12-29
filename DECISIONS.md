@@ -113,7 +113,7 @@ The second step. The plan fixes the tables and their columns (`docs/design-plan.
 - The schema is a set of SQL files, embedded in the binary and applied by about a hundred lines of own code, `store.Migrate`. Reason: the plan wants hand-written SQL and no ORM, and the code is small enough to explain. Alternatives: a migration library such as golang-migrate or goose, one more dependency.
 - `Migrate` takes an advisory lock, because several processes will start at once; applies a file and its record in one transaction; and stops when the database's past does not match the build: a changed file, a missing file, or a new file that sorts before an applied one. Cost: an applied file can never be edited, only followed by a new one.
 - Eight of the plan's eleven tables. `deliveries`, `outbox` and `channel_state` are left out, because their states are the delivery state machine, which the developer writes before any sending code. Alternative: all eleven now, from the plan's list of states.
-- The database refuses what the code must not write, where one line of SQL can say it: an address that is not in its normal form, a channel, status or origin that does not exist, a second approved review for a campaign. It does not enforce that segment versions are only added and that a content version changes once; that stays with the code. Alternative: triggers.
+- The database refuses what the code must not write, where one line of SQL can say it: an address that does not have the shape of its normal form, a channel, status or origin that does not exist, a second approved review for a campaign. The address checks are a second net and hold less than the code: a Turkish number without its country code, `5321110001`, passes them. It does not enforce that segment versions are only added and that a content version changes once; that stays with the code. Alternative: triggers.
 - `channel_reach` gives a reason, `no_address` or `no_consent`, or nothing. Consent belongs to an address on a channel, so two customers who share a phone number share its consent; no row means no consent.
 - The normal form of an e-mail address is trimmed and lower case; of a phone number, digits only, starting with the country code. A Turkish mobile number written without its country code gets it. Any other number has to come with its country code. Limit: a foreign number of exactly ten digits that starts with 5 is not stable under a second normalisation.
 - `customers.id` comes from the seed. Nothing else creates a customer.
@@ -121,6 +121,15 @@ The second step. The plan fixes the tables and their columns (`docs/design-plan.
 - The client is `pgx` v5, as the plan says. The tests run against the PostgreSQL that `make test` starts, and every test begins by emptying it.
 
 Broken on purpose, each once, and a test failed for that reason: `Migrate` doing nothing; no comparison of checksums; no transaction around a file and its record; a missing consent row counting as consent; no unique index for the approved review; no check on the e-mail form; a phone number that never gets its country code; an e-mail address that keeps its capitals; the tests without `TEST_DATABASE_URL`; a PostgreSQL that never becomes healthy.
+
+The two reviewers read the step before its pull request was opened and reported six different faults. A run confirmed each of them. The fixes were put up as a pull request of their own on top of the step, one commit per finding, for the developer to decide:
+
+- `Phone` kept the 0 in "+90 (0532) ...", so one phone became two addresses. It now removes a 0 between the country code 90 and the number.
+- The address checks of the database accepted `05321110002` and an e-mail address with a newline at the end. They now ask for 8 to 15 digits that do not start with 0, and for a lower-case address with one @ and no space. The first migration was edited in place for that: it had been applied nowhere but in tests.
+- `Email` accepted a no-break space inside an address. It now refuses every kind of space.
+- The migration lock stayed with the connection when the caller's context ended before the unlock. The unlock now has a context that the caller cannot end.
+- No test failed without the migration lock. Two tests do now: one in which another connection holds the lock, one in which six connections migrate an empty database at the same moment.
+- Nine checks of the first migration had no test. Each has a row now that the database has to refuse.
 
 ## Agent mistakes
 
@@ -141,6 +150,10 @@ The agent gave the test broker a fixed compose project name, `scc-test`, and let
 ### 2026-12-29 The agent recommended a fix that could not work
 
 The review of the first fix found that a second run passes the check while the first is still pulling the RabbitMQ image, because Compose creates the container only after the pull. It suggested a pull before the check. The agent passed that on as its recommendation without following two runs through it, and the developer accepted it. Before writing it, the agent saw that a second run would wait for the same download and reach the check together with the first. A run confirmed the part that could be tried: two runs started at the same instant both passed the check and both failed on correct code, one with a container name conflict and one without its broker. The scenario with a missing image could not be run, because a container the agent had not started was using the image. The agent wrote nothing and went back to the developer, who chose a project per run. Rule: before recommending a fix for a race, walk two runs through the fixed code, and try the finding's own scenario against it where that is possible.
+
+### 2026-12-30 Two faults in step 2 that the agent's own tests did not show
+
+`Phone` turned "+90 (0532) 123 45 67" into a number that does not exist, and `Migrate` could leave with the migration lock when its context ended. The agent had tested the spellings of a phone number it thought of, one prefix at a time, and never one with the country code and the inner 0 together. It had released the lock with the context of the caller, which is the one context that may already have ended. Both reviewers found the first by reading, the Go reviewer the second, and wrote the test that shows it. Rules: test a normaliser with inputs that carry two of its prefixes at once; clean up with a context that the caller cannot end.
 
 ### 2026-12-29 A spending limit per API key was stated from memory
 

@@ -34,7 +34,7 @@ make check
 - `backend/internal/broker`: `Declare` creates two exchanges and, for each of the channels `sms` and `email`, three quorum queues: `send`, `retry` and `dlq`. It can be run again. `DeliverAt` builds the header that makes a queue hold a message until a point in time.
 - `backend/internal/broker/broker_test.go`: `Declare` twice, and every routing key reaches its queue. The broker holds every exchange and queue with the designed arguments. Then the three things the sending design relies on: a message published for three seconds later does not arrive earlier, on a queue with a single active consumer; a message a consumer rejects reaches the dead-letter queue; the delivery time arrives as a 64-bit number.
 - `backend/internal/store`: the schema as SQL files in `migrations/`, and `Migrate`, which applies each file once, in order, and refuses a file that was changed after it was applied. The first file has the tables for customers, consent, campaigns, segment and content versions, reviews and model calls, and the view `channel_reach`: for every customer and channel the address, and why it cannot be used, or nothing when it can.
-- `backend/internal/address`: the one form in which an e-mail address or a phone number is stored. The database checks the same form on its side.
+- `backend/internal/address`: the one form in which an e-mail address or a phone number is stored. The database checks the shape of that form on its side, as a second net: it does not catch everything the code would.
 
 ## Known limits
 
