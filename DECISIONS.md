@@ -28,7 +28,7 @@ The case brief asks for `make test` with nothing but Docker on the machine, and 
 - `docs/dependencies.md` requires a line only for pinned images and tools. Packages are covered by the lockfile and `make audit`.
 - This file starts new, with the short summary above.
 - The CI workflow stays and has to be made green after the first push. The tag `harness-prep` has to be pushed by name: a branch push does not send it.
-- An AI review job in CI is still wanted. The developer chose this against the recommendation to drop it. Not written yet: it needs a credential and a spending limit.
+- An AI review job in CI is still wanted. The developer chose this against the recommendation to drop it. The entry below is that job.
 - The project repository starts from this repository's history, so the preparation is visible with its real dates. Alternatives: one import commit with a link to a public practice repository, or the same without a link.
 - The five rules from the preparation stay in `CLAUDE.md` as working rules. The hazards list of this project starts empty.
 - The harness is described in `docs/harness.md`, and `README.md` is for the product.
@@ -36,6 +36,22 @@ The case brief asks for `make test` with nothing but Docker on the machine, and 
 Also on that day: `make test` no longer needs git, because the two area scripts find the repository from their own location.
 
 The review of the cut reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch before it went into `main`.
+
+### 2026-12-29 An AI review job in CI
+
+The developer chose an API key as the credential. It is the repository secret `ANTHROPIC_API_KEY`, which the developer adds. Alternatives: an OAuth token of a Claude subscription, or workload identity federation, which stores no key.
+
+The developer named no spending limit, so the agent chose the rest. Each line is open to change:
+
+- Its own workflow file, `.github/workflows/ai-review.yml`, so the key is never in the environment of `make check`.
+- The workflow token instead of the Claude GitHub app: nothing to install and no `id-token` permission. Cost: the comments come from `github-actions[bot]`.
+- Model `claude-opus-5-6`. Alternative: `claude-sonnet-5-6`, which costs less per token.
+- Per run: 20 turns, 10 minutes, and a new push cancels the review that is still running. This caps one run, not a month.
+- A review on every push to a pull request. Alternative: only when it is opened, to pay once per pull request.
+- `--permission-mode default` with a tool list, so a call that no rule covers is denied. The action's default, auto mode, may pass other calls.
+- Forks and drafts are skipped, and the job is not a required check.
+
+Not run yet: there is no pushed repository and no pull request to try it on.
 
 ## Agent mistakes
 

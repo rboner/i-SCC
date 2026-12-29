@@ -12,7 +12,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent, plus the `go-reviewer` or `vue-reviewer` when such files changed. They have no session history, can only read, and reply in the format of `docs/review-contract.md`.
 5. The developer reads the replies and decides on each blocking finding, as `docs/triage.md` says. Only then is code changed.
 6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
-7. CI runs `make check` and `make audit`.
+7. CI runs `make check` and `make audit`. For a pull request from a branch of this repository, a second workflow asks Claude for a review by the same contract and posts it as comments.
 8. A choice that had an alternative, or a mistake an agent made, gets an entry in `DECISIONS.md`.
 
 ## Files
@@ -30,6 +30,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 | `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
 | `docs/triage.md` | How the developer decides on a finding. |
 | `docs/dependencies.md` | The rule for adding a dependency, and one line per pinned image or tool. |
+| `.github/workflows/` | `check.yml` runs `make check` and `make audit`. `ai-review.yml` is the AI review of a pull request. |
 
 ## Limits
 
@@ -40,8 +41,10 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 - `make audit` reports a vulnerability only when non-test code can reach the affected function.
 - The check scripts have no tests in this tree. They were tested before the cut, and the tests are at the tag.
 - Nothing forces a review to happen, and a reviewer is an agent. The developer reading the diff is the check that counts.
+- The AI review in CI is advice, not a gate. It reads text that the author of a pull request wrote, so it may only read files, run three `gh pr` commands and comment, and it skips forks and drafts. A turn limit and a time limit cap one run. They do not cap a month: that limit is set for the API key in the Claude Console.
 
 ## Not run yet
 
 - The CI workflow has never run. On its first run, confirm four things: the job has Docker, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it downloads the Go, linter and Node images and builds with a cold cache. The `make audit` step has never run there either.
 - `make test` has run on a sample Go module and on a sample npm project, not on real product code.
+- The AI review workflow has never run. It needs the repository secret `ANTHROPIC_API_KEY` and a pull request. On its first run, confirm four things: one comment in the format of the contract appears, an edit or a command outside the list is denied, forks and drafts are skipped, and what one run costs.
