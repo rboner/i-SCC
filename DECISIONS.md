@@ -188,6 +188,26 @@ The two reviewers read these fixes and reported four faults, each confirmed by a
 
 After pull request #7 the AI review job read every pull request of the stack. Most of what it reported on the lower ones is fixed further up, and a note under each of its comments says where. One gap was new: no row tested the parts of the e-mail pattern of the database, two `@` and nothing before or after it. Six rows do now, and with the pattern loosened all six fail. Two of its findings wait for the developer: a test for the check scripts, which the developer cut on 2026-12-29, and a check that every service that is built has `pull_policy: build`. On this pull request it also found that `00532 123 45 67`, a mobile number with one 0 too many, was kept as a number of the country with the code 53; `00` followed by ten digits that start with 5 is refused now.
 
+### 2026-12-30 The rule language of an audience
+
+Section 7 of the plan fixes the language: one level, four types of condition, at most 15 conditions, "everyone" as a scope of its own. What the plan leaves open, the agent chose. Each line is open to change:
+
+- One condition type with a word for its kind, as the model will write it in JSON, and a check that refuses every field the kind does not have. Alternative: a Go type per kind, which the compiler would check and which needs its own JSON reading.
+- `Check` returns the rule in the form the rest works with, and a list of problems of two kinds. A value outside the catalogue is its own kind, because the plan treats it differently: it is not sent back to the model for repair. `Compile` runs `Check` itself and refuses a rule with a problem, so nothing can compile a rule that was not checked.
+- A catalogue value is found in another case, without its Turkish letters, and under a few other names; the check writes the catalogue's spelling into the rule. The version of the catalogue is 2. A label that only could mean a value, like "sadık müşteri", is deliberately no name: the plan wants the model to report it as unclear. Alternative: exact match only, which would refuse "Istanbul".
+- "The last N days" are whole days in Turkey, and the first of them is included: 30 days back from 30 December starts at 00:00 on 30 November. Alternative: N times 24 hours back from the moment of the count, which a screen cannot show as a date. An event after the moment of the count does not count.
+- The time zone is loaded by its name, and Go's zone data is compiled into the binary, because the image has none. Alternative: a fixed offset of three hours, which is what Turkey has had since 2016, or zone files in the image.
+- An abandoned cart ends with a purchase at or after the last addition, also one in the same second. Alternative: only after it.
+- `not_happened` takes no `min_count`, and `cart_abandoned` takes no category; both are refused, not ignored. A window has at most 365 days, an age at most 120 years, a count at most 1,000: the agent's numbers, only to keep nonsense out.
+- The audience query runs as the role `scc_audience_reader`, as the plan asks: `set local role` in a transaction of its own, the query, `reset role`, commit. The second migration creates the role and lets it read `customers` and `customer_events`. A role belongs to the whole server, so the migration accepts that it exists already. Without that, 22 tests failed in one run: 25 times with "role already exists", and twice with the error of the unique index, when two databases made the role at the same moment. The migration takes both as "the role is there". In `compose.yaml` the application's user owns the tables and may become any role. A user with fewer rights would need a grant, and the README says so.
+- The Turkish sentence is written from the rule by fixed phrases, one line per condition. It says what nobody asked for: the assumed window, that a bound is included, that a customer without a city is in no list, and what an abandoned cart is.
+
+Not in this step: the numbers per channel, which need consent and come with the review; the nine checks of the model's answer, of which only the warning for the pair "added to the cart" and "did not buy" has its function here; and the prompt.
+
+Broken on purpose, each once, and a test failed for that reason: a window that leaves out its first moment, is counted in UTC days, or counts an event after the count; an abandoned cart that ignores a purchase in the second of the last addition, or ends with any purchase in the window; an age counted on the UTC day; `at_most` read as `at_least`; `min_count` and the category ignored; `any` joined like `all`; `not_in` read as `in`; a query that does not become the reader role; a reader role that may read the consent, or write; a value outside the catalogue that passes the check; the Turkish letters not folded. The last one first passed: no row had an i without a dot. It has one now.
+
+Not tested: that `reset role` itself does anything, because the commit after it ends the role as well. And nothing here measures whether a marketer understands the sentence.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

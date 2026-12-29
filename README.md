@@ -35,13 +35,14 @@ make check
 - `backend/internal/broker/broker_test.go`: `Declare` twice, and every routing key reaches its queue. The broker holds every exchange and queue with the designed arguments. Then the three things the sending design relies on: a message published for three seconds later does not arrive earlier, on a queue with a single active consumer; a message a consumer rejects reaches the dead-letter queue; the delivery time arrives as a 64-bit number.
 - `backend/internal/store`: the schema as SQL files in `migrations/`, and `Migrate`, which applies each file once, in order, and refuses a file that was changed after it was applied. The first file has the tables for customers, consent, campaigns, segment and content versions, reviews and model calls, and the view `channel_reach`: for every customer and channel the address, and why it cannot be used, or nothing when it can.
 - `backend/internal/address`: the one form in which an e-mail address or a phone number is stored. The database checks the shape of that form on its side, as a second net: it does not catch everything the code would.
-- `backend/internal/catalog`: the values an attribute or an event can have, listed below.
+- `backend/internal/catalog`: the values an attribute or an event can have, and the other names a brief may use for them, listed below.
+- `backend/internal/segment`: the language in which an audience is described, see "The rule language". `Check` says what is wrong with a rule, `Compile` builds its query from fixed pieces with every value as an argument, `Audience` runs that query as a database role that can only read, and `Sentence` writes in Turkish what the rule selects.
 - `backend/internal/seed`: 5,000 made-up customers with their consent and about 25,000 events, the same rows on every run. Only the dates of the events follow the day of the seed. On purpose there are customers without a first name, a city, a phone or an e-mail address, a few very long names, 38 phones that more than one customer has, and three groups for the rule "added to the cart and did not buy": 146 customers who bought and then filled the cart again, 268 who filled the cart and bought afterwards, and 378 who filled the cart and bought nothing.
 - `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate` and `seed`, in an image that holds nothing else.
 
 ## The catalogue
 
-The seed writes only these values, and the rules that select an audience will accept only these.
+The seed writes only these values, and a rule that selects an audience is refused when it names another one.
 
 | Attribute | Values |
 | :- | :- |
@@ -50,12 +51,29 @@ The seed writes only these values, and the rules that select an audience will ac
 | Loyalty tier | standard, silver, gold, platinum |
 | Language | tr, en |
 
+A value is also found in another case and without its Turkish letters (`istanbul`, `ESKISEHIR`), and under these other names: Antep for Gaziantep; teknoloji for elektronik; kıyafet and giysi for giyim; ev & yaşam and ev yaşam for ev ve yaşam; standart, gümüş, altın and platin for the four tiers; Türkçe and İngilizce for the two languages. A label that could mean a value without naming it is not a name: "sadık müşteri" is no tier.
+
 One audience is kept small on purpose, for a demonstration that should stay small: silver members in Ankara and İzmir reach 295 addresses by SMS and 332 by e-mail.
+
+## The rule language
+
+A rule is a list of at most 15 conditions joined by one `all` or one `any`; there are no groups inside groups. "Everyone" is not a rule but a scope of its own, so it cannot come about by a rule losing its last condition. Consent is not part of the language.
+
+| Condition | Says |
+| :- | :- |
+| `attribute` | city, language or loyalty tier is `in` or `not_in` a list of values. A customer without a city is in neither. |
+| `number` | age or lifetime spend is `at_least` or `at_most` a value. The bound is included. An age is whole years on the day of the count. |
+| `event` | a visit, an addition to the cart or a purchase `happened` or did `not_happen` in the last N days, at least so many times, in one category if wanted. |
+| `cart_abandoned` | in the last N days something was added to the cart, and nothing was bought at or after the last time. An older purchase does not count against it. |
+
+"The last N days" are whole days in Turkey: the window starts with the first moment of the day N days back and ends at the moment the audience is counted for. A condition that names no window gets 30 days and a mark, and the sentence says that the system assumed them.
 
 ## Known limits
 
 - `docker compose up --wait` ends with an error although everything started: `seed` is a service that exits, and no service depends on it yet. Plain `docker compose up` and `docker compose up --detach` are not affected.
-- The image holds the binary and nothing else: no certificates and no time zone data. Both come with the first code that needs them.
+- The image holds the binary and nothing else. It has no certificates yet; they come with the first code that needs them. The time zones are compiled into the binary.
+- A rule selects customers. Who of them may be written to, and the numbers per channel, come with the review step.
+- The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - The schema has eight of the eleven planned tables. The three of the sending path come with the sending step.
 - One RabbitMQ node keeps its messages on disk, but it is not highly available.
 - The queue arguments are tested by letting the broker compare them with the designed ones. What most of them do is not tested yet: no test puts two consumers on one queue, fills a queue, or drives a message past its delivery limit.
