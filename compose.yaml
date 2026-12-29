@@ -1,6 +1,7 @@
 # The services the product runs on. `docker compose up` starts them without a
 # .env file, creates the schema and fills an empty database with made-up
-# customers. The api, the workers and the mock provider are not written yet.
+# customers. It also runs the mock of the SMS and e-mail provider. The api and
+# the workers are not written yet.
 #
 # The PostgreSQL password and RabbitMQ's guest user are development defaults.
 # They protect nothing and are not meant to: PostgreSQL publishes no port, and
@@ -84,6 +85,16 @@ services:
     command: ["provider"]
     environment:
       PROVIDER_DATABASE_URL: postgres://scc:scc@postgres:5432/scc_provider?sslmode=disable
+      # What can be set on the mock, taken from the environment of whoever
+      # starts the stack: PROVIDER_FAULTS=off docker compose up. Nothing has
+      # to be set; an empty value is the default.
+      PROVIDER_FAULTS: ${PROVIDER_FAULTS:-}
+      PROVIDER_RETRYABLE_RATE: ${PROVIDER_RETRYABLE_RATE:-}
+      PROVIDER_PERMANENT_RATE: ${PROVIDER_PERMANENT_RATE:-}
+      PROVIDER_THROTTLE_RATE: ${PROVIDER_THROTTLE_RATE:-}
+      PROVIDER_LOST_RATE: ${PROVIDER_LOST_RATE:-}
+      PROVIDER_SLOW_RATE: ${PROVIDER_SLOW_RATE:-}
+      PROVIDER_RETRY_AFTER: ${PROVIDER_RETRY_AFTER:-}
     depends_on:
       postgres:
         condition: service_healthy
