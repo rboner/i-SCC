@@ -114,7 +114,7 @@ func TestPhone(t *testing.T) {
 		{"++90 532 123 45 67", "", false},
 		{"532 123 45 67+", "", false},
 		{"0532 123 45 67\xff", "", false},
-		// Without "+" or "00" only a Turkish number is one: a mobile number
+		// Without a "+" only a Turkish number is one: a mobile number
 		// without its 0 and with a digit missing or one too many, and a
 		// landline without its 0, are not kept as numbers of another country.
 		{"532 123 45 6", "", false},

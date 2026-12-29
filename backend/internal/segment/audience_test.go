@@ -324,8 +324,8 @@ func TestTheAudienceQueryRunsAsTheReaderRole(t *testing.T) {
 
 // The caller may be in the middle of a transaction, as an approval is. The
 // query then runs in a savepoint, sees what the transaction has written, and
-// leaves the transaction open and as itself. Without "reset role" it would go
-// on as the read-only role until its commit.
+// leaves the transaction open and as itself. If the role were not given back,
+// the transaction would go on as the read-only role until its commit.
 func TestInsideATransactionTheRoleIsGivenBackToo(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
@@ -365,6 +365,45 @@ func TestInsideATransactionTheRoleIsGivenBackToo(t *testing.T) {
 		t.Fatalf("the caller's commit: %v", err)
 	}
 	expect(t, conn, noon(t), "everyone, after the commit", Segment{Scope: Everyone}, 1, 2, 3, 4)
+}
+
+// A caller that runs under a role of its own gets that role back, and not
+// the role of the connection.
+func TestTheCallersOwnRoleComesBack(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	add(t, conn, person{id: 1})
+	// A role belongs to the whole server, so its name carries the name of
+	// the database of this test.
+	var name string
+	if err := conn.QueryRow(ctx, "select 'caller_' || current_database()").Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	role := pgx.Identifier{name}.Sanitize()
+	if _, err := conn.Exec(ctx, "create role "+role+" nologin"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = conn.Exec(context.Background(), "drop role if exists "+role) })
+
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "set local role "+role); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := Audience(ctx, tx, Segment{Scope: Everyone}, noon(t))
+	if err != nil || !slices.Equal(ids, []int64{1}) {
+		t.Fatalf("the query selected %v, %v; want 1", ids, err)
+	}
+	var current string
+	if err := tx.QueryRow(ctx, "select current_user").Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != name {
+		t.Errorf("after the query the caller is %s, not %s as before", current, name)
+	}
 }
 
 // After an audience query the connection is itself again, so what the caller
