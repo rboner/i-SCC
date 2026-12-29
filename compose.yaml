@@ -46,6 +46,9 @@ services:
   # Runs once and exits: brings the database to the schema of this build.
   migrate:
     build: ./backend
+    # Build on every start. Without this Compose builds only when it has no
+    # image, and after a change to the source the old binary would run.
+    pull_policy: build
     command: ["migrate"]
     environment:
       DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
@@ -58,6 +61,7 @@ services:
   # customers. On a database that has customers it changes nothing.
   seed:
     build: ./backend
+    pull_policy: build
     command: ["seed"]
     environment:
       DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
