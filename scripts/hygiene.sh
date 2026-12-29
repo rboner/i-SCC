@@ -106,7 +106,9 @@ actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml \
 bases=""
 for dockerfile in $(git ls-files -co --exclude-standard | grep -E '(^|/)Dockerfile[^/]*$' || true); do
   stages=" scratch "
-  while read -r word rest; do
+  # A last line without a newline at its end: read fills the words and still
+  # reports the end of the file, so the line is taken when a word is there.
+  while read -r word rest || [ -n "$word" ]; do
     case $word in
       [Ff][Rr][Oo][Mm]) ;;
       *) continue ;;
