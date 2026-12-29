@@ -106,7 +106,8 @@ type rows struct {
 func generate(now time.Time) rows {
 	// A fixed start: the same numbers in the same order on every run. The
 	// events have a generator of their own, so that a change to how events
-	// are made does not change who the customers are.
+	// are made does not change who the customers are. One column still
+	// follows the events: what a customer has spent includes what they paid.
 	r := rand.New(rand.NewPCG(2026, 1229))
 	eventNumbers := rand.New(rand.NewPCG(2026, 1230))
 	now = now.UTC().Truncate(time.Second)
