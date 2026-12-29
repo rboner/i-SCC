@@ -3,7 +3,10 @@
 // hold that form, so that two spellings of one address are one address.
 package address
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // Email returns the normal form of an e-mail address: without the space around
 // it and in lower case. ok is false when the result cannot be an address: it
@@ -11,7 +14,8 @@ import "strings"
 // both sides.
 func Email(raw string) (normal string, ok bool) {
 	normal = strings.ToLower(strings.TrimSpace(raw))
-	if strings.ContainsAny(normal, " \t\r\n") {
+	// Any kind of space, also the no-break space that copied text can carry.
+	if strings.ContainsFunc(normal, unicode.IsSpace) {
 		return "", false
 	}
 	local, domain, found := strings.Cut(normal, "@")

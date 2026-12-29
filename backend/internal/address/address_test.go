@@ -22,6 +22,8 @@ func TestEmail(t *testing.T) {
 		{"ayse@", "", false},
 		{"ayse@@example.com", "", false},
 		{"ayse yilmaz@example.com", "", false},
+		{"ayse\u00a0yilmaz@example.com", "", false},
+		{"ayse\tyilmaz@example.com", "", false},
 	}
 	for _, c := range cases {
 		normal, ok := address.Email(c.raw)
