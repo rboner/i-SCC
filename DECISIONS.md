@@ -11,7 +11,7 @@ The working rules and check tools were prepared on 2026-12-23, before the case s
 - Backend checks: `gofmt`, `go vet`, the tests with the race detector, golangci-lint. `make audit` runs govulncheck.
 - Frontend checks: `npm ci`, then the project's own `format:check`, `lint`, `typecheck` and `test` scripts, on Node 22.
 - Review: three read-only reviewer agents and one contract.
-- Deny list for agents: env and key files, `git push`, `--no-verify`, `reset --hard`, `clean`, `rm -rf`.
+- Deny list for agents: env and key files, `--no-verify`, `reset --hard`, `clean`, `rm -rf`. `git push` was on it until 2026-12-29; the entry below says what changed.
 - Commit hook through `core.hooksPath`, installed by `make hooks`.
 
 ## Decisions
@@ -89,6 +89,10 @@ The review reported two blocking findings, and a run confirmed both. The develop
 
 - The untested arguments, reported by both reviewers. A test now declares every exchange and queue again with the designed arguments written out in the test, and the broker refuses a declaration that differs in one of them. Each of the arguments above was removed or changed once more, and the test failed each time, as it did for an exchange that was not durable. It shows that an argument is set, not what it does. Alternative, from the other reviewer: compare the Go tables with literals, without the broker.
 - Two overlapping `make test` runs removed each other's broker. It took three decisions, and the two mistakes on the way are under "Agent mistakes" below. First the script stopped when a test broker existed already. The review of that fix found that the check does not hold while the image is being pulled. The agent recommended a pull before the check, and the developer accepted it; the agent then showed by a run that it cannot work. The developer chose a compose project per run, named `scc-test-<pid>`: runs share no broker, network or broker data and can go at the same time. They still share the cache volumes of the Go tools. Cost: a killed run leaves its broker running, and later runs only name it. Alternatives: a lock held as a container name, which Docker gives out once, with one run at a time; or the limit written down and no change.
+
+### 2026-12-29 `git push` moves from denied to asked
+
+The developer moved `Bash(git push *)` in `.claude/settings.json` from `deny` to `ask`, so the app asks the developer before every push an agent starts. The rule came from the practice repository, which had no remote; the log of the preparation gives that as its reason and says that the rule has to move to `ask` once there is a remote (`git show 51016e0:DECISIONS.md`, "Deny list"). This repository has one, and the first pull request needed three pushes. The developer made the edit: an agent may not loosen its own permissions, also when asked to. Cost: an agent can now start a push, and what stops a wrong one is the developer reading the prompt. `CLAUDE.md` says what an agent may push. Alternative: keep the rule and push by hand.
 
 ### 2026-12-29 Every document stays in English
 

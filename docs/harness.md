@@ -24,7 +24,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 | `scripts/check-frontend.sh` | `npm ci` and the frontend's own four check scripts from a pinned Node image. |
 | `scripts/secret-scan.sh` | One pinned secret scanner for the hook and `make check`. It fails when the scan did not happen. |
 | `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool and every compose image. |
-| `.claude/settings.json` | Denies agents the secret files and the usual destructive commands. |
+| `.claude/settings.json` | Denies agents the secret files and the usual destructive commands, and makes the app ask the developer before an agent pushes. |
 | `.claude/agents/` | Three reviewers whose only tools are Read, Grep and Glob. |
 | `.claude/skills/review-change/` | How the working session hands a change to the reviewers. |
 | `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
