@@ -102,6 +102,26 @@ The plan had `README.md` and this file in Turkish, because the brief is Turkish.
 
 One file is in Turkish: the design plan, `docs/design-plan.md`. The developer decided that it goes into the repository as it was written, with a note above it that says where it comes from and that it is not kept up to date. The agent had recommended that, because the sessions refer to the plan by section and a reader of their records could not follow them without it. Alternatives: leave it outside the repository, or translate it.
 
+### 2026-12-29 From step 2 on: one pull request per step, and no stop after each step
+
+The task for step 1 asked the agent to stop after every step and wait for the developer. After step 1 the developer asked for a pull request per step, opened ready for review and never as a draft, and for the work to go on without a stop unless something is critical: what is open is settled in the review of the pull request. The agent still runs the reviewer agents before it opens a pull request and posts their replies there unchanged. A blocking finding still waits for the developer's decision, as `CLAUDE.md` says; the agent goes on with the next step in the meantime. Alternative: the stop after every step, as before.
+
+### 2026-12-29 The schema, its migrations and the normal form of addresses
+
+The second step. The plan fixes the tables and their columns (`docs/design-plan.md`, section 6); the agent chose the rest, and each line is open to change:
+
+- The schema is a set of SQL files, embedded in the binary and applied by about a hundred lines of own code, `store.Migrate`. Reason: the plan wants hand-written SQL and no ORM, and the code is small enough to explain. Alternatives: a migration library such as golang-migrate or goose, one more dependency.
+- `Migrate` takes an advisory lock, because several processes will start at once; applies a file and its record in one transaction; and stops when the database's past does not match the build: a changed file, a missing file, or a new file that sorts before an applied one. Cost: an applied file can never be edited, only followed by a new one.
+- Eight of the plan's eleven tables. `deliveries`, `outbox` and `channel_state` are left out, because their states are the delivery state machine, which the developer writes before any sending code. Alternative: all eleven now, from the plan's list of states.
+- The database refuses what the code must not write, where one line of SQL can say it: an address that is not in its normal form, a channel, status or origin that does not exist, a second approved review for a campaign. It does not enforce that segment versions are only added and that a content version changes once; that stays with the code. Alternative: triggers.
+- `channel_reach` gives a reason, `no_address` or `no_consent`, or nothing. Consent belongs to an address on a channel, so two customers who share a phone number share its consent; no row means no consent.
+- The normal form of an e-mail address is trimmed and lower case; of a phone number, digits only, starting with the country code. A Turkish mobile number written without its country code gets it. Any other number has to come with its country code. Limit: a foreign number of exactly ten digits that starts with 5 is not stable under a second normalisation.
+- `customers.id` comes from the seed. Nothing else creates a customer.
+- No process calls `Migrate` yet: `docker compose up` starts an empty database, and the schema is applied in the tests. The call comes with the first binary.
+- The client is `pgx` v5, as the plan says. The tests run against the PostgreSQL that `make test` starts, and every test begins by emptying it.
+
+Broken on purpose, each once, and a test failed for that reason: `Migrate` doing nothing; no comparison of checksums; no transaction around a file and its record; a missing consent row counting as consent; no unique index for the approved review; no check on the e-mail form; a phone number that never gets its country code; an e-mail address that keeps its capitals; the tests without `TEST_DATABASE_URL`; a PostgreSQL that never becomes healthy.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
