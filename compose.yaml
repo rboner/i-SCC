@@ -75,16 +75,33 @@ services:
         condition: service_completed_successfully
     restart: "no"
 
-  # The mock of the SMS and e-mail provider. In this project it stands in for a
-  # third party: it keeps its data in a database of its own on the same server,
-  # which it creates when it starts. docs/provider-contract.md says what the
-  # sending code may rely on. It publishes no port.
+  # The PostgreSQL of the mock provider: a server of its own, with a user that
+  # no service of the application is given. The provider stands in for a
+  # third party, and its record is what the sending code is checked against.
+  # On the application's server the application is the superuser and could
+  # write anywhere; here it cannot log in.
+  provider-db:
+    image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    environment:
+      POSTGRES_USER: provider
+      POSTGRES_PASSWORD: provider
+      POSTGRES_DB: provider
+    volumes:
+      - provider-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=provider", "--dbname=provider"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # The mock of the SMS and e-mail provider. docs/provider-contract.md says
+  # what the sending code may rely on. It publishes no port.
   provider:
     build: ./backend
     pull_policy: build
     command: ["provider"]
     environment:
-      PROVIDER_DATABASE_URL: postgres://scc:scc@postgres:5432/scc_provider?sslmode=disable
+      PROVIDER_DATABASE_URL: postgres://provider:provider@provider-db:5432/provider?sslmode=disable
       # What can be set on the mock, taken from the environment of whoever
       # starts the stack: PROVIDER_FAULTS=off docker compose up. Nothing has
       # to be set; an empty value is the default.
@@ -96,7 +113,7 @@ services:
       PROVIDER_SLOW_RATE: ${PROVIDER_SLOW_RATE:-}
       PROVIDER_RETRY_AFTER: ${PROVIDER_RETRY_AFTER:-}
     depends_on:
-      postgres:
+      provider-db:
         condition: service_healthy
     healthcheck:
       # The image has no shell and no curl, so the binary asks itself.
@@ -108,4 +125,5 @@ services:
 
 volumes:
   postgres-data:
+  provider-data:
   rabbitmq-data:
