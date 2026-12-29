@@ -232,3 +232,41 @@ func TestTheSeedHasTheThreeCasesOfACart(t *testing.T) {
 		t.Errorf("%d customers have a cart event, but only %d of them are in one of the three cases", all, inACase)
 	}
 }
+
+// Two seeds that start at the same moment: the second has to wait for the
+// first and then find its customers. The test is the Go reviewer's.
+func TestASeedWaitsForAnotherSeed(t *testing.T) {
+	ctx := context.Background()
+	url := testdb.New(t)
+	holder, conn := testdb.Connect(t, url), testdb.Connect(t, url)
+	if err := store.Migrate(ctx, holder); err != nil {
+		t.Fatal(err)
+	}
+	// The holder is a seed that has written a customer and not committed yet.
+	tx, err := holder.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "lock table customers in exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "insert into customers (id, last_name, birth_date, language, loyalty_tier) values (1, 'Test', '1990-01-01', 'tr', 'silver')"); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		did bool
+		err error
+	}
+	got := make(chan result, 1)
+	go func() {
+		did, err := seed.Run(ctx, conn, day)
+		got <- result{did, err}
+	}()
+	time.Sleep(500 * time.Millisecond) // lets Run reach the lock
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-got; r.err != nil || r.did {
+		t.Fatalf("Run = %v, %v, want false and no error", r.did, r.err)
+	}
+}
