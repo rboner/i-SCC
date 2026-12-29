@@ -12,7 +12,7 @@ Needs Docker with Compose, GNU Make and git. No `.env` file is needed.
 docker compose up
 ```
 
-Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend, and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows no queues yet: a process declares them when it starts, and so far only the tests do.
+Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows no queues yet: a process declares them when it starts, and so far only the tests do.
 
 ```bash
 make hooks
@@ -36,7 +36,7 @@ make check
 - `backend/internal/store`: the schema as SQL files in `migrations/`, and `Migrate`, which applies each file once, in order, and refuses a file that was changed after it was applied. The first file has the tables for customers, consent, campaigns, segment and content versions, reviews and model calls, and the view `channel_reach`: for every customer and channel the address, and why it cannot be used, or nothing when it can.
 - `backend/internal/address`: the one form in which an e-mail address or a phone number is stored. The database checks the shape of that form on its side, as a second net: it does not catch everything the code would.
 - `backend/internal/catalog`: the values an attribute or an event can have, listed below.
-- `backend/internal/seed`: 5,000 made-up customers with their consent and about 26,000 events, the same rows on every run. Only the dates of the events follow the day of the seed. On purpose there are customers without a first name, a city, a phone or an e-mail address, a few very long names, 61 phones that two customers share, and three groups for the rule "added to the cart and did not buy".
+- `backend/internal/seed`: 5,000 made-up customers with their consent and about 25,000 events, the same rows on every run. Only the dates of the events follow the day of the seed. On purpose there are customers without a first name, a city, a phone or an e-mail address, a few very long names, 38 phones that more than one customer has, and three groups for the rule "added to the cart and did not buy": 146 customers who bought and then filled the cart again, 268 who filled the cart and bought afterwards, and 378 who filled the cart and bought nothing.
 - `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate` and `seed`, in an image that holds nothing else.
 
 ## The catalogue
@@ -50,7 +50,7 @@ The seed writes only these values, and the rules that select an audience will ac
 | Loyalty tier | standard, silver, gold, platinum |
 | Language | tr, en |
 
-One audience is kept small on purpose, for a demonstration that should stay small: silver members in Ankara and İzmir reach 305 addresses by SMS and 322 by e-mail.
+One audience is kept small on purpose, for a demonstration that should stay small: silver members in Ankara and İzmir reach 295 addresses by SMS and 332 by e-mail.
 
 ## Known limits
 

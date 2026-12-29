@@ -141,14 +141,23 @@ The third step. The plan asks for 5,000 made-up customers from a fixed start, ev
 
 - The values of the catalogue, which `README.md` lists. Cities and categories are stored under their Turkish names, loyalty tiers and languages under short English keys. Synonyms and spellings are left for the step that reads them, the rules. Alternative: Turkish names for the tiers too.
 - The customers do not depend on the day of the seed, only the events do: birth dates and consent dates are counted from 2026-12-29. So two people who seed on different days have the same customers.
-- The shares of cities and tiers are set so that the small audience, silver members in Ankara and İzmir, reaches about 300 addresses per channel: 305 by SMS and 322 by e-mail in a run. A test holds it between 250 and 350.
+- The shares of cities and tiers are set so that the small audience, silver members in Ankara and İzmir, reaches about 300 addresses per channel: 295 by SMS and 332 by e-mail in a run. A test holds it between 250 and 350.
 - The seed writes every address through the package `address` and stops with a panic if that package refuses one: such an address is a fault in the seed's own code, not in its input.
 - One binary, `scc`, whose first argument chooses what it does, as the plan says. `migrate` and `seed` are two commands, and `compose.yaml` runs them as two services that exit, one after the other. Alternative: the API migrates when it starts. The image has no shell, so one service cannot run two commands.
 - The image is built from the pinned Go image into an empty one: the binary, no certificates, no time zone data. Both are added when code needs them. The hygiene check reads the base images of a Dockerfile, so the pin there cannot differ from the documented one.
 - Every test that needs PostgreSQL gets a database of its own, created and dropped by `internal/testdb`. Reason: the tests of different packages run at the same time. Alternative: run the packages one after another.
 - `docker compose up --wait` ends with an error at this stage, because `seed` exits and nothing depends on it. It is written down as a limit and goes away with the first service that depends on the seed.
+- `.env.example` is unchanged. The binary reads one new variable, `DATABASE_URL`, and `compose.yaml` sets it; it is not a value a person puts into `.env`.
 
 Broken on purpose, each once, and a test failed for that reason: a seed that depends on the clock; a seed that runs again on a full database; events that do not follow the day; fewer silver members; no shared phones; a phone stored without its country code; no long names; a `seed` command that does nothing; an unknown command that is accepted; no check for `DATABASE_URL`. For the hygiene check: a Dockerfile with another digest, and one with a tag and no digest.
+
+The two reviewers read the step before its pull request was opened and reported four blocking and two advisory findings. A run confirmed each. The fixes are a pull request of their own on top of the step, one commit per finding, for the developer to decide; what the entry on the schema says about the triage order holds here too.
+
+- The three cart groups were not what their comments said: a customer of a group could get a purchase on a random day, and in a seeded database 282 of 775 customers with a cart event had one after it. The tests for two of the groups passed without those groups. A customer of a group now has only the events of the group and visits, the events have a generator of their own, and a test counts each case and requires that every customer with a cart event is in exactly one.
+- No test failed without the lock of the seed, and none when a failure of `scc` exited with 0. Both have the test the Go reviewer wrote.
+- The hygiene check did not see `FROM node AS node` or a lower-case `from`. It reads a Dockerfile line by line now. The older fault that this uncovered is under "Agent mistakes".
+- A second `docker compose up` ran the old binary after the source had changed. The two services are built on every start now.
+- 1,212 customers had spent less in all than their own purchases add up to. The spend now includes what the customer paid in the events.
 
 ## Agent mistakes
 
@@ -173,6 +182,14 @@ The review of the first fix found that a second run passes the check while the f
 ### 2026-12-30 Two faults in step 2 that the agent's own tests did not show
 
 `Phone` turned "+90 (0532) 123 45 67" into a number that does not exist, and `Migrate` could leave with the migration lock when its context ended. The agent had tested the spellings of a phone number it thought of, one prefix at a time, and never one with the country code and the inner 0 together. It had released the lock with the context of the caller, which is the one context that may already have ended. Both reviewers found the first by reading, the Go reviewer the second, and wrote the test that shows it. Rules: test a normaliser with inputs that carry two of its prefixes at once; clean up with a context that the caller cannot end.
+
+### 2026-12-30 The pin check accepted an image by its bare name
+
+`scripts/hygiene.sh` looked for a pin anywhere in `docs/dependencies.md`. The text of that file names images in its other columns, `node`, `golang`, `postgres`, `rabbitmq`, so `FROM golang` or `image: postgres` passed with no pin at all. The check dates from the preparation; the agent of this session extended it twice, to compose files and to Dockerfiles, and tried it each time with a wrong digest and with a tag, never with a bare name. It showed when a reviewer's case, `FROM node AS node`, still passed after the fix written for it. Fix: only the Pin column counts. Rule: when a check searches a document for a value, say which part of the document, and try the shortest value that could match by accident.
+
+### 2026-12-30 The cart groups of the seed were not what their comments said
+
+The agent built three groups of customers for the rule "added to the cart and did not buy" and then let a loop add purchases on random days to every customer, also to these. Its tests asked only whether some customer matched each pattern, and the largest group matched two of them by accident. A reviewer found it by reading; a query on a seeded database confirmed it. Rule: a test of built data counts each group and checks that nothing falls outside the groups.
 
 ### 2026-12-29 A spending limit per API key was stated from memory
 
