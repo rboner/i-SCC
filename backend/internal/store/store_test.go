@@ -317,7 +317,10 @@ func TestTheDatabaseRefusesWhatTheCodeMustNotWrite(t *testing.T) {
 	refused(t, conn, checkViolation, "consent for an e-mail that is not normalised", consent, "email", "Two@example.com")
 	refused(t, conn, checkViolation, "consent for a phone without its country code", consent, "sms", "05321110002")
 	refused(t, conn, checkViolation, "consent for an e-mail with a newline at the end", consent, "email", "two@example.com\n")
-	refused(t, conn, checkViolation, "consent on a channel that does not exist", consent, "push", "905321110002")
+	// The address is one that the check on the address lets through for a
+	// channel that is not SMS. So the refusal can only come from the check
+	// on the channel: every check violation has the same code.
+	refused(t, conn, checkViolation, "consent on a channel that does not exist", consent, "push", "two@example.com")
 	refused(t, conn, checkViolation, "an event of a type that does not exist", event, "refund")
 	refused(t, conn, checkViolation, "a campaign in a status that does not exist", campaign, "paused")
 	refused(t, conn, checkViolation, "a segment version without a channel", segment, []string{}, "human", nil, nil, nil)
