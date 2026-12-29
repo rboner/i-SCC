@@ -121,7 +121,7 @@ func TestTheSeedHasWhatTheDesignAsksFor(t *testing.T) {
 	}
 	for what, sql := range atLeastOne {
 		if count(sql) == 0 {
-			t.Errorf("the seed has no %s", what)
+			t.Errorf("the seed lacks %s", what)
 		}
 	}
 	if n := count("select count(*) from (select phone from customers where phone is not null group by phone having count(*) > 1) shared"); n < 20 {
