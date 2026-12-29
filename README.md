@@ -96,7 +96,7 @@ make outage CHANNEL=sms SECONDS=180
 make throttle CHANNEL=sms SECONDS=30
 ```
 
-Both act on the provider of the running stack. Without `CHANNEL` they apply to both channels, and `SECONDS=0` ends them. By default the provider injects a few faults: 2% retryable errors, 0.5% permanent errors, 0.1% 429s, 0.2% lost answers, an answer after 5.5 seconds in 0.1% of the cases, and 20 to 150 ms for every other answer. `PROVIDER_FAULTS=off docker compose up` switches all of that off; each rate also has a variable of its own (`PROVIDER_RETRYABLE_RATE`, `PROVIDER_PERMANENT_RATE`, `PROVIDER_THROTTLE_RATE`, `PROVIDER_LOST_RATE`, `PROVIDER_SLOW_RATE`), and `PROVIDER_RETRY_AFTER` chooses `seconds`, `date` or `mixed`.
+Both act on the provider of the running stack. Without `CHANNEL` they apply to both channels, and `SECONDS=0` ends them. By default the provider injects a few faults: 2% retryable errors, 0.5% permanent errors, 0.1% 429s, 0.2% lost answers, an answer after 5.5 seconds in 0.1% of the cases, and 20 to 150 ms for every other answer. `PROVIDER_FAULTS=off docker compose up` switches all of that off; each rate also has a variable of its own (`PROVIDER_RETRYABLE_RATE`, `PROVIDER_PERMANENT_RATE`, `PROVIDER_THROTTLE_RATE`, `PROVIDER_LOST_RATE`, `PROVIDER_SLOW_RATE`), and `PROVIDER_RETRY_AFTER` chooses `seconds`, `date` or `mixed`. The rates of a 429, a retryable and a permanent error may add up to 1 at most, because one roll of the dice decides between them; with more the provider refuses to start and says so in its log. A rate of 1 for one of them therefore needs `PROVIDER_FAULTS=off` next to it, which sets the other two to 0.
 
 ## Known limits
 
