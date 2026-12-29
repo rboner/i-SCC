@@ -1,7 +1,7 @@
 # Read on top of compose.yaml by scripts/check-backend.sh, for the RabbitMQ
-# that the Go tests talk to. Every run gives that stack a project name of its
-# own, so it shares no container, network or data with another run or with a
-# `docker compose up` that is running.
+# and the PostgreSQL that the Go tests talk to. Every run gives that stack a
+# project name of its own, so it shares no container, network or data with
+# another run or with a `docker compose up` that is running.
 
 services:
   rabbitmq:

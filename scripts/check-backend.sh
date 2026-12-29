@@ -9,8 +9,9 @@
 # volumes, harness-go-mod, harness-go-build and harness-golangci, so a second
 # run is fast.
 #
-# The tests talk to a real RabbitMQ. The script starts one for them, from the
-# service in compose.yaml, and removes it with its data when it exits.
+# The tests talk to a real RabbitMQ and a real PostgreSQL. The script starts
+# both for them, from the services in compose.yaml, and removes them with
+# their data when it exits.
 set -eu
 
 IMAGE='golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a'
@@ -84,8 +85,8 @@ if [ "$mode" = audit ]; then
   exit 0
 fi
 
-# The RabbitMQ for the tests is the service from compose.yaml, so the tests
-# meet the image and the settings that `docker compose up` runs.
+# RabbitMQ and PostgreSQL for the tests are the services from compose.yaml, so
+# the tests meet the images and the settings that `docker compose up` runs.
 # compose.test.yaml takes the host port away.
 #
 # Every run has a compose project of its own, named after the process id of
@@ -99,29 +100,30 @@ project=scc-test-$$
 compose() {
   docker compose -p "$project" -f "$top/compose.yaml" -f "$top/compose.test.yaml" "$@"
 }
-# Removes the test broker of this run, its network and its data.
-stop_broker() {
+# Removes the test services of this run, their network and their data.
+stop_services() {
   compose down --volumes --remove-orphans >/dev/null 2>&1 ||
-    echo "backend: could not remove the test broker. Remove it with: docker compose -p $project down --volumes" >&2
+    echo "backend: could not remove the test services. Remove them with: docker compose -p $project down --volumes" >&2
 }
-# A run that is killed cannot clean up, and its broker keeps running. This run
-# names such brokers and leaves them alone: it cannot tell them from the
-# broker of a run that is going. If the list cannot be read, the start of the
-# broker below fails for the same reason and says so.
+# A run that is killed cannot clean up, and its services keep running. This
+# run names such stacks and leaves them alone: it cannot tell them from the
+# stack of a run that is going. If the list cannot be read, the start of the
+# services below fails for the same reason and says so.
 others=$(docker compose ls --all --quiet 2>/dev/null | grep '^scc-test-' | grep -v -x "$project" | tr '\n' ' ' || true)
 if [ -n "$others" ]; then
-  echo "backend: note: other test brokers exist: $others" >&2
+  echo "backend: note: other test stacks exist: $others" >&2
   echo "backend: note: each belongs to a run that is going, or was left by a run that was killed. To remove one that no run uses: docker compose -p <name> down --volumes" >&2
 fi
-trap stop_broker EXIT
+trap stop_services EXIT
 trap 'exit 130' INT TERM
 # Process ids are used again. This removes what a killed run with the same id
-# may have left, so that the broker below starts empty.
-stop_broker
-# --wait returns when the service's healthcheck passes, and fails when it does not.
-if ! compose up --detach --wait rabbitmq; then
-  compose logs --tail 20 rabbitmq >&2 || true
-  echo "backend: FAIL: the RabbitMQ for the tests did not start or did not become healthy. Its last log lines are above. Check that Docker is running." >&2
+# may have left, so that the services below start empty.
+stop_services
+# --wait returns when the healthcheck of every service passes, and fails when
+# one does not.
+if ! compose up --detach --wait rabbitmq postgres; then
+  compose logs --tail 20 rabbitmq postgres >&2 || true
+  echo "backend: FAIL: RabbitMQ or PostgreSQL for the tests did not start or did not become healthy. Their last log lines are above. Check that Docker is running." >&2
   exit 1
 fi
 
@@ -143,7 +145,9 @@ in_go '
   fi
   # -count=1 runs the tests every time instead of replaying a stored result.
   go test -race -count=1 ./...
-' --network "${project}_default" -e TEST_AMQP_URL=amqp://guest:guest@rabbitmq:5672/ || rc=$?
+' --network "${project}_default" \
+  -e TEST_AMQP_URL=amqp://guest:guest@rabbitmq:5672/ \
+  -e 'TEST_DATABASE_URL=postgres://scc:scc@postgres:5432/scc?sslmode=disable' || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "backend: FAIL: the Go checks failed (exit $rc). If nothing above names gofmt, vet or a test, check that Docker is running." >&2
   exit 1
