@@ -39,9 +39,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The head of the branch, not its merge with main, so that the
-          # review contract is the one the pull request has.
+          # review contract is the one the pull request has. The whole
+          # history, because the job makes the diff itself.
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
       # The request for the reviewer: what the author of the pull request wrote.
       # Only the author and people with write access can change it. Comments
       # are left out, because on a public repository anyone can write one.
@@ -62,6 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPOSITORY: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # No stored key. The job shows the Claude API GitHub's identity
           # token and gets a short-lived access token for a service account.
           # The four ids are repository variables, not secrets.
@@ -94,7 +96,11 @@ jobs:
             jq -er '.access_token // error("no access token: " + tojson)')
           echo "::add-mask::$access"
 
-          gh pr diff "$PR_NUMBER" --repo "$REPOSITORY" > .review/diff.patch
+          # The change since the point where the branch left its base, which
+          # is what the pull request shows. Made with git: GitHub refuses to
+          # send a diff of more than 20,000 lines or 300 files, and this job
+          # would then end without a comment.
+          git diff "$BASE_SHA...HEAD" > .review/diff.patch
           size=$(wc -c < .review/diff.patch | tr -d ' ')
           note=""
           if [ "$size" -gt "$DIFF_LIMIT" ]; then
