@@ -61,9 +61,11 @@ func TestPhone(t *testing.T) {
 		{"5321234567", "905321234567", true},
 		// A number with another country code stays as it is, also when it has
 		// ten digits like a Turkish number without its country code. It has to
-		// come with "+" or "00": without them nothing says that it is one.
+		// come with a "+": without it nothing says that it is one, and "00"
+		// is taken for Turkey's own code only.
 		{"+44 20 7946 0958", "442079460958", true},
-		{"0044 20 7946 0958", "442079460958", true},
+		{"0044 20 7946 0958", "", false},
+		{"0051 1 234 5678", "", false},
 		{"+47 12 34 56 78", "4712345678", true},
 		{"4712345678", "", false},
 		{"12345678", "", false},
@@ -75,6 +77,12 @@ func TestPhone(t *testing.T) {
 		// number with one 0 too many, and that is the likelier of the two.
 		{"00532 123 45 67", "", false},
 		{"0053 5123 4567", "", false},
+		{"00532 123 45 6", "", false},
+		{"00532 123 45 678", "", false},
+		// No country code starts with 0, also not after a "+".
+		{"+00532 123 45 67", "", false},
+		{"+0090 532 123 45 67", "", false},
+		{"+0532 123 45 67", "", false},
 		// What people write between the digits.
 		{"0532-123-45-67", "905321234567", true},
 		{"0532.123.45.67", "905321234567", true},
