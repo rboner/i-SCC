@@ -74,6 +74,27 @@ services:
         condition: service_completed_successfully
     restart: "no"
 
+  # The mock of the SMS and e-mail provider. In this project it stands in for a
+  # third party: it keeps its data in a database of its own on the same server,
+  # which it creates when it starts. docs/provider-contract.md says what the
+  # sending code may rely on. It publishes no port.
+  provider:
+    build: ./backend
+    pull_policy: build
+    command: ["provider"]
+    environment:
+      PROVIDER_DATABASE_URL: postgres://scc:scc@postgres:5432/scc_provider?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The image has no shell and no curl, so the binary asks itself.
+      test: ["CMD", "/scc", "provider-health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   rabbitmq-data:

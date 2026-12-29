@@ -11,6 +11,9 @@
 #   make audit      known vulnerabilities in the Go modules of backend/. Not part
 #                   of `make check`: it needs the network, and its result changes
 #                   when the vulnerability database does.
+#   make outage     close the mock provider of the running stack for SECONDS;
+#   make throttle   or make it answer 429 for SECONDS. CHANNEL is sms or
+#                   email; without it both. SECONDS=0 ends it.
 #
 # Written for GNU Make 3.81: no .ONESHELL, no $(file ...), no grouped targets.
 
@@ -22,7 +25,7 @@ unexport ANTHROPIC_API_KEY
 # One target per product area. backend is Go, frontend is an npm project.
 AREAS := backend frontend
 
-.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history $(AREAS)
+.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history outage throttle $(AREAS)
 
 test: $(AREAS)
 	@missing=""; for a in $(AREAS); do [ -d "$$a" ] || missing="$$missing $$a"; done; \
@@ -60,3 +63,8 @@ audit:
 # frontend/ does not exist.
 frontend:
 	@sh scripts/check-frontend.sh
+
+# The commands run inside the container of the provider, with its own binary.
+# Without SECONDS the binary prints how it is used and fails.
+outage throttle:
+	@docker compose exec provider /scc $@ $(if $(CHANNEL),$(CHANNEL),all) $(SECONDS)
