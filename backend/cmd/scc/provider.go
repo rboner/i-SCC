@@ -88,8 +88,10 @@ func providerConfig(getenv func(string) string) (provider.Config, error) {
 	switch faults := getenv("PROVIDER_FAULTS"); faults {
 	case "", "on":
 	case "off":
-		// No injected fault and no delay. The limit and the commands stay.
-		cfg = provider.Config{Limit: cfg.Limit, RetryAfter: cfg.RetryAfter}
+		// No injected fault and no delay. The limit and the commands stay,
+		// and so does how long a slow answer takes, for when a rate below
+		// switches the slow answers back on.
+		cfg = provider.Config{Limit: cfg.Limit, RetryAfter: cfg.RetryAfter, SlowDelay: cfg.SlowDelay}
 	default:
 		return cfg, fmt.Errorf("PROVIDER_FAULTS is %q, want on or off", faults)
 	}
@@ -115,6 +117,11 @@ func providerConfig(getenv func(string) string) (provider.Config, error) {
 			return cfg, fmt.Errorf("%s is %q, want a number from 0 to 1", r.name, text)
 		}
 		*r.rate = rate
+	}
+	// One roll of the dice is compared with these three, one after the
+	// other. Together above 1, the last of them would never be reached.
+	if sum := cfg.ThrottleRate + cfg.RetryableRate + cfg.PermanentRate; sum > 1 {
+		return cfg, fmt.Errorf("PROVIDER_THROTTLE_RATE, PROVIDER_RETRYABLE_RATE and PROVIDER_PERMANENT_RATE add up to %v, want at most 1", sum)
 	}
 	switch form := getenv("PROVIDER_RETRY_AFTER"); form {
 	case "":

@@ -256,7 +256,7 @@ func TestTheProviderReadsItsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (provider.Config{Limit: defaults.Limit, RetryAfter: defaults.RetryAfter}); off != want {
+	if want := (provider.Config{Limit: defaults.Limit, RetryAfter: defaults.RetryAfter, SlowDelay: defaults.SlowDelay}); off != want {
 		t.Errorf("with the faults off: %+v, want %+v", off, want)
 	}
 
@@ -275,7 +275,7 @@ func TestTheProviderReadsItsSettings(t *testing.T) {
 	}
 	want := provider.Config{
 		Limit: defaults.Limit, RetryableRate: 0.5, PermanentRate: 0.25, ThrottleRate: 0.125, LostRate: 1,
-		RetryAfter: provider.RetryAfterDate,
+		RetryAfter: provider.RetryAfterDate, SlowDelay: defaults.SlowDelay,
 	}
 	if set != want {
 		t.Errorf("with every setting: %+v, want %+v", set, want)
@@ -284,5 +284,29 @@ func TestTheProviderReadsItsSettings(t *testing.T) {
 		if cfg, err := providerConfig(env(map[string]string{"PROVIDER_RETRY_AFTER": form})); err != nil || cfg.RetryAfter != form {
 			t.Errorf("PROVIDER_RETRY_AFTER=%s: %q, %v", form, cfg.RetryAfter, err)
 		}
+	}
+}
+
+// With the faults off, one of them can be switched on again by its own
+// setting, and a slow answer is then as slow as it is by default.
+func TestASlowAnswerWithTheOtherFaultsOff(t *testing.T) {
+	cfg, err := providerConfig(env(map[string]string{"PROVIDER_FAULTS": "off", "PROVIDER_SLOW_RATE": "1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SlowRate != 1 || cfg.SlowDelay != provider.DefaultConfig().SlowDelay || cfg.SlowDelay == 0 {
+		t.Errorf("slow rate %v and a slow answer of %v", cfg.SlowRate, cfg.SlowDelay)
+	}
+}
+
+// One roll of the dice decides between a 429, a retryable and a permanent
+// error. Rates that add up to more than 1 would leave the last one out.
+func TestRatesThatAddUpToMoreThanOneAreRefused(t *testing.T) {
+	_, err := providerConfig(env(map[string]string{"PROVIDER_RETRYABLE_RATE": "1", "PROVIDER_PERMANENT_RATE": "0.5"}))
+	if err == nil || !strings.Contains(err.Error(), "PROVIDER_PERMANENT_RATE") {
+		t.Errorf("a retryable rate of 1 and a permanent rate of 0.5: %v, want an error that names the settings", err)
+	}
+	if _, err := providerConfig(env(map[string]string{"PROVIDER_FAULTS": "off", "PROVIDER_RETRYABLE_RATE": "0.5", "PROVIDER_PERMANENT_RATE": "0.5"})); err != nil {
+		t.Errorf("rates that add up to exactly 1: %v", err)
 	}
 }

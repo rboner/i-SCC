@@ -16,6 +16,11 @@ import (
 // accepted request had fewer than the limit within a second of it when it
 // was taken, no second holds more than the limit: of the requests in any one
 // second, the one that was taken last saw all the others.
+//
+// That only holds while the moments around a request are still kept. A
+// request that gets here more than a second behind a later one, because its
+// body came slowly or the database made it wait, can no longer be checked
+// and is refused.
 type window struct {
 	mu     sync.Mutex
 	limit  int
@@ -29,6 +34,9 @@ type window struct {
 func (w *window) take(arrived time.Time) (ok bool, wait time.Duration) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if arrived.Before(w.newest.Add(-time.Second)) {
+		return false, time.Second
+	}
 	if arrived.After(w.newest) {
 		w.newest = arrived
 	}

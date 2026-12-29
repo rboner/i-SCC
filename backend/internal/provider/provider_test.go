@@ -450,6 +450,11 @@ func TestTheRecordHasEveryRequestAtTheMomentItArrived(t *testing.T) {
 		{"no text", "x1", message{Channel: SMS, Address: "905321110001"}},
 		{"no address", "x2", message{Channel: SMS, Text: "hello"}},
 		{"a channel that does not exist", "x3", message{Channel: "push", Address: "905321110001", Text: "hello"}},
+		// What PostgreSQL cannot store as text. The record still gets its line.
+		{"a NUL in the address", "x4", message{Channel: SMS, Address: "9053\x00", Text: "hello"}},
+		{"a NUL as the channel", "x5", message{Channel: "\x00", Address: "905321110001", Text: "hello"}},
+		{"a NUL in the text", "x6", message{Channel: SMS, Address: "905321110001", Text: "hel\x00lo"}},
+		{"a key that is not text", "x7\xff", sms("hello")},
 	}
 	for _, u := range unreadable {
 		if status, _ := h.send(u.key, u.m); status != http.StatusBadRequest {
@@ -772,6 +777,20 @@ func TestAnOutageComesBeforeARequestThatCannotBeRead(t *testing.T) {
 	if status, _ := h.send("k", message{Channel: SMS, Address: "905321110001"}); status != http.StatusServiceUnavailable {
 		t.Errorf("an SMS without a text in the outage: status %d, want 503", status)
 	}
+	// One field of the wrong kind does not hide the channel.
+	request, err := http.NewRequest(http.MethodPost, h.url+"/v1/messages", strings.NewReader(`{"channel": "sms", "address": "905321110001", "text": 5}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Idempotency-Key", "k3")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("an SMS with a number as its text in the outage: status %d, want 503", response.StatusCode)
+	}
 	// Without a channel nobody knows which outage it would be.
 	if status, _ := h.send("k2", message{Address: "905321110001", Text: "hello"}); status != http.StatusBadRequest {
 		t.Errorf("a message without a channel: status %d, want 400", status)
@@ -812,5 +831,121 @@ func TestTheTimeAnAnswerTakes(t *testing.T) {
 	defer mu.Unlock()
 	if len(waits) != 1 || waits[0] != 5500*time.Millisecond {
 		t.Errorf("a slow answer waited %v, want one wait of 5.5 s", waits)
+	}
+}
+
+// A request that reaches the limit more than a second behind a later one can
+// no longer be checked: the moments around it are forgotten. It is refused.
+func TestTheLimitRefusesWhatItCanNoLongerCheck(t *testing.T) {
+	t0 := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	w := &window{limit: 1}
+	w.take(t0)
+	w.take(t0.Add(3 * time.Second))
+	if ok, _ := w.take(t0.Add(500 * time.Millisecond)); ok {
+		t.Error("a request from 500 ms after an accepted one was accepted, three seconds late")
+	}
+
+	w = &window{limit: 1}
+	w.take(t0.Add(3 * time.Second))
+	first, _ := w.take(t0)
+	second, wait := w.take(t0)
+	if first || second {
+		t.Errorf("requests that came three seconds late were accepted: %v, %v", first, second)
+	}
+	if wait != time.Second {
+		t.Errorf("the wait for a request that came too late is %v, want one second", wait)
+	}
+	// Exactly a second behind can still be checked.
+	if ok, _ := w.take(t0.Add(2 * time.Second)); !ok {
+		t.Error("a request exactly a second behind the newest one was refused")
+	}
+}
+
+// A request that the limit refuses is looked up once more: its key may have
+// been accepted while it was on its way to the limit, and then it is a
+// repeat, which is never refused.
+func TestARefusalByTheLimitLooksAtTheKeyOnceMore(t *testing.T) {
+	cfg := quiet()
+	cfg.Limit = 1
+	h := start(t, cfg)
+	room := h.server.windows[SMS]
+	room.mu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			room.mu.Unlock()
+		}
+	}()
+	done := make(chan int, 1)
+	go func() {
+		status, _, _ := h.try("late", sms("hello"))
+		done <- status
+	}()
+	time.Sleep(400 * time.Millisecond) // the request has passed the first lookup and waits for the limit
+
+	// Meanwhile another request with the key is accepted and uses up the limit.
+	m := sms("hello")
+	if _, err := h.pool.Exec(context.Background(), "insert into accepted_keys (key, channel, address, fingerprint, accepted_at) values ('late', $1, $2, $3, $4)",
+		m.Channel, m.Address, m.fingerprint(), h.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	room.times = append(room.times, h.clock.Now())
+	room.newest = h.clock.Now()
+	room.mu.Unlock()
+	locked = false
+
+	if status := <-done; status != http.StatusOK {
+		t.Errorf("status %d, want 200: the key was accepted before the limit refused", status)
+	}
+	if got := h.record("late"); !slices.Equal(got, []string{Replayed}) {
+		t.Errorf("the record is %v, want one replayed line", got)
+	}
+}
+
+// The sender gives up while the provider waits for its database. The request
+// goes on and is recorded: the provider does not work with the sender's
+// patience.
+func TestARequestIsRecordedWhenTheSenderGivesUpDuringTheDatabase(t *testing.T) {
+	h := start(t, quiet())
+	ctx := context.Background()
+	// Another request with the key is being accepted: its row is written and
+	// not committed, so the insert of this request has to wait for it.
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	m := sms("hello")
+	if _, err := tx.Exec(ctx, "insert into accepted_keys (key, channel, address, fingerprint, accepted_at) values ('k', $1, $2, $3, $4)",
+		m.Channel, m.Address, m.fingerprint(), h.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patience, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer cancel()
+	request, err := http.NewRequestWithContext(patience, http.MethodPost, h.url+"/v1/messages", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Idempotency-Key", "k")
+	if response, err := http.DefaultClient.Do(request); err == nil {
+		_ = response.Body.Close()
+		t.Fatal("the sender was meant to give up")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if got = h.record("k"); len(got) > 0 {
+			break
+		}
+	}
+	if !slices.Equal(got, []string{Replayed}) {
+		t.Errorf("the record is %v, want one replayed line", got)
 	}
 }
