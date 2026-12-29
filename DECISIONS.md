@@ -186,6 +186,8 @@ The session that wrote the plan had steps 1 and 2 audited and sent this session 
 
 The two reviewers read these fixes and reported four faults, each confirmed by a run and fixed in the same pull request. Two zeros after the country code together with a missing digit still passed, `+90 00532 123 45 6`: the length was right again. `(+90) 532 123 45 67`, a correct number, was refused, because only a `+` as the very first character counted; so were a number with an en dash and one copied with direction marks. The mistyped mobile number is under C4. And the log line of proof 1 does not show when the test passes, which this entry had claimed.
 
+After pull request #7 the AI review job read every pull request of the stack. Most of what it reported on the lower ones is fixed further up, and a note under each of its comments says where. One gap was new: no row tested the parts of the e-mail pattern of the database, two `@` and nothing before or after it. Six rows do now, and with the pattern loosened all six fail. Two of its findings wait for the developer: a test for the check scripts, which the developer cut on 2026-12-29, and a check that every service that is built has `pull_policy: build`.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

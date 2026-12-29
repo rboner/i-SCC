@@ -304,6 +304,13 @@ func TestTheDatabaseRefusesWhatTheCodeMustNotWrite(t *testing.T) {
 	refused(t, conn, checkViolation, "consent for a phone that is too short", consent, "sms", "9053211")
 	refused(t, conn, checkViolation, "consent for a phone that is too long", consent, "sms", "9053211100020000")
 	refused(t, conn, checkViolation, "consent for an e-mail without an @", consent, "email", "two")
+	// One "@", with text on both sides: each part of that has a row, in both tables.
+	refused(t, conn, checkViolation, "a customer e-mail with two @", customer, 12, nil, "two@@example.com")
+	refused(t, conn, checkViolation, "a customer e-mail with nothing before the @", customer, 13, nil, "@example.com")
+	refused(t, conn, checkViolation, "a customer e-mail with nothing after the @", customer, 14, nil, "two@")
+	refused(t, conn, checkViolation, "consent for an e-mail with two @", consent, "email", "two@@example.com")
+	refused(t, conn, checkViolation, "consent for an e-mail with nothing before the @", consent, "email", "@example.com")
+	refused(t, conn, checkViolation, "consent for an e-mail with nothing after the @", consent, "email", "two@")
 	// The address is one that the check on the address lets through for a
 	// channel that is not SMS. So the refusal can only come from the check
 	// on the channel: every check violation has the same code.
