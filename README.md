@@ -6,7 +6,7 @@ A marketer writes a campaign request in plain language. The system is meant to t
 
 ## Run
 
-Needs Docker with Compose, GNU Make and git. No `.env` file is needed.
+Needs Docker with Compose, GNU Make and git. No `.env` file is needed. It was run with Docker Compose v5.3.1. `make test` needs a Compose that knows the tag `!reset`, which `compose.test.yaml` uses, and says so when it does not; `docker compose up` does not read that file.
 
 ```bash
 docker compose up
