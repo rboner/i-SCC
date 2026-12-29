@@ -109,7 +109,9 @@ func providerConfig(getenv func(string) string) (provider.Config, error) {
 			continue
 		}
 		rate, err := strconv.ParseFloat(text, 64)
-		if err != nil || rate < 0 || rate > 1 {
+		// Written this way round because "NaN" is a number to ParseFloat, and
+		// every comparison with it is false.
+		if err != nil || !(rate >= 0 && rate <= 1) {
 			return cfg, fmt.Errorf("%s is %q, want a number from 0 to 1", r.name, text)
 		}
 		*r.rate = rate

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rboner/i-SCC/backend/internal/provider"
 	"github.com/rboner/i-SCC/backend/internal/seed"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
 )
@@ -222,6 +223,8 @@ func TestTheProviderRefusesSettingsItCannotRead(t *testing.T) {
 		"PROVIDER_FAULTS":         "some",
 		"PROVIDER_RETRYABLE_RATE": "2",
 		"PROVIDER_LOST_RATE":      "often",
+		"PROVIDER_THROTTLE_RATE":  "NaN",
+		"PROVIDER_SLOW_RATE":      "-0.1",
 		"PROVIDER_RETRY_AFTER":    "minutes",
 	} {
 		var out bytes.Buffer
@@ -236,5 +239,50 @@ func TestTheProviderRefusesSettingsItCannotRead(t *testing.T) {
 	var out bytes.Buffer
 	if err := run(context.Background(), []string{"provider"}, env(nil), &out); err == nil || !strings.Contains(err.Error(), "PROVIDER_DATABASE_URL") {
 		t.Errorf("without PROVIDER_DATABASE_URL: %v", err)
+	}
+}
+
+func TestTheProviderReadsItsSettings(t *testing.T) {
+	defaults := provider.DefaultConfig()
+	if cfg, err := providerConfig(env(nil)); err != nil || cfg != defaults {
+		t.Errorf("with nothing set: %+v, %v; want the defaults", cfg, err)
+	}
+	if cfg, err := providerConfig(env(map[string]string{"PROVIDER_FAULTS": "on"})); err != nil || cfg != defaults {
+		t.Errorf("with the faults on: %+v, %v; want the defaults", cfg, err)
+	}
+
+	// Off: no fault and no delay, and the limit stays.
+	off, err := providerConfig(env(map[string]string{"PROVIDER_FAULTS": "off"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (provider.Config{Limit: defaults.Limit, RetryAfter: defaults.RetryAfter}); off != want {
+		t.Errorf("with the faults off: %+v, want %+v", off, want)
+	}
+
+	// Each setting reaches its own field, also with the faults off.
+	set, err := providerConfig(env(map[string]string{
+		"PROVIDER_FAULTS":         "off",
+		"PROVIDER_RETRYABLE_RATE": "0.5",
+		"PROVIDER_PERMANENT_RATE": "0.25",
+		"PROVIDER_THROTTLE_RATE":  "0.125",
+		"PROVIDER_LOST_RATE":      "1",
+		"PROVIDER_SLOW_RATE":      "0",
+		"PROVIDER_RETRY_AFTER":    "date",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := provider.Config{
+		Limit: defaults.Limit, RetryableRate: 0.5, PermanentRate: 0.25, ThrottleRate: 0.125, LostRate: 1,
+		RetryAfter: provider.RetryAfterDate,
+	}
+	if set != want {
+		t.Errorf("with every setting: %+v, want %+v", set, want)
+	}
+	for _, form := range []string{provider.RetryAfterSeconds, provider.RetryAfterDate, provider.RetryAfterMixed} {
+		if cfg, err := providerConfig(env(map[string]string{"PROVIDER_RETRY_AFTER": form})); err != nil || cfg.RetryAfter != form {
+			t.Errorf("PROVIDER_RETRY_AFTER=%s: %q, %v", form, cfg.RetryAfter, err)
+		}
 	}
 }
