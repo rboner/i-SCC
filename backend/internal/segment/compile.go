@@ -6,15 +6,19 @@ import (
 	"strings"
 	"time"
 
-	// The windows of a rule are days in Turkey. The image of the binary has
-	// no time zone files, so the zones are built in.
-	_ "time/tzdata"
-
 	"github.com/rboner/i-SCC/backend/internal/catalog"
 )
 
-// Zone is the time zone in which "the last N days" and an age are counted.
+// Zone is the name of the time zone in which "the last N days" and an age
+// are counted.
 const Zone = "Europe/Istanbul"
+
+// turkey is that zone as a fixed offset. Turkey has been three hours ahead of
+// UTC all year since 2016, and a rule looks back a year at most. A fixed
+// offset needs no zone data: the image of the binary has none, and a
+// missing file would otherwise show only when the first rule runs. A test
+// compares the offset with the zone database of the test image.
+var turkey = time.FixedZone(Zone, 3*60*60)
 
 // Query is a statement and its arguments. The text is put together from
 // fixed pieces only. Whatever a rule holds, a city, a number or a category,
@@ -70,14 +74,7 @@ func WindowStart(asOf time.Time, days int) time.Time {
 	return time.Date(year, month, day-days, 0, 0, 0, 0, zone())
 }
 
-func zone() *time.Location {
-	location, err := time.LoadLocation(Zone)
-	if err != nil {
-		// The zones are compiled in, so this cannot fail in a built binary.
-		panic(fmt.Sprintf("load the time zone %s: %v", Zone, err))
-	}
-	return location
-}
+func zone() *time.Location { return turkey }
 
 type builder struct {
 	asOf time.Time

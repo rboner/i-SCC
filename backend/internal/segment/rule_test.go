@@ -21,11 +21,31 @@ func filtered(match Match, conditions ...Condition) Segment {
 // The moment the examples are counted for: noon in Turkey.
 func noon(t *testing.T) time.Time {
 	t.Helper()
-	location, err := time.LoadLocation(Zone)
+	return time.Date(2026, 12, 30, 12, 0, 0, 0, zone())
+}
+
+// The code counts days in Turkey with a fixed offset and reads no zone
+// data. The image of these tests has the zone database, so here the two can
+// be compared: in winter, in summer, around the days on which Europe moves
+// its clocks, and now. If Turkey ever changes its clocks again, this fails.
+func TestTheFixedOffsetIsWhatTheZoneDatabaseSays(t *testing.T) {
+	database, err := time.LoadLocation(Zone)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the test image has no zone database: %v", err)
 	}
-	return time.Date(2026, 12, 30, 12, 0, 0, 0, location)
+	moments := []time.Time{
+		time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC),
+		time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC),
+		time.Date(2027, 3, 28, 1, 30, 0, 0, time.UTC),
+		time.Date(2027, 10, 31, 1, 30, 0, 0, time.UTC),
+		time.Now(),
+	}
+	for _, moment := range moments {
+		_, want := moment.In(database).Zone()
+		if _, got := moment.In(zone()).Zone(); got != want {
+			t.Errorf("at %v the code is %d seconds ahead of UTC, the zone database says %d", moment, got, want)
+		}
+	}
 }
 
 // A rule that uses every type of condition, and is right.
@@ -160,6 +180,81 @@ func TestCheckRefuses(t *testing.T) {
 	}
 }
 
+// One struct holds the fields of every kind of condition, so the compiler
+// accepts any mix of them. A field that the kind does not have must be
+// refused: ignored, it would let a rule say more than is applied.
+func TestCheckRefusesAFieldTheKindDoesNotHave(t *testing.T) {
+	valid := map[string]Condition{
+		Attribute:     {ID: "c1", Type: Attribute, Field: "city", Operator: In, Values: []string{"İstanbul"}},
+		Number:        {ID: "c1", Type: Number, Field: Age, Operator: AtLeast, Value: number(30)},
+		Event:         {ID: "c1", Type: Event, Event: Purchase, Operator: Happened, WithinDays: days(30)},
+		CartAbandoned: {ID: "c1", Type: CartAbandoned, WithinDays: days(30)},
+	}
+	set := map[string]func(*Condition){
+		"field":          func(c *Condition) { c.Field = "city" },
+		"operator":       func(c *Condition) { c.Operator = In },
+		"values":         func(c *Condition) { c.Values = []string{"İstanbul"} },
+		"value":          func(c *Condition) { c.Value = number(1) },
+		"event":          func(c *Condition) { c.Event = Purchase },
+		"within_days":    func(c *Condition) { c.WithinDays = days(30) },
+		"window_assumed": func(c *Condition) { c.WindowAssumed = true },
+		"min_count":      func(c *Condition) { c.MinCount = count(2) },
+		"category":       func(c *Condition) { c.Category = "giyim" },
+	}
+	foreign := map[string][]string{
+		Attribute:     {"value", "event", "within_days", "window_assumed", "min_count", "category"},
+		Number:        {"values", "event", "within_days", "window_assumed", "min_count", "category"},
+		Event:         {"field", "values", "value"},
+		CartAbandoned: {"field", "operator", "values", "value", "event", "min_count", "category"},
+	}
+	for kind, condition := range valid {
+		if _, problems := Check(filtered(All, condition)); len(problems) > 0 {
+			t.Fatalf("the %s condition these rows start from is wrong itself: %v", kind, problems)
+		}
+		for _, field := range foreign[kind] {
+			with := condition
+			set[field](&with)
+			if _, problems := Check(filtered(All, with)); len(problems) == 0 {
+				t.Errorf("a %s condition with %s passed the check", kind, field)
+			}
+		}
+	}
+}
+
+// A limit is itself allowed, and the next number is not.
+func TestCheckLimits(t *testing.T) {
+	cases := []struct {
+		name string
+		c    Condition
+		ok   bool
+	}{
+		{"the longest window", Condition{ID: "c1", Type: Event, Event: Visit, Operator: Happened, WithinDays: days(MaxWindowDays)}, true},
+		{"a day more", Condition{ID: "c1", Type: Event, Event: Visit, Operator: Happened, WithinDays: days(MaxWindowDays + 1)}, false},
+		{"a window of one day", Condition{ID: "c1", Type: CartAbandoned, WithinDays: days(1)}, true},
+		{"a window of no days", Condition{ID: "c1", Type: CartAbandoned, WithinDays: days(0)}, false},
+		{"the highest count", Condition{ID: "c1", Type: Event, Event: Visit, Operator: Happened, MinCount: count(MaxCount)}, true},
+		{"one more", Condition{ID: "c1", Type: Event, Event: Visit, Operator: Happened, MinCount: count(MaxCount + 1)}, false},
+		{"a count of one", Condition{ID: "c1", Type: Event, Event: Visit, Operator: Happened, MinCount: count(1)}, true},
+		{"the highest age", Condition{ID: "c1", Type: Number, Field: Age, Operator: AtMost, Value: number(MaxAge)}, true},
+		{"a year more", Condition{ID: "c1", Type: Number, Field: Age, Operator: AtMost, Value: number(MaxAge + 1)}, false},
+		{"an age of zero", Condition{ID: "c1", Type: Number, Field: Age, Operator: AtLeast, Value: number(0)}, true},
+		{"a spend above any age", Condition{ID: "c1", Type: Number, Field: LifetimeSpend, Operator: AtLeast, Value: number(1000000)}, true},
+	}
+	for _, c := range cases {
+		if _, problems := Check(filtered(All, c.c)); (len(problems) == 0) != c.ok {
+			t.Errorf("%s: problems %v, want none: %v", c.name, problems, c.ok)
+		}
+	}
+	// Fifteen conditions are a rule, and the tests above refuse sixteen.
+	most := make([]Condition, MaxConditions)
+	for i := range most {
+		most[i] = Condition{ID: "c" + strconv.Itoa(i), Type: CartAbandoned}
+	}
+	if _, problems := Check(filtered(Any, most...)); len(problems) > 0 {
+		t.Errorf("%d conditions: %v", MaxConditions, problems)
+	}
+}
+
 func TestSentence(t *testing.T) {
 	checked, problems := Check(everyKind())
 	if len(problems) > 0 {
@@ -181,11 +276,16 @@ func TestSentence(t *testing.T) {
 	other, problems := Check(filtered(Any,
 		Condition{ID: "c1", Type: Attribute, Field: "city", Operator: NotIn, Values: []string{"İstanbul", "Ankara", "İzmir"}},
 		Condition{ID: "c2", Type: Attribute, Field: "language", Operator: In, Values: []string{"en"}},
+		Condition{ID: "c2b", Type: Attribute, Field: "language", Operator: NotIn, Values: []string{"tr", "en"}},
 		Condition{ID: "c3", Type: Attribute, Field: "loyalty_tier", Operator: In, Values: []string{"gold", "platinum"}},
 		Condition{ID: "c4", Type: Number, Field: Age, Operator: AtMost, Value: number(25)},
 		Condition{ID: "c5", Type: Number, Field: LifetimeSpend, Operator: AtMost, Value: number(1250000)},
 		Condition{ID: "c6", Type: Event, Event: CartAdd, Operator: Happened, WithinDays: days(3)},
 		Condition{ID: "c7", Type: Event, Event: Purchase, Operator: NotHappened, WithinDays: days(90), Category: "giyim"},
+		Condition{ID: "c8", Type: Event, Event: Visit, Operator: Happened, WithinDays: days(60), MinCount: count(3)},
+		Condition{ID: "c9", Type: Event, Event: CartAdd, Operator: NotHappened, WithinDays: days(5)},
+		Condition{ID: "c10", Type: Event, Event: Visit, Operator: NotHappened, WithinDays: days(5), Category: "spor"},
+		Condition{ID: "c11", Type: Event, Event: Purchase, Operator: Happened, WithinDays: days(5)},
 	))
 	if len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
@@ -194,11 +294,16 @@ func TestSentence(t *testing.T) {
 		"Aşağıdaki koşullardan en az birini sağlayan müşteriler:",
 		"- şehri İstanbul, Ankara ya da İzmir olmayanlar (şehri kayıtlı olmayan müşteri bu koşula uymaz)",
 		"- dili İngilizce olanlar",
+		"- dili Türkçe ya da İngilizce olmayanlar",
 		"- sadakat seviyesi gold ya da platinum olanlar",
 		"- yaşı en çok 25 olanlar (25 dahil)",
 		"- toplam harcaması en çok 1.250.000 TL olanlar (1.250.000 TL dahil)",
 		"- son 3 günde (27 Aralık 2026 ve sonrası) en az 1 kez sepete ürün ekleyenler",
 		"- son 90 günde (1 Ekim 2026 ve sonrası) giyim kategorisinde hiç satın alma yapmayanlar",
+		"- son 60 günde (31 Ekim 2026 ve sonrası) en az 3 kez ziyaret edenler",
+		"- son 5 günde (25 Aralık 2026 ve sonrası) sepete hiç ürün eklemeyenler",
+		"- son 5 günde (25 Aralık 2026 ve sonrası) spor kategorisinde hiç ziyaret etmeyenler",
+		"- son 5 günde (25 Aralık 2026 ve sonrası) en az 1 kez satın alma yapanlar",
 	}, "\n")
 	if got := Sentence(other, noon(t)); got != want {
 		t.Errorf("the sentence is\n%s\nwant\n%s", got, want)
@@ -273,10 +378,7 @@ func TestNoValueOfARuleIsInTheTextOfTheQuery(t *testing.T) {
 }
 
 func TestWindowStart(t *testing.T) {
-	location, err := time.LoadLocation(Zone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	location := zone()
 	cases := []struct {
 		asOf time.Time
 		days int

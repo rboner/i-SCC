@@ -25,11 +25,12 @@ func open(t *testing.T) *pgx.Conn {
 }
 
 type person struct {
-	id    int64
-	city  any // a string, or nil for no city
-	birth string
-	tier  string
-	spend float64
+	id       int64
+	city     any // a string, or nil for no city
+	birth    string
+	tier     string
+	language string
+	spend    float64
 }
 
 func add(t *testing.T, conn *pgx.Conn, people ...person) {
@@ -41,9 +42,12 @@ func add(t *testing.T, conn *pgx.Conn, people ...person) {
 		if p.tier == "" {
 			p.tier = "standard"
 		}
+		if p.language == "" {
+			p.language = "tr"
+		}
 		_, err := conn.Exec(context.Background(),
-			"insert into customers (id, last_name, birth_date, language, loyalty_tier, city, lifetime_spend_try) values ($1, 'Test', $2::date, 'tr', $3, $4, $5)",
-			p.id, p.birth, p.tier, p.city, p.spend)
+			"insert into customers (id, last_name, birth_date, language, loyalty_tier, city, lifetime_spend_try) values ($1, 'Test', $2::date, $3, $4, $5, $6)",
+			p.id, p.birth, p.language, p.tier, p.city, p.spend)
 		if err != nil {
 			t.Fatalf("add customer %d: %v", p.id, err)
 		}
@@ -129,7 +133,7 @@ func TestAnEventConditionCountsAndFiltersByCategory(t *testing.T) {
 func TestAnAbandonedCart(t *testing.T) {
 	conn := open(t)
 	now := noon(t)
-	add(t, conn, person{id: 1}, person{id: 2}, person{id: 3}, person{id: 4}, person{id: 5}, person{id: 6})
+	add(t, conn, person{id: 1}, person{id: 2}, person{id: 3}, person{id: 4}, person{id: 5}, person{id: 6}, person{id: 7})
 	// 1: bought twenty days ago, filled the cart again ten days ago.
 	event(t, conn, 1, Purchase, nil, now.AddDate(0, 0, -20))
 	event(t, conn, 1, CartAdd, nil, now.AddDate(0, 0, -10))
@@ -147,9 +151,13 @@ func TestAnAbandonedCart(t *testing.T) {
 	// 6: bought in the very second of the last addition.
 	event(t, conn, 6, CartAdd, nil, now.AddDate(0, 0, -3))
 	event(t, conn, 6, Purchase, nil, now.AddDate(0, 0, -3))
+	// 7: filled the cart, and buys an hour after the count. At the moment of
+	// the count the cart is abandoned, and a frozen audience keeps it so.
+	event(t, conn, 7, CartAdd, nil, now.AddDate(0, 0, -3))
+	event(t, conn, 7, Purchase, nil, now.Add(time.Hour))
 
 	abandoned := filtered(All, Condition{ID: "c1", Type: CartAbandoned, WithinDays: days(30)})
-	expect(t, conn, now, "abandoned cart", abandoned, 1, 3, 5)
+	expect(t, conn, now, "abandoned cart", abandoned, 1, 3, 5, 7)
 
 	pair := filtered(All,
 		Condition{ID: "c1", Type: Event, Event: CartAdd, Operator: Happened, WithinDays: days(30)},
@@ -159,7 +167,7 @@ func TestAnAbandonedCart(t *testing.T) {
 		t.Error("HasCartPair does not see the pair")
 	}
 	// Customers 1 and 5 have an abandoned cart and are not in the pair.
-	expect(t, conn, now, "added and did not buy", pair, 3)
+	expect(t, conn, now, "added and did not buy", pair, 3, 7)
 }
 
 func TestACustomerWithoutACityIsInNoListOfCities(t *testing.T) {
@@ -171,6 +179,24 @@ func TestACustomerWithoutACityIsInNoListOfCities(t *testing.T) {
 	expect(t, conn, noon(t), "not in İstanbul", notIn, 2)
 	either := filtered(Any, in.Rule.Conditions[0], Condition{ID: "c2", Type: Attribute, Field: "city", Operator: NotIn, Values: []string{"İstanbul"}})
 	expect(t, conn, noon(t), "in İstanbul or not in İstanbul", either, 1, 2)
+}
+
+func TestLanguageAndTierSelectByTheirOwnColumn(t *testing.T) {
+	conn := open(t)
+	add(t, conn,
+		person{id: 1, language: "tr", tier: "gold", city: "Ankara"},
+		person{id: 2, language: "en", tier: "silver", city: "Ankara"},
+		person{id: 3, language: "en", tier: "gold", city: "İzmir"},
+	)
+	attribute := func(field, operator string, values ...string) Segment {
+		return filtered(All, Condition{ID: "c1", Type: Attribute, Field: field, Operator: operator, Values: values})
+	}
+	expect(t, conn, noon(t), "English", attribute("language", In, "en"), 2, 3)
+	expect(t, conn, noon(t), "not English", attribute("language", NotIn, "en"), 1)
+	expect(t, conn, noon(t), "Turkish, by its other name", attribute("language", In, "Türkçe"), 1)
+	expect(t, conn, noon(t), "gold", attribute("loyalty_tier", In, "gold"), 1, 3)
+	expect(t, conn, noon(t), "not gold", attribute("loyalty_tier", NotIn, "gold"), 2)
+	expect(t, conn, noon(t), "in Ankara", attribute("city", In, "Ankara"), 1, 2)
 }
 
 // An age is whole years on the day of the count, in Turkey, and a bound is
@@ -294,6 +320,51 @@ func TestTheAudienceQueryRunsAsTheReaderRole(t *testing.T) {
 	if err := conn.QueryRow(ctx, "select count(*) from customers").Scan(&n); err != nil || n != 1 {
 		t.Errorf("the connection's own user read %d customers, %v", n, err)
 	}
+}
+
+// The caller may be in the middle of a transaction, as an approval is. The
+// query then runs in a savepoint, sees what the transaction has written, and
+// leaves the transaction open and as itself. Without "reset role" it would go
+// on as the read-only role until its commit.
+func TestInsideATransactionTheRoleIsGivenBackToo(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	add(t, conn, person{id: 1})
+	const another = "insert into customers (id, last_name, birth_date, language, loyalty_tier) values ($1, 'Test', '1990-01-01', 'tr', 'standard')"
+
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, another, 2); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := Audience(ctx, tx, Segment{Scope: Everyone}, noon(t))
+	if err != nil || !slices.Equal(ids, []int64{1, 2}) {
+		t.Fatalf("inside a transaction the query selected %v, %v; want 1 and 2", ids, err)
+	}
+	var current, session string
+	if err := tx.QueryRow(ctx, "select current_user, session_user").Scan(&current, &session); err != nil {
+		t.Fatal(err)
+	}
+	if current != session {
+		t.Errorf("after the query the transaction goes on as %s, not as %s", current, session)
+	}
+	if _, err := tx.Exec(ctx, another, 3); err != nil {
+		t.Fatalf("the transaction cannot write after an audience query: %v", err)
+	}
+	// A segment that is refused leaves the transaction usable as well.
+	if _, err := Audience(ctx, tx, Segment{Scope: "some"}, noon(t)); err == nil {
+		t.Fatal("a segment with an unknown scope selected someone")
+	}
+	if _, err := tx.Exec(ctx, another, 4); err != nil {
+		t.Fatalf("the transaction cannot write after a refused segment: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("the caller's commit: %v", err)
+	}
+	expect(t, conn, noon(t), "everyone, after the commit", Segment{Scope: Everyone}, 1, 2, 3, 4)
 }
 
 // After an audience query the connection is itself again, so what the caller

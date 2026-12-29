@@ -13,15 +13,24 @@ import (
 // given a right to write.
 const ReaderRole = "scc_audience_reader"
 
+// Beginner is a connection, or a transaction that is open on one.
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // Audience returns the ids of the customers of a segment as they were at
 // asOf, lowest first.
 //
 // The text of the query is fixed and its values are arguments, so a rule
-// cannot change it. The role is a second net behind that: the query runs in
-// a transaction of its own that has given up every right but reading two
-// tables, and the role is given back right after the query, before the
-// connection is used for anything else.
-func Audience(ctx context.Context, conn *pgx.Conn, s Segment, asOf time.Time) (ids []int64, err error) {
+// cannot change it. The role is a second net behind that: the query runs
+// after every right but reading two tables was given up, and the role is
+// given back right after the query, before anything else happens.
+//
+// On a connection the query gets a transaction of its own. Inside a
+// transaction of the caller it gets a savepoint, and the caller's
+// transaction goes on afterwards as itself: there the role would otherwise
+// last until the caller commits.
+func Audience(ctx context.Context, conn Beginner, s Segment, asOf time.Time) (ids []int64, err error) {
 	query, err := Compile(s, asOf)
 	if err != nil {
 		return nil, err
@@ -30,8 +39,8 @@ func Audience(ctx context.Context, conn *pgx.Conn, s Segment, asOf time.Time) (i
 	if err != nil {
 		return nil, fmt.Errorf("begin the audience query: %w", err)
 	}
-	// After a commit this does nothing. After a failure it ends the
-	// transaction, and the role with it: "set local" lasts no longer.
+	// After a commit this does nothing. After a failure it undoes the
+	// transaction or the savepoint, and the change of role with it.
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	// The name is a constant of this package, not a value from anywhere.

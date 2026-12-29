@@ -115,13 +115,18 @@ func Resolve(field, text string) (value string, ok bool) {
 
 // fold brings two spellings of one name to one form: lower case, the four
 // Turkish forms of the letter i as one, the other Turkish letters as their
-// plain neighbours, and every run of space as one space.
+// plain neighbours, and every run of space as one space. A mark that stands
+// alone is dropped: some programs write "İ" as an I and a separate dot, and
+// lower case then gives an i followed by that dot.
 func fold(s string) string {
 	var b strings.Builder
 	space := false
 	for _, r := range strings.TrimSpace(s) {
 		if unicode.IsSpace(r) {
 			space = true
+			continue
+		}
+		if unicode.Is(unicode.Mn, r) {
 			continue
 		}
 		if space {

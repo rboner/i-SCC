@@ -17,6 +17,11 @@ func TestResolve(t *testing.T) {
 		{City, "ıstanbul", "İstanbul", true},
 		{City, "KAYSERİ", "Kayseri", true},
 		{City, "izmir", "İzmir", true},
+		// A letter written as a plain letter and a mark of its own: what lower
+		// case makes of "İstanbul" in some programs, and the same for "ş".
+		{City, "i\u0307stanbul", "İstanbul", true},
+		{City, "I\u0307stanbul", "İstanbul", true},
+		{City, "Eskis\u0327ehir", "Eskişehir", true},
 		{City, "Antep", "Gaziantep", true},
 		{Category, "Ev  ve   Yaşam", "ev ve yaşam", true},
 		{Category, "ev & yasam", "ev ve yaşam", true},
