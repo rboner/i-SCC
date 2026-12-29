@@ -26,7 +26,7 @@ make test
 make check
 ```
 
-`make hooks` installs the commit hook and is needed once per clone. `make test` runs the checks of `backend/` and needs only Docker: it starts a RabbitMQ of its own for the Go tests, without a port on the host, and removes it afterwards. One run at a time on a machine: a second one stops with a message. `make check` adds hygiene and the secret scan, and fails until `make hooks` has been run.
+`make hooks` installs the commit hook and is needed once per clone. `make test` runs the checks of `backend/` and needs only Docker: it starts a RabbitMQ of its own for the Go tests, without a port on the host, and removes it afterwards. Several runs can go at the same time. `make check` adds hygiene and the secret scan, and fails until `make hooks` has been run.
 
 ## What exists
 
