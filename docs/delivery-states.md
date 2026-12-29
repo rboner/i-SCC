@@ -34,7 +34,7 @@ Each line is one transaction. A change that needs a message writes its `outbox` 
 | :- | :- | :- | :- |
 | (no row) | the campaign is approved | `queued` | `attempt_no = 1`, `attempts = 0`, `next_attempt_at = now`; outbox row for `send.<channel>` |
 | `queued`, `retry_wait` | a worker claims the row: the message has the row's `attempt_no`, the row is due, the channel is not paused, and `channel_reach` allows the address | `sending` | a new lease token, `lease_until = now + 20 s`, `last_attempt_at` |
-| `queued`, `retry_wait` | the same claim, but `channel_reach` no longer allows the address | `skipped` | `finished_at` |
+| `queued`, `retry_wait` | the same claim, but `channel_reach` no longer allows the address | `skipped` | `finished_at`, and `last_error` says why: `no_consent`, the view's word, or `address_changed` when the address is not the customer's any more |
 | `sending` | 2xx, or `replayed` for the same key | `sent` | `attempts + 1`, `finished_at` |
 | `sending` | a permanent error, in whichever attempt | `failed` | `attempts + 1`, `last_error`, `finished_at` |
 | `sending` | a retryable error (5xx, connection refused), and `attempts` is then at most 5 | `retry_wait` | `attempts + 1`, `attempt_no + 1`, `next_attempt_at = now + wait`, `last_error`; outbox row for `retry.<channel>` with the delivery time |

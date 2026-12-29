@@ -33,6 +33,16 @@ const (
 	Skipped   = "skipped"
 )
 
+// Why a row was skipped at its claim, as its last_error has it.
+const (
+	// NoConsent is the word of the view channel_reach for an address whose
+	// consent is gone.
+	NoConsent = "no_consent"
+	// AddressChanged: the address of the row is not the customer's address
+	// for the channel any more. The view has no row for it then.
+	AddressChanged = "address_changed"
+)
+
 const (
 	// MaxCalls is how many calls a row gets before somebody takes it out of
 	// the dead letter queue: the first call and five repeats.
@@ -150,7 +160,8 @@ const (
 	// or there is no such row. It is acknowledged and dropped. Missing says
 	// which of the two: a message without a row is worth a line in the log.
 	Stale = "stale"
-	// Closed: consent for the address is gone. The row is skipped, without a call.
+	// Closed: the address can no longer be used. The row is skipped, without
+	// a call, and its last_error says why: NoConsent or AddressChanged.
 	Closed = "closed"
 	// Wait: the channel is paused, or the row is not due. Nothing was changed.
 	Wait = "wait"
@@ -221,19 +232,22 @@ func ClaimDelivery(ctx context.Context, db DB, m Message, now time.Time) (Claim,
 	}
 
 	// Consent is read here, right before the call, and from the one place
-	// that defines who can be reached.
-	var allowed bool
+	// that defines who can be reached. The answer is empty for an address
+	// that can be used. Otherwise it is why not, in the view's own word, or
+	// AddressChanged when the customer no longer has this address: the row
+	// must not say that consent was withdrawn when nobody withdrew it.
+	var closed string
 	err = tx.QueryRow(ctx,
-		`select exists (select 1 from channel_reach
-		                where customer_id = $1 and channel = $2 and address = $3 and unreachable_reason is null)`,
-		customerID, c.Channel, c.Address).Scan(&allowed)
+		`select coalesce((select coalesce(unreachable_reason, '') from channel_reach
+		                  where customer_id = $1 and channel = $2 and address = $3), $4)`,
+		customerID, c.Channel, c.Address, AddressChanged).Scan(&closed)
 	if err != nil {
 		return Claim{}, fmt.Errorf("read the consent for delivery %s: %w", m.DeliveryID, err)
 	}
-	if !allowed {
+	if closed != "" {
 		// No call is made, so the number of calls stays what it was.
 		skipped := attempt{id: m.DeliveryID, channel: c.Channel, attempts: attempts, attemptNo: attemptNo}
-		if err := skipped.final(ctx, tx, Skipped, attempts, "consent withdrawn", false, now); err != nil {
+		if err := skipped.final(ctx, tx, Skipped, attempts, closed, false, now); err != nil {
 			return Claim{}, err
 		}
 		if err := tx.Commit(ctx); err != nil {

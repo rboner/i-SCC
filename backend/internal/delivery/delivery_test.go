@@ -318,6 +318,9 @@ func TestConsentIsReadAtTheClaim(t *testing.T) {
 	if r.state != Skipped || r.finished == nil || !r.finished.Equal(t0) || r.token != nil || r.attempts != 0 {
 		t.Errorf("the row after consent was withdrawn: %+v", r)
 	}
+	if why(r) != NoConsent {
+		t.Errorf("why the row was skipped: %q, want %s", why(r), NoConsent)
+	}
 	if c := claim(t, conn, ids[0], 1, t0); c.Outcome != Stale {
 		t.Errorf("a claim of a skipped row: %s, want stale", c.Outcome)
 	}
@@ -905,6 +908,33 @@ func TestACampaignIsNotCompletedWhileARowIsPutBack(t *testing.T) {
 	}
 }
 
+// why returns the last error of a row, or nothing when it has none.
+func why(r row) string {
+	if r.lastError == nil {
+		return ""
+	}
+	return *r.lastError
+}
+
+// The customer has another number now, and consent for the old one is still
+// there. The row is skipped, and it does not say that consent was withdrawn.
+func TestAnAddressThatIsNoLongerTheCustomers(t *testing.T) {
+	conn, campaign := open(t)
+	ids := enqueue(t, conn, campaign, toPhone, toMail)
+	exec(t, conn, "update customers set phone = '905321110009' where id = 1")
+	exec(t, conn, "update customers set email = null where id = 1")
+	for i, channel := range []string{broker.SMS, broker.Email} {
+		c, err := ClaimDelivery(context.Background(), conn, Message{DeliveryID: ids[i], Channel: channel, AttemptNo: 1}, t0)
+		if err != nil || c.Outcome != Closed {
+			t.Fatalf("%s: the claim is %+v, %v; want closed", channel, c, err)
+		}
+		r := read(t, conn, ids[i])
+		if r.state != Skipped || why(r) != AddressChanged {
+			t.Errorf("%s: the row is %s with the last error %q; want skipped with %s", channel, r.state, why(r), AddressChanged)
+		}
+	}
+}
+
 // "It may have arrived" is never taken back, also not by a later failure
 // that is certain.
 func TestTheMarkOutlivesALaterFailure(t *testing.T) {
@@ -948,23 +978,36 @@ func TestAnErrorTextThatCannotBeStored(t *testing.T) {
 	}
 }
 
+// watchedDB hands out transactions that note with what context they are
+// rolled back. before, when set, runs right before each rollback.
 type watchedDB struct {
 	DB
-	limited *bool
+	seen   *rolledBack
+	before func()
+}
+
+type rolledBack struct {
+	called  bool
+	limited bool  // the context had a deadline
+	over    error // what the context said when the rollback began
 }
 
 func (d watchedDB) Begin(ctx context.Context) (pgx.Tx, error) {
 	tx, err := d.DB.Begin(ctx)
-	return watchedTx{tx, d.limited}, err
+	return watchedTx{tx, d}, err
 }
 
 type watchedTx struct {
 	pgx.Tx
-	limited *bool
+	db watchedDB
 }
 
 func (x watchedTx) Rollback(ctx context.Context) error {
-	_, *x.limited = ctx.Deadline()
+	if x.db.before != nil {
+		x.db.before()
+	}
+	_, limited := ctx.Deadline()
+	*x.db.seen = rolledBack{called: true, limited: limited, over: ctx.Err()}
 	return x.Tx.Rollback(ctx)
 }
 
@@ -974,13 +1017,39 @@ func (x watchedTx) Rollback(ctx context.Context) error {
 func TestTheRollbackHasATimeLimitOfItsOwn(t *testing.T) {
 	conn, campaign := open(t)
 	id := enqueue(t, conn, campaign, toPhone)[0]
-	limited := false
+	var seen rolledBack
 	// No limit on the caller's side, and a stale message, so that the step
 	// ends in its rollback.
-	if _, err := ClaimDelivery(context.Background(), watchedDB{conn, &limited}, Message{DeliveryID: id, AttemptNo: 2}, t0); err != nil {
+	if _, err := ClaimDelivery(context.Background(), watchedDB{DB: conn, seen: &seen}, Message{DeliveryID: id, AttemptNo: 2}, t0); err != nil {
 		t.Fatal(err)
 	}
-	if !limited {
-		t.Error("the rollback runs without a time limit")
+	if !seen.called || !seen.limited {
+		t.Errorf("the rollback: %+v, want one with a time limit", seen)
+	}
+}
+
+// A worker that is shutting down gives up in the middle of a step. The
+// rollback still has to reach the database: with a context that is over,
+// pgx does not roll back, it closes the connection.
+func TestTheRollbackRunsWhenTheCallerHasGivenUp(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	ctx, giveUp := context.WithCancel(context.Background())
+	defer giveUp()
+	var seen rolledBack
+	// The caller gives up after the row was read, right before the clean-up.
+	db := watchedDB{DB: conn, seen: &seen, before: giveUp}
+	if _, err := ClaimDelivery(ctx, db, Message{DeliveryID: id, AttemptNo: 2}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if !seen.called || seen.over != nil {
+		t.Errorf("the rollback: %+v, want one with a context that is not over", seen)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the caller's context was not ended, so the test showed nothing")
+	}
+	// The connection is still there, and the lock of the row is gone.
+	if c := claim(t, conn, id, 1, t0); c.Outcome != Claimed {
+		t.Errorf("a claim on the same connection afterwards: %+v", c)
 	}
 }
