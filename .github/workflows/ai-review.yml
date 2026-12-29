@@ -42,8 +42,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 1
       # The request for the reviewer: what the author of the pull request wrote.
-      # Only the author can change it. Comments are left out, because on a
-      # public repository anyone can write one.
+      # Only the author and people with write access can change it. Comments
+      # are left out, because on a public repository anyone can write one.
       - name: Write the request to a file
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
