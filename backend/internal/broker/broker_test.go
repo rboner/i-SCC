@@ -142,8 +142,68 @@ func TestDeclareTwiceAndEveryKeyReachesItsQueue(t *testing.T) {
 	}
 }
 
-// Proof 1. The queue is a quorum queue with a single active consumer. No
-// document says that a delivery time works together with that.
+// The exchanges and queues as the design states them, written out a second
+// time on purpose and not taken from the package. The broker compares a
+// declaration with what exists and refuses it when one argument differs or is
+// missing, so this test fails when Declare created anything else.
+//
+// It shows that the arguments are set, not what they do. Only the dead-letter
+// arguments and the queue type have a test of their effect so far.
+func TestExchangesAndQueuesAreDeclaredAsDesigned(t *testing.T) {
+	ch := open(t)
+
+	work := func(channel string) amqp.Table {
+		return amqp.Table{
+			"x-queue-type":              "quorum",
+			"x-single-active-consumer":  true,
+			"x-dead-letter-exchange":    "notifications.dlx",
+			"x-dead-letter-routing-key": "dlq." + channel,
+			"x-dead-letter-strategy":    "at-least-once",
+			"x-overflow":                "reject-publish",
+			"x-max-length":              int32(100000),
+			"x-delivery-limit":          int32(20),
+		}
+	}
+	dead := amqp.Table{
+		"x-queue-type":     "quorum",
+		"x-delivery-limit": int32(-1),
+	}
+	queues := []struct {
+		name string
+		args amqp.Table
+	}{
+		{"send.sms", work("sms")},
+		{"retry.sms", work("sms")},
+		{"send.email", work("email")},
+		{"retry.email", work("email")},
+		{"dlq.sms", dead},
+		{"dlq.email", dead},
+	}
+
+	// A refused declaration closes the AMQP channel, so the first difference
+	// ends the test. A passive declaration creates nothing: it comes first, so
+	// that the declaration after it cannot create what Declare left out.
+	for _, exchange := range []string{"notifications", "notifications.dlx"} {
+		if err := ch.ExchangeDeclarePassive(exchange, "direct", true, false, false, false, nil); err != nil {
+			t.Fatalf("exchange %s does not exist: %v", exchange, err)
+		}
+		if err := ch.ExchangeDeclare(exchange, "direct", true, false, false, false, nil); err != nil {
+			t.Fatalf("exchange %s is not a durable direct exchange: %v", exchange, err)
+		}
+	}
+	for _, q := range queues {
+		if _, err := ch.QueueDeclarePassive(q.name, true, false, false, false, nil); err != nil {
+			t.Fatalf("queue %s does not exist: %v", q.name, err)
+		}
+		if _, err := ch.QueueDeclare(q.name, true, false, false, false, q.args); err != nil {
+			t.Fatalf("queue %s does not have the designed arguments: %v", q.name, err)
+		}
+	}
+}
+
+// Proof 1. The queue is a quorum queue with a single active consumer; the
+// test above checks that it has that argument. No document says that a
+// delivery time works together with it.
 func TestDelayedMessageDoesNotArriveEarly(t *testing.T) {
 	ch := open(t)
 	queue := broker.RetryQueue(broker.SMS)
