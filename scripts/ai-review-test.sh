@@ -56,18 +56,30 @@ done
 STANDIN
 chmod +x "$tmp/bin/curl" "$tmp/bin/gh"
 
-# A repository with one commit as the base and one as the change.
+# A repository in the shape of a pull request whose base has moved on: the
+# change adds first.go and second.go, the base got base-moved.go after the
+# branch left it, and the checkout stands on a commit after the head, as the
+# merge that GitHub checks out does. The reviewer has to see the two files of
+# the change and neither of the others.
 repo="$tmp/repo"
 mkdir -p "$repo/docs"
 cp "$root/docs/review-contract.md" "$repo/docs/"
 git -C "$repo" init -q
 commit() { git -C "$repo" add -A && git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -q -m "$1"; }
-commit base
-base=$(git -C "$repo" rev-parse HEAD)
+commit "where the branch leaves the base"
+trunk=$(git -C "$repo" symbolic-ref --short HEAD)
+git -C "$repo" checkout -q -b change
 printf 'package first\n' > "$repo/first.go"
 printf 'package second\n' > "$repo/second.go"
-commit change
+commit "the change"
 head=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q "$trunk"
+printf 'package moved\n' > "$repo/base-moved.go"
+commit "the base moves on"
+base=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" checkout -q change
+printf 'package after\n' > "$repo/after-head.go"
+commit "after the head"
 
 usage='"usage": {"input_tokens": 1200, "output_tokens": 340}'
 normal='{"model": "claude-opus-5-6", "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": "Verdict: does what was asked\n\nFindings:\nNo findings."}], "stop_reason": "end_turn", '$usage'}'
@@ -80,7 +92,7 @@ run() {
   local status=$2 reply=$3
   shift 3
   if [ -e "$FAKE" ]; then rm -r -- "$FAKE"; fi
-  mkdir -p "$FAKE"
+  mkdir -p "$FAKE/tmp"
   printf '%s' "$status" > "$FAKE/status"
   printf '%s\n' "$reply" > "$FAKE/reply.json"
   printf '%s\n' "$exchange" > "$FAKE/exchange-reply.json"
@@ -93,9 +105,11 @@ run() {
     SERVICE_ACCOUNT_ID=svac_test WORKSPACE_ID=wrkspc_test \
     ACTIONS_ID_TOKEN_REQUEST_URL='https://identity.test/token?x=1' \
     ACTIONS_ID_TOKEN_REQUEST_TOKEN=request-test \
-    MODEL=claude-test DIFF_LIMIT=600000 "$@" \
+    MODEL=claude-test DIFF_LIMIT=600000 TMPDIR="$FAKE/tmp" "$@" \
     bash "$root/scripts/ai-review.sh") > "$FAKE/printed" 2>&1 || code=$?
   cases=$((cases + 1))
+  # Whatever the outcome, the script leaves nothing in the temporary folder.
+  [ -z "$(ls -A "$FAKE/tmp")" ] || fail "left files behind: $(ls -A "$FAKE/tmp" | tr '\n' ' ')"
 }
 
 fail() {
@@ -135,6 +149,7 @@ want_request '.model == "claude-test" and .max_tokens == 16000 and .fallbacks ==
 want_request '.system | contains("material under review")'
 want_request '.messages[0].content | contains("<review_contract>") and contains("A title with \"quotes\"")
   and contains("A body with $dollar.") and contains("first.go") and contains("second.go")'
+want_request '.messages[0].content | (contains("base-moved.go") or contains("after-head.go")) | not'
 
 run "an error of the API" 400 '{"type": "error", "error": {"type": "invalid_request_error", "message": "no such field"}}'
 want_code 1
@@ -173,6 +188,12 @@ want_no_comment
 run "a variable that is not set" 200 "$normal" WORKSPACE_ID=
 want_code 1
 want_printed "WORKSPACE_ID is not set."
+want_no_request
+want_no_comment
+
+run "no token for the comment" 200 "$normal" GH_TOKEN=
+want_code 1
+want_printed "GH_TOKEN is not set."
 want_no_request
 want_no_comment
 

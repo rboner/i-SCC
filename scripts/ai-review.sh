@@ -17,7 +17,7 @@
 # From the current directory: docs/review-contract.md and the git history.
 set -euo pipefail
 
-for name in REPOSITORY PR_NUMBER PR_TITLE BASE_SHA HEAD_SHA \
+for name in GH_TOKEN REPOSITORY PR_NUMBER PR_TITLE BASE_SHA HEAD_SHA \
   FEDERATION_RULE_ID ORGANIZATION_ID SERVICE_ACCOUNT_ID WORKSPACE_ID \
   ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN MODEL DIFF_LIMIT; do
   if [ -z "${!name:-}" ]; then
