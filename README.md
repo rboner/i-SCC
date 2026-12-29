@@ -38,6 +38,7 @@ make check
 - `backend/internal/catalog`: the values an attribute or an event can have, and the other names a brief may use for them, listed below.
 - `backend/internal/segment`: the language in which an audience is described, see "The rule language". `Check` says what is wrong with a rule, `Compile` builds its query from fixed pieces with every value as an argument, `Audience` runs that query as a database role that can only read, and `Sentence` writes in Turkish what the rule selects.
 - `backend/internal/seed`: 5,000 made-up customers with their consent and about 25,000 events, the same rows on every run. Only the dates of the events follow the day of the seed. On purpose there are customers without a first name, a city, a phone or an e-mail address, a few very long names, 38 phones that more than one customer has, and three groups for the rule "added to the cart and did not buy": 146 customers who bought and then filled the cart again, 268 who filled the cart and bought afterwards, and 378 who filled the cart and bought nothing.
+- `backend/internal/delivery`: the states of a message and the steps between them, each one transaction in PostgreSQL: the approval writes a row and its first message for every recipient, a worker claims a row, writes the result of its call, and a sweeper ends attempts whose lease ran out and completes campaigns. `docs/delivery-states.md` has the table of the transitions. Nothing calls these steps yet: the relay and the consumers of the queues come next.
 - `backend/internal/provider`: the mock of the SMS and e-mail provider, see "The mock provider". It is written against `docs/provider-contract.md`.
 - `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate`, `seed`, `provider`, `outage` and `throttle`, in an image that holds nothing else.
 
@@ -104,7 +105,7 @@ Both act on the provider of the running stack. Without `CHANNEL` they apply to b
 - The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
 - A rule selects customers. Who of them may be written to, and the numbers per channel, come with the review step.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
-- The schema has eight of the eleven planned tables. The three of the sending path come with the sending step.
+- The sending path has its tables and the steps of a message in PostgreSQL, and nothing that moves a message yet: no relay, no consumer, no rate limiter, no way out of the dead letter queue.
 - One RabbitMQ node keeps its messages on disk, but it is not highly available.
 - The queue arguments are tested by letting the broker compare them with the designed ones. What most of them do is not tested yet: no test puts two consumers on one queue, fills a queue, or drives a message past its delivery limit.
 - What keeps the application out of the provider's record is a second PostgreSQL server and a password that no application service is given. That password is a development default in `compose.yaml`, like the others.

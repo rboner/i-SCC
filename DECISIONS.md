@@ -253,6 +253,23 @@ The two reviewers read the step before its pull request was opened, and a run co
 
 Not tested: the limit against a real clock and real load. The tests use a clock that stands still; a hundred requests a second arrive only with the test of two workers in the sending step. Nor that the time in the record is the moment of arrival when the database is slow: in the tests nothing passes between the arrival and the record.
 
+### 2026-12-30 The tables of the sending path and the steps of a message
+
+The third migration has `deliveries`, `outbox` and `channel_state`, and `internal/delivery` has the steps of `docs/delivery-states.md` as functions on PostgreSQL. That document is the agent's draft and the developer has not read it yet. No broker is involved here; the relay and the consumers are the next step. Choices, each open to change:
+
+- The id of a delivery is a random UUID, and it is the idempotency key. Alternative: a counter, which is shorter to read and repeats when a database is made again while the provider keeps its keys.
+- `Enqueue` runs in the transaction of its caller, the approval, and refuses a campaign that is not a draft or has no recipient.
+- A claim decides in this order: stale, consent gone, channel paused, row not due, claimed. The plan names the four outcomes and does not say whether a withdrawn consent or a pause comes first. Consent first means that a customer who withdrew is skipped now, not when the channel opens again.
+- A message whose id cannot be a UUID is stale, like one whose row does not exist: neither may become an error, because an error keeps a message in its queue.
+- The next attempt is a whole millisecond, as the plan says, because the header for the broker carries no more.
+- The wait before a repeat takes its unit and its random half from the caller, so a test can make it short and exact.
+- The sweeper ends at most a hundred attempts in one transaction and passes over rows that another sweeper has locked; its caller runs it until it finds none. A lease has run out after the moment it names, not at it.
+- The table says what one line of SQL can say: one row for an address on a channel in a campaign, at most six calls, a final state exactly when there is a time of the end, a lease exactly in the state `sending`.
+
+Not in this step: the relay, the consumers, the rate limiter, taking rows out of the dead letter queue, publishing overdue rows again, and the approval itself, of which only its last step, writing the rows, is here. A claim that came too early reports that; counting it is for the worker.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: a claim that does not read consent, takes a message for another attempt, ignores a pause or the time a row is due; a result without the lease; a permanent error that goes to the dead letter queue; a dead row that forgets that it may have arrived; a seventh call; a next attempt that is not a whole millisecond; a `Retry-After` that is ignored; a pause that gets shorter; a lease that ran out counted as an ordinary failure, or a moment early; a campaign completed with a row that waits for a repeat, or kept open by a dead row; a campaign enqueued twice; and four of the checks of the table removed. A lease of 19 seconds first passed, because the tests use the constant; a test pins the two numbers of the plan now.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
