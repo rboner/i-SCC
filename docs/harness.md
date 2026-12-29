@@ -34,7 +34,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 
 ## Limits
 
-- Deny rules match the text of a command and the paths given to file tools. They prevent the usual accident. They are not a sandbox.
+- Deny and ask rules match the text of a command and the paths given to file tools. They prevent the usual accident. They are not a sandbox: a push written in another form than `git push ...`, such as `git -C <folder> push` or a script, may match neither. That was not tried.
 - A person can skip the hook with `git commit --no-verify`. CI is the second line.
 - The secret scanner reads what git prints as a diff, with the key formats of its pinned version. It does not scan files that git treats as binary, and its own configuration skips some paths, `package-lock.json` among them.
 - `make frontend` runs whatever the four npm scripts say. It cannot tell a real linter from a script that prints a line, and a script that writes fixes repairs a copy and passes.

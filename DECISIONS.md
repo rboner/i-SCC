@@ -92,7 +92,7 @@ The review reported two blocking findings, and a run confirmed both. The develop
 
 ### 2026-12-29 `git push` moves from denied to asked
 
-The developer moved `Bash(git push *)` in `.claude/settings.json` from `deny` to `ask`, so the app asks the developer before every push an agent starts. The rule came from the practice repository, which had no remote; the log of the preparation gives that as its reason and says that the rule has to move to `ask` once there is a remote (`git show 51016e0:DECISIONS.md`, "Deny list"). This repository has one, and the first pull request needed three pushes. The developer made the edit: an agent may not loosen its own permissions, also when asked to. Cost: an agent can now start a push, and what stops a wrong one is the developer reading the prompt. `CLAUDE.md` says what an agent may push. Alternative: keep the rule and push by hand.
+The developer moved `Bash(git push *)` in `.claude/settings.json` from `deny` to `ask`, so the app asks the developer before a push that an agent starts with a command beginning `git push`. The rule came from the practice repository, which had no remote; the log of the preparation gives that as its reason and says that the rule has to move to `ask` once there is a remote (`git show 51016e0:DECISIONS.md`, "Deny list"). This repository has one, and the first pull request needs three pushes. The developer made the edit: an agent may not loosen its own permissions, also when asked to. Cost: an agent can now start a push, and what stops a wrong one is the developer reading the prompt. `CLAUDE.md` says what an agent may push. Alternative: keep the rule and push by hand.
 
 ### 2026-12-29 Every document stays in English
 
