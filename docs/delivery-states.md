@@ -14,7 +14,7 @@ A delivery is one message of one campaign to one address on one channel: a row i
 | `sent` | the provider accepted the message. It does not mean "delivered" | yes |
 | `failed` | a permanent error. Not tried again, not in the dead letter queue | yes |
 | `dead` | six calls were used up. A message for the row lies in the dead letter queue | yes, until a redrive |
-| `skipped` | at the claim, `channel_reach` no longer allowed the address. No call was made | yes |
+| `skipped` | at a claim, `channel_reach` no longer allowed the address, and no further call is made. Earlier attempts may have called: `attempts` and `maybe_delivered` say so | yes |
 
 Open rows are `queued`, `sending` and `retry_wait`. A campaign is complete when it has none; `dead` rows do not keep it open.
 
