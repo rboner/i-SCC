@@ -38,11 +38,16 @@ func unseen(r rune) bool {
 }
 
 // Phone returns the normal form of a phone number: digits only, starting with
-// the country code. A Turkish mobile number written without its country code
-// gets it: "0532 123 45 67" and "532 123 45 67" both become "905321234567".
-// A number of another country has to say so with a "+" or "00" in front and
-// is then kept as it is; only for Turkey is a 0 between the country code and
-// the number removed.
+// the country code.
+//
+// Without a "+" only a Turkish number is one, in the four ways it is written:
+// "0090 532 123 45 67", "90 532 123 45 67", "0532 123 45 67" and
+// "532 123 45 67" all become "905321234567". Anything else without a "+" is
+// refused. It would be a Turkish number with a digit missing or one too many,
+// or a landline, and kept as it is it would be the number of someone in
+// another country. With a "+" a number of any country is kept as it is; the
+// digits after the "+" are the country code, so they do not start with 0.
+// Only for Turkey is a 0 between the country code and the number removed.
 //
 // ok is false when raw is not one number and nothing else. Between the digits
 // only what people write there is passed over: space, dashes, ".", "/",
@@ -50,9 +55,7 @@ func unseen(r rune) bool {
 // before the first digit. A word, an extension or a digit of another script
 // makes the whole input wrong; dropping it would store a different number.
 // ok is also false when the length is not plausible, which for a Turkish
-// number means exactly twelve digits, and when a number without "+" or "00"
-// is not a Turkish one: a mobile number with a digit missing, or a landline
-// without its 0, would otherwise be kept as a number of another country.
+// number means exactly twelve digits.
 //
 // The normal form has no "+". So Phone is for what a person wrote, not for a
 // value that is stored already: a stored number of another country is
@@ -76,29 +79,19 @@ func Phone(raw string) (normal string, ok bool) {
 	}
 	normal = digits.String()
 
-	// "+" and "00" both say that a country code follows.
-	zeros := strings.HasPrefix(normal, "00")
-	international := plus || zeros
-	normal = strings.TrimPrefix(normal, "00")
-	// "00532 123 45 67" is a Turkish mobile number with one 0 too many. That
-	// is far more likely than a number of the country with the code 53,
-	// which can be written with a "+".
-	if zeros && !plus && len(normal) == 10 && strings.HasPrefix(normal, "5") {
-		return "", false
-	}
-	if !international {
+	if !plus {
 		switch {
+		case strings.HasPrefix(normal, "0090"):
+			// "00" is how a country code is dialled from Turkey. It is taken
+			// for Turkey's own code only: "00532 ..." is a mobile number with
+			// a 0 too many far more often than a number in country 53.
+			normal = normal[2:]
+		case strings.HasPrefix(normal, "90"):
 		case len(normal) == 11 && strings.HasPrefix(normal, "05"):
 			normal = "90" + normal[1:]
 		case len(normal) == 10 && strings.HasPrefix(normal, "5"):
 			normal = "90" + normal
-		case strings.HasPrefix(normal, "90"):
-			// Written with the country code and without the "+".
 		default:
-			// Nothing says that a country code comes first, so this is a
-			// Turkish number with a digit missing or one too many, or a
-			// landline. Kept as it is, it would be a number of another
-			// country.
 			return "", false
 		}
 	}
@@ -115,8 +108,9 @@ func Phone(raw string) (normal string, ok bool) {
 	if strings.HasPrefix(normal, "90") && (len(normal) != 12 || normal[2] == '0') {
 		return "", false
 	}
-	// No country code starts with 0. With its country code a number has at
-	// most 15 digits, and none that could receive a message has fewer than 8.
+	// No country code starts with 0, so "+0090 ..." and "+00532 ..." end
+	// here. With its country code a number has at most 15 digits, and none
+	// that could receive a message has fewer than 8.
 	if len(normal) < 8 || len(normal) > 15 || strings.HasPrefix(normal, "0") {
 		return "", false
 	}
