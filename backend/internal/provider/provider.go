@@ -203,6 +203,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	// A body with one field of the wrong kind still gives the other fields.
 	readable := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&m) == nil
 	channel := m.Channel == SMS || m.Channel == Email
+	// A key that is too long is not one the provider can keep. It is cut for
+	// the record, before the cleaning below, which also mends a letter that
+	// the cut went through.
+	if len(key) > MaxKey {
+		key, readable = key[:MaxKey], false
+	}
 	// What PostgreSQL cannot store as text is not a request the provider can
 	// read. It is cleaned for the record, so that the record still has a line.
 	for _, value := range []*string{&key, &m.Channel, &m.Address, &m.Subject, &m.Text} {
@@ -299,6 +305,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, status, result)
 }
+
+// MaxKey is the longest key the provider takes, in bytes; the id of a
+// delivery has 36. The key is indexed, in the keys and in the record, and
+// PostgreSQL refuses an index entry of more than about 2,700 bytes: without
+// a limit a long key would be a 500 on every try and leave no line behind.
+const MaxKey = 255
 
 // storable returns a text as PostgreSQL can hold it: without a NUL, and with
 // every byte that is not UTF-8 replaced.

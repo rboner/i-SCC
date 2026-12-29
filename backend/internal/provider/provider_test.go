@@ -3,6 +3,8 @@ package provider
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -687,42 +689,108 @@ func TestALostAnswerOnAConnectionThatWasUsedBefore(t *testing.T) {
 	}
 }
 
+// overlap sends one request while another request with the same key is being
+// accepted: the row of the other is written and not committed yet. It returns
+// the status of the answer.
+func (h *harness) overlap(key string, held, sent message) int {
+	h.t.Helper()
+	ctx := context.Background()
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "insert into accepted_keys (key, channel, address, fingerprint, accepted_at) values ($1, $2, $3, $4, $5)",
+		key, held.Channel, held.Address, held.fingerprint(), h.clock.Now()); err != nil {
+		h.t.Fatal(err)
+	}
+	type answer struct {
+		status int
+		err    error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		status, _, err := h.try(key, sent)
+		done <- answer{status, err}
+	}()
+	time.Sleep(400 * time.Millisecond) // the request now waits for the row above
+	if err := tx.Commit(ctx); err != nil {
+		h.t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil {
+		h.t.Fatal(got.err)
+	}
+	return got.status
+}
+
 // The limit counts acceptances. A request that turns out to be a repeat of
 // one that was accepted a moment earlier uses none of it.
 func TestARepeatDoesNotUseUpTheLimit(t *testing.T) {
 	cfg := quiet()
 	cfg.Limit = 1
 	h := start(t, cfg)
-	ctx := context.Background()
-	// Another request with the key is being accepted: its row is written and
-	// not committed yet.
-	tx, err := h.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
 	m := sms("hello")
-	if _, err := tx.Exec(ctx, "insert into accepted_keys (key, channel, address, fingerprint, accepted_at) values ('same', $1, $2, $3, $4)",
-		m.Channel, m.Address, m.fingerprint(), h.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := h.try("same", m)
-		done <- err
-	}()
-	time.Sleep(400 * time.Millisecond) // the request now waits for the row above
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if status := h.overlap("same", m, m); status != http.StatusOK {
+		t.Errorf("the repeat: status %d, want 200", status)
 	}
 	if got := h.record("same"); !slices.Equal(got, []string{Replayed}) {
 		t.Fatalf("the record of the key is %v, want one replayed line", got)
 	}
 	if status, _ := h.send("new", m); status != http.StatusOK {
 		t.Errorf("a new key: status %d, although the only request so far was a repeat", status)
+	}
+}
+
+// The same moment, with another message under the key. The request passed
+// the first look at the key, because the other was not committed yet; it has
+// to find the conflict at its own insert, and must not get the 200 of a
+// message the provider never took.
+func TestAConflictWithARequestThatIsBeingAccepted(t *testing.T) {
+	cfg := quiet()
+	cfg.Limit = 1
+	h := start(t, cfg)
+	if status := h.overlap("same", sms("the other text"), sms("hello")); status != http.StatusUnprocessableEntity {
+		t.Errorf("another message under a key that is being accepted: status %d, want 422", status)
+	}
+	if got := h.record("same"); !slices.Equal(got, []string{Conflict}) {
+		t.Errorf("the record of the key is %v, want one conflict line", got)
+	}
+	if status, _ := h.send("new", sms("hello")); status != http.StatusOK {
+		t.Errorf("a new key: status %d, although a conflict is no acceptance", status)
+	}
+}
+
+// A key of any length could not be written: PostgreSQL does not index a text
+// of some thousand bytes, so the insert would fail, into the keys and into
+// the record. The provider would answer 500, which a sender repeats, for a
+// request that can never succeed, and the record would have no line.
+func TestAKeyThatIsTooLong(t *testing.T) {
+	h := start(t, quiet())
+	raw := make([]byte, 6000)
+	if _, err := rand.Read(raw); err != nil {
+		t.Fatal(err)
+	}
+	long := base64.StdEncoding.EncodeToString(raw) // 8000 bytes that do not compress
+	// Not with send: it would print the whole key when it fails.
+	if status, _, err := h.try(long, sms("hello")); err != nil || status != http.StatusBadRequest {
+		t.Errorf("a key of %d bytes: status %d, %v; want 400", len(long), status, err)
+	}
+	if got := h.record(long[:MaxKey]); !slices.Equal(got, []string{PermanentError}) {
+		t.Errorf("the record under the first %d bytes of the key: %v, want one line", MaxKey, got)
+	}
+	if n := h.count("select count(*) from accepted_keys"); n != 0 {
+		t.Errorf("%d keys were accepted, want none", n)
+	}
+	// The longest key that is taken.
+	h.expect("a key of exactly the limit", strings.Repeat("k", MaxKey), sms("hello"), http.StatusOK, Accepted)
+	if status, _ := h.send(strings.Repeat("k", MaxKey+1), sms("hello")); status != http.StatusBadRequest {
+		t.Errorf("a key one byte over the limit: status %d, want 400", status)
+	}
+	// In an outage the provider is closed, also for such a key.
+	h.control("outage", SMS, 60)
+	if status, _, err := h.try("o"+long, sms("hello")); err != nil || status != http.StatusServiceUnavailable {
+		t.Errorf("a key that is too long in an outage: status %d, %v; want 503", status, err)
 	}
 }
 
