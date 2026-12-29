@@ -276,6 +276,8 @@ Broken on purpose in a copy of `backend/`, each once, and a test failed for that
 
 The two reviewers read the step before its pull request was opened. They found no wrong change of state. What they found is fixed in the same pull request: nothing tested the locks that keep two workers apart, because every test made its calls one after the other on one connection; tests with two connections now make two claims, a late result and a sweeper, two sweepers, and a completion check and a row that is put back meet, and each fails without its lock. A mark that a message may have arrived had no test for a later, certain failure. A result without a kind was only tested for a claim that was over. An error text that PostgreSQL cannot store kept the result from being written. The rollback of a step had no time limit. And the skip of a row wrote the time of its end apart from the one function that is meant to.
 
+The AI review of the pull request found two more, both confirmed by a run. No test made the caller give up in the middle of a step: without `context.WithoutCancel` the rollback gets a context that is over, and pgx then closes the connection without rolling back; a test now ends the caller's context right before the clean-up and fails for that reason. And a row whose address is no longer the customer's was skipped as "consent withdrawn", although nobody withdrew consent: the row now keeps the word of `channel_reach`, `no_consent`, or `address_changed` when the view has no row for the address.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
