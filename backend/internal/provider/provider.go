@@ -200,8 +200,16 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	key := r.Header.Get("Idempotency-Key")
 	var m message
+	// A body with one field of the wrong kind still gives the other fields.
 	readable := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&m) == nil
-	channel := readable && (m.Channel == SMS || m.Channel == Email)
+	channel := m.Channel == SMS || m.Channel == Email
+	// What PostgreSQL cannot store as text is not a request the provider can
+	// read. It is cleaned for the record, so that the record still has a line.
+	for _, value := range []*string{&key, &m.Channel, &m.Address, &m.Subject, &m.Text} {
+		if clean := storable(*value); clean != *value {
+			*value, readable = clean, false
+		}
+	}
 
 	// 1. An outage. The provider is closed: it looks at nothing but the
 	// channel, not at the key and not at whether the rest can be read, and
@@ -210,7 +218,7 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		s.answer(ctx, w, arrived, m, key, Outage, http.StatusServiceUnavailable, noWait, false)
 		return
 	}
-	if !channel || key == "" || m.Address == "" || m.Text == "" {
+	if !readable || !channel || key == "" || m.Address == "" || m.Text == "" {
 		s.answer(ctx, w, arrived, m, key, PermanentError, http.StatusBadRequest, noWait, true)
 		return
 	}
@@ -290,6 +298,12 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	write(w, status, result)
+}
+
+// storable returns a text as PostgreSQL can hold it: without a NUL, and with
+// every byte that is not UTF-8 replaced.
+func storable(text string) string {
+	return strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "\uFFFD")
 }
 
 // known says whether a key was accepted before, and what a request with it
