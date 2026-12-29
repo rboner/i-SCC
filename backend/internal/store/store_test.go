@@ -311,12 +311,16 @@ func TestTheDatabaseRefusesWhatTheCodeMustNotWrite(t *testing.T) {
 	refused(t, conn, checkViolation, "a customer phone with spaces", customer, 6, "0532 111 00 02", nil)
 	refused(t, conn, checkViolation, "a customer phone without its country code", customer, 7, "05321110002", nil)
 	refused(t, conn, checkViolation, "a customer phone that is too short", customer, 8, "9053211", nil)
+	refused(t, conn, checkViolation, "a customer phone that is too long", customer, 11, "9053211100020000", nil)
 	refused(t, conn, checkViolation, "a customer e-mail with a newline at the end", customer, 9, nil, "two@example.com\n")
 	refused(t, conn, checkViolation, "a customer e-mail without an @", customer, 10, nil, "two")
 	refused(t, conn, checkViolation, "consent for a phone that is not normalised", consent, "sms", "+905321110002")
 	refused(t, conn, checkViolation, "consent for an e-mail that is not normalised", consent, "email", "Two@example.com")
 	refused(t, conn, checkViolation, "consent for a phone without its country code", consent, "sms", "05321110002")
 	refused(t, conn, checkViolation, "consent for an e-mail with a newline at the end", consent, "email", "two@example.com\n")
+	refused(t, conn, checkViolation, "consent for a phone that is too short", consent, "sms", "9053211")
+	refused(t, conn, checkViolation, "consent for a phone that is too long", consent, "sms", "9053211100020000")
+	refused(t, conn, checkViolation, "consent for an e-mail without an @", consent, "email", "two")
 	// The address is one that the check on the address lets through for a
 	// channel that is not SMS. So the refusal can only come from the check
 	// on the channel: every check violation has the same code.
