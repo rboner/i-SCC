@@ -223,8 +223,9 @@ func TestDelayedMessageDoesNotArriveEarly(t *testing.T) {
 	ack(t, d)
 
 	// The header carries whole milliseconds, so compare with what was sent.
-	// The margin is logged on every run: the broker releases the message by
-	// its own clock, and this test reads another one.
+	// The broker releases the message by its own clock, and this test reads
+	// another one. The margin is logged for that; go test shows the line
+	// with -v, or when the test fails.
 	sent := time.UnixMilli(due.UnixMilli())
 	t.Logf("the message arrived %v after its delivery time", arrived.Sub(sent))
 	if arrived.Before(sent) {
