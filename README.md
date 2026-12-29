@@ -71,7 +71,7 @@ A rule is a list of at most 15 conditions joined by one `all` or one `any`; ther
 
 ## The mock provider
 
-The provider stands in for a third party. It has a database of its own, `scc_provider`, on the same PostgreSQL server, which it creates when it starts, and it shares no table with the application. Nothing sends it a message yet; the sending path comes next.
+The provider stands in for a third party. It has a PostgreSQL server of its own, the service `provider-db`, with a user that no service of the application is given, so the application cannot write to the provider's record. Nothing sends it a message yet; the sending path comes next.
 
 It takes `POST /v1/messages` with the header `Idempotency-Key` and decides in this order: an outage, then a key it has accepted before, then a throttle, an injected fault and its own limit of 100 acceptances in any second for each channel. It writes every request into its table `requests`, with the moment the request arrived and one of these words:
 
@@ -107,7 +107,7 @@ Both act on the provider of the running stack. Without `CHANNEL` they apply to b
 - The schema has eight of the eleven planned tables. The three of the sending path come with the sending step.
 - One RabbitMQ node keeps its messages on disk, but it is not highly available.
 - The queue arguments are tested by letting the broker compare them with the designed ones. What most of them do is not tested yet: no test puts two consumers on one queue, fills a queue, or drives a message past its delivery limit.
-- The plan gives the mock provider a database and a user of its own, so that the application cannot write to its record. It has the database. It does not have the user yet: every service connects as `scc`, the superuser of the server, which can write anywhere. That is the next change.
+- What keeps the application out of the provider's record is a second PostgreSQL server and a password that no application service is given. That password is a development default in `compose.yaml`, like the others.
 - The mock provider checks nobody: whoever reaches it can send a message or switch on an outage. It publishes no port, so that is the other containers of the stack. It keeps the last second of its limit in memory, so right after a restart it can accept more than 100 in one second. The rates of its faults are the agent's numbers, not measured ones.
 - The credentials in `compose.yaml` are development defaults. PostgreSQL publishes no port, and RabbitMQ only its management UI on 127.0.0.1.
 
