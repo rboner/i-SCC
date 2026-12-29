@@ -27,9 +27,9 @@ type Beginner interface {
 // given back right after the query, before anything else happens.
 //
 // On a connection the query gets a transaction of its own. Inside a
-// transaction of the caller it gets a savepoint, and the caller's
-// transaction goes on afterwards as itself: there the role would otherwise
-// last until the caller commits.
+// transaction of the caller it gets a savepoint. Either is undone when the
+// query has been read, and the change of role with it, so the caller goes
+// on with the role it had, also when that was one it had set for itself.
 func Audience(ctx context.Context, conn Beginner, s Segment, asOf time.Time) (ids []int64, err error) {
 	query, err := Compile(s, asOf)
 	if err != nil {
@@ -39,8 +39,7 @@ func Audience(ctx context.Context, conn Beginner, s Segment, asOf time.Time) (id
 	if err != nil {
 		return nil, fmt.Errorf("begin the audience query: %w", err)
 	}
-	// After a commit this does nothing. After a failure it undoes the
-	// transaction or the savepoint, and the change of role with it.
+	// For the ways out that fail. After the rollback below it does nothing.
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	// The name is a constant of this package, not a value from anywhere.
@@ -55,11 +54,10 @@ func Audience(ctx context.Context, conn Beginner, s Segment, asOf time.Time) (id
 	if err != nil {
 		return nil, fmt.Errorf("read the audience: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "reset role"); err != nil {
+	// The query only read, so nothing is lost by undoing it. "reset role"
+	// would go back to the role of the connection, not to the one before.
+	if err := tx.Rollback(ctx); err != nil {
 		return nil, fmt.Errorf("give the read-only role back: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("end the audience query: %w", err)
 	}
 	return ids, nil
 }

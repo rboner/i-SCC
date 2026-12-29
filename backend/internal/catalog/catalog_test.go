@@ -30,6 +30,9 @@ func TestResolve(t *testing.T) {
 		{LoyaltyTier, "GOLD", "gold", true},
 		{Language, "Türkçe", "tr", true},
 		{Language, "ingilizce", "en", true},
+		{Language, "turkce", "tr", true},
+		{LoyaltyTier, "gumus", "silver", true},
+		{LoyaltyTier, "PLATİN", "platinum", true},
 		// Close to a value is not a value.
 		{City, "İstanbul'da", "", false},
 		{City, "Trabzon", "", false},
@@ -46,6 +49,14 @@ func TestResolve(t *testing.T) {
 		if value != c.value || ok != c.ok {
 			t.Errorf("Resolve(%q, %q) = %q, %v; want %q, %v", c.field, c.text, value, ok, c.value, c.ok)
 		}
+	}
+}
+
+// Every Turkish letter has a row here, also those that no name of the
+// catalogue has yet.
+func TestFold(t *testing.T) {
+	if got, want := fold("  ĞÜŞİÖÇ \t ğüşıöç  Â â I i "), "gusioc gusioc a a i i"; got != want {
+		t.Errorf("fold gave %q, want %q", got, want)
 	}
 }
 
