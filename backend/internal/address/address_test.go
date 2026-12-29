@@ -71,9 +71,9 @@ func TestPhone(t *testing.T) {
 	}
 }
 
-// What the database accepts in customers.phone and customers.email is what
-// these functions return: digits only, and lower case without space around.
-// The checks in the first migration hold that side; this test holds this one.
+// A normal form stays as it is when it is normalised again. The database
+// stores what these functions return and checks only its shape, so this
+// side has to hold on its own.
 func TestNormalFormsAreStable(t *testing.T) {
 	for _, raw := range []string{"+90 532 123 45 67", "0532 123 45 67", "+44 20 7946 0958"} {
 		once, ok := address.Phone(raw)
