@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/rboner/i-SCC/backend/internal/seed"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
@@ -18,7 +22,11 @@ func env(values map[string]string) func(string) string {
 }
 
 func TestACallItCannotMakeSenseOfIsAUsageError(t *testing.T) {
-	for _, args := range [][]string{nil, {"serve"}, {"migrate", "now"}} {
+	for _, args := range [][]string{
+		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"},
+		{"outage"}, {"outage", "sms"}, {"outage", "sms", "soon"}, {"outage", "sms", "-1"},
+		{"outage", "push", "10"}, {"throttle", "sms", "10", "20"},
+	} {
 		var out bytes.Buffer
 		if err := run(context.Background(), args, env(nil), &out); !errors.Is(err, errUsage) {
 			t.Errorf("run(%q) = %v, want the usage error", args, err)
@@ -86,5 +94,147 @@ func TestAFailureExitsWithOne(t *testing.T) {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Fatalf("scc migrate without DATABASE_URL ended with %v, want exit code 1", err)
+	}
+}
+
+// lines is where a command writes, read by the test while the command runs.
+type lines struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(p)
+}
+
+func (l *lines) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
+}
+
+// The provider as compose runs it, and the commands that `make outage` and
+// the healthcheck of its container use.
+func TestTheProviderServesAndTakesItsCommands(t *testing.T) {
+	stopGrace = 200 * time.Millisecond
+	t.Cleanup(func() { stopGrace = 5 * time.Second })
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var out lines
+	served := make(chan error, 1)
+	go func() {
+		served <- run(ctx, []string{"provider"}, env(map[string]string{
+			"PROVIDER_DATABASE_URL": testdb.New(t),
+			"PROVIDER_ADDR":         "127.0.0.1:0",
+			"PROVIDER_FAULTS":       "off",
+		}), &out)
+	}()
+	// The port is chosen by the system; the first line says which.
+	var address string
+	for deadline := time.Now().Add(10 * time.Second); address == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if line, _, found := strings.Cut(out.String(), "\n"); found {
+			address = strings.TrimPrefix(line, "provider: listening on ")
+		}
+		select {
+		case err := <-served:
+			t.Fatalf("the provider stopped before it served: %v", err)
+		default:
+		}
+	}
+	if address == "" {
+		t.Fatal("the provider did not say where it listens")
+	}
+	at := env(map[string]string{"PROVIDER_URL": "http://" + address})
+	command := func(args ...string) error {
+		var discard bytes.Buffer
+		return run(context.Background(), args, at, &discard)
+	}
+	send := func(key string) int {
+		t.Helper()
+		request, err := http.NewRequest(http.MethodPost, "http://"+address+"/v1/messages",
+			strings.NewReader(`{"channel": "sms", "address": "905321110001", "text": "hello"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Idempotency-Key", key)
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+
+	if err := command("provider-health"); err != nil {
+		t.Fatalf("provider-health: %v", err)
+	}
+	if status := send("k1"); status != http.StatusOK {
+		t.Errorf("a message: status %d", status)
+	}
+	if err := command("outage", "sms", "60"); err != nil {
+		t.Fatalf("outage: %v", err)
+	}
+	if status := send("k2"); status != http.StatusServiceUnavailable {
+		t.Errorf("a message in the outage: status %d, want 503", status)
+	}
+	if err := command("outage", "all", "0"); err != nil {
+		t.Fatalf("end the outage: %v", err)
+	}
+	if err := command("throttle", "all", "60"); err != nil {
+		t.Fatalf("throttle: %v", err)
+	}
+	if status := send("k3"); status != http.StatusTooManyRequests {
+		t.Errorf("a message in the throttle: status %d, want 429", status)
+	}
+
+	// A connection on which no request ever comes. A server waits for such a
+	// one when it is asked to stop; the provider must stop all the same, and
+	// without calling that a failure.
+	silent, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+	// The server has to have seen the connection before it is told to stop.
+	if err := command("provider-health"); err != nil {
+		t.Fatalf("provider-health: %v", err)
+	}
+
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the provider stopped with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the provider did not stop when its context ended")
+	}
+	// Nobody answers now, and the health command says so.
+	if err := command("provider-health"); err == nil {
+		t.Error("provider-health is content with a provider that has stopped")
+	}
+}
+
+func TestTheProviderRefusesSettingsItCannotRead(t *testing.T) {
+	for name, value := range map[string]string{
+		"PROVIDER_FAULTS":         "some",
+		"PROVIDER_RETRYABLE_RATE": "2",
+		"PROVIDER_LOST_RATE":      "often",
+		"PROVIDER_RETRY_AFTER":    "minutes",
+	} {
+		var out bytes.Buffer
+		err := run(context.Background(), []string{"provider"}, env(map[string]string{
+			"PROVIDER_DATABASE_URL": "postgres://nobody@127.0.0.1:1/none",
+			name:                    value,
+		}), &out)
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s=%s: %v, want an error that names the setting", name, value, err)
+		}
+	}
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"provider"}, env(nil), &out); err == nil || !strings.Contains(err.Error(), "PROVIDER_DATABASE_URL") {
+		t.Errorf("without PROVIDER_DATABASE_URL: %v", err)
 	}
 }
