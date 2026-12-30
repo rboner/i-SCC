@@ -361,15 +361,17 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, approval)
 }
 
-// catalog tells a page what it can offer: the values of an attribute, and
-// what a text is measured by. What the server says about a text is what
+// catalog tells a page what it can offer: the values of an attribute, the
+// highest numbers of a rule, and what a text is measured by. What the server says about a text is what
 // counts; a page only counts along.
 func (s *Server) catalog(w http.ResponseWriter, _ *http.Request) {
 	values := map[string][]string{}
 	for _, field := range catalog.Fields() {
 		values[field] = catalog.Values(field)
 	}
-	answer(w, http.StatusOK, map[string]any{"values": values, "text": map[string]any{
+	answer(w, http.StatusOK, map[string]any{"values": values, "most": map[string]int{
+		"age": segment.MaxAge, "within_days": segment.MaxWindowDays, "min_count": segment.MaxCount,
+	}, "text": map[string]any{
 		"sms": content.MaxSMS, "subject": content.MaxSubject, "first_name": content.FirstName, "neutral": content.Neutral, "opt_out": content.OptOut, "store": content.Store}})
 }
 
@@ -422,34 +424,51 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // fail answers with the status of an error. What the caller can do something
 // about is said in words; anything else is logged, and the caller is told
-// only that it failed.
+// only that it failed. The code is for a page, which has its own words for
+// each of them, in the language of the person who reads it.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *campaign.Invalid
 	var noAnswer *campaign.NoAnswer
 	var changed *campaign.Changed
+	conflict := func(code string) {
+		answer(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": code})
+	}
+	notYet := func(code string) {
+		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "code": code, "problems": []string{err.Error()}})
+	}
 	switch {
 	case errors.As(err, &changed):
-		answer(w, http.StatusConflict, map[string]any{"error": err.Error(), "changed": map[string]any{
+		answer(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed", "changed": map[string]any{
 			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited}})
 	case errors.As(err, &invalid):
-		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "problems": invalid.Problems})
+		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "code": "invalid", "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
-		answer(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrApproved), errors.Is(err, campaign.ErrMoved), errors.Is(err, campaign.ErrWriting), errors.Is(err, campaign.ErrReviewOver):
-		answer(w, http.StatusConflict, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrEmpty), errors.Is(err, campaign.ErrEveryone), errors.Is(err, campaign.ErrNotAccepted):
-		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "problems": []string{err.Error()}})
+		answer(w, http.StatusNotFound, map[string]string{"error": err.Error(), "code": "not_found"})
+	case errors.Is(err, campaign.ErrApproved):
+		conflict("approved")
+	case errors.Is(err, campaign.ErrMoved):
+		conflict("moved")
+	case errors.Is(err, campaign.ErrWriting):
+		conflict("writing")
+	case errors.Is(err, campaign.ErrReviewOver):
+		conflict("review_over")
+	case errors.Is(err, campaign.ErrEmpty):
+		notYet("nobody")
+	case errors.Is(err, campaign.ErrEveryone):
+		notYet("everyone")
+	case errors.Is(err, campaign.ErrNotAccepted):
+		notYet("not_accepted")
 	case r.Context().Err() != nil:
 		// The caller went away, or the server is stopping, and what was
 		// under way was given up. That is no fault, and nobody reads the answer.
 		s.log.Info("a request was given up", "method", r.Method, "path", r.URL.Path, "error", r.Context().Err())
-		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the request was given up"})
+		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the request was given up", "code": "given_up"})
 	case errors.As(err, &noAnswer):
 		s.log.Error("Claude did not answer", "method", r.Method, "path", r.URL.Path, "error", err)
-		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude did not answer; try again in a moment"})
+		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude did not answer; try again in a moment", "code": "no_answer"})
 	default:
 		s.log.Error("a request failed", "method", r.Method, "path", r.URL.Path, "error", err)
-		answer(w, http.StatusInternalServerError, map[string]string{"error": "the request failed; the log of the server says why"})
+		answer(w, http.StatusInternalServerError, map[string]string{"error": "the request failed; the log of the server says why", "code": "failed"})
 	}
 }
 
