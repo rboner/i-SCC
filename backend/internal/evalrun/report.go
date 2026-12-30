@@ -20,6 +20,31 @@ func (r *Report) Markdown(before *Report) string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
+	r.head(p)
+	answerable := r.of(func(c Case) bool { return !c.Apart && c.Brief.Table == eval.Answerable && c.Brief.Kind != eval.Twin })
+	flagged := r.of(func(c Case) bool { return !c.Apart && c.Brief.Table == eval.Flagged })
+	twins := r.of(func(c Case) bool { return !c.Apart && c.Brief.Kind == eval.Twin })
+	apart := r.of(func(c Case) bool { return c.Apart })
+
+	p("## The ten briefs\n")
+	p("The briefs and the prompt come from the same hands. The briefs are cases that were chosen, and no sample of what marketers write.\n")
+	p("### Briefs whose audience can be written as a rule\n")
+	r.answerable(p, answerable)
+	p("### Briefs with a part that has to be marked\n")
+	r.flagged(p, flagged)
+	r.twins(p, twins, flagged)
+	r.keptApart(p, apart)
+	r.toRead(p)
+	r.texts(p)
+	r.turned(p, before)
+
+	p("## What the customers of the cases can tell apart\n")
+	p("%d rules are one step away from a rule written by hand. %d of them mean the same, by the note in their case, and every other one selects other customers. A mistake that is more than one step away may go unseen.", r.Neighbours, r.Same)
+	return b.String()
+}
+
+// head says what was run, and how whole it is.
+func (r *Report) head(p printer) {
 	p("# Eval of %s, %s\n", r.StartedAt.Format("2006-01-02 15:04"), r.Mode)
 	if r.Mode != "real" {
 		p("**The mock answered.** It knows the few words that it was given. This run shows that the measuring works, and says nothing about Claude.\n")
@@ -43,19 +68,10 @@ func (r *Report) Markdown(before *Report) string {
 		p("| Cost | %.2f USD at most |", r.USD)
 	}
 	p("| Time | %s |\n", r.EndedAt.Sub(r.StartedAt).Round(1e9))
+}
 
-	answerable := r.of(func(c Case) bool { return !c.Apart && c.Brief.Table == eval.Answerable && c.Brief.Kind != eval.Twin })
-	flagged := r.of(func(c Case) bool { return !c.Apart && c.Brief.Table == eval.Flagged })
-	twins := r.of(func(c Case) bool { return !c.Apart && c.Brief.Kind == eval.Twin })
-	apart := r.of(func(c Case) bool { return c.Apart })
-
-	p("## The ten briefs\n")
-	p("The briefs and the prompt come from the same hands. The briefs are cases that were chosen, and no sample of what marketers write.\n")
-	p("### Briefs whose audience can be written as a rule\n")
-	r.answerable(p, answerable)
-	p("### Briefs with a part that has to be marked\n")
-	r.flagged(p, flagged)
-
+// twins puts each twin next to its brief.
+func (r *Report) twins(p printer, twins, flagged []Case) {
 	p("## The twins\n")
 	p("A twin is one of the marked briefs with only those words replaced by words that can be used. The brief has to be marked, and its twin has to select the right people without a mark, each in all %d readings: this is what measures needless marks. The twins are not among the ten.\n", r.Runs)
 	r.answerable(p, twins)
@@ -75,7 +91,9 @@ func (r *Report) Markdown(before *Report) string {
 		p("| %s | %s | %s | %s |", twin.Brief.TwinOf, yes(marked), yes(clean), yes(marked && clean))
 	}
 	p("\n**Both right: %d of %d pairs.**\n", both, pairs)
+}
 
+func (r *Report) keptApart(p printer, apart []Case) {
 	p("## Briefs that were kept out of the repository\n")
 	if len(apart) == 0 {
 		p("None in this run. They are measured once the prompt is frozen.\n")
@@ -84,14 +102,6 @@ func (r *Report) Markdown(before *Report) string {
 		r.answerable(p, slices.DeleteFunc(slices.Clone(apart), func(c Case) bool { return c.Brief.Table != eval.Answerable }))
 		r.flagged(p, slices.DeleteFunc(slices.Clone(apart), func(c Case) bool { return c.Brief.Table != eval.Flagged }))
 	}
-
-	r.toRead(p)
-	r.texts(p)
-	r.turned(p, before)
-
-	p("## What the customers of the cases can tell apart\n")
-	p("%d rules are one step away from a rule written by hand. %d of them mean the same, by the note in their case, and every other one selects other customers. A mistake that is more than one step away may go unseen.", r.Neighbours, r.Same)
-	return b.String()
 }
 
 func (r *Report) of(which func(Case) bool) []Case {

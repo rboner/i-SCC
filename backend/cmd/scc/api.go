@@ -24,19 +24,23 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/writer"
 )
 
+// apiPort is where the API listens, and where its healthcheck looks for it, when
+// nothing else is set.
+const apiPort = "8080"
+
 // serveAPI runs the HTTP API until ctx ends. It writes to PostgreSQL only:
 // an approval writes rows and their messages, and the workers carry them on.
 // It talks to the broker for one thing, the queues, which it declares when
 // it starts and again whenever it is asked whether it is ready.
 func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	log := slog.New(slog.NewTextHandler(out, nil))
-	databaseURL := getenv("DATABASE_URL")
-	if databaseURL == "" {
-		return errors.New("DATABASE_URL is not set")
+	databaseURL, err := setting(getenv, "DATABASE_URL")
+	if err != nil {
+		return err
 	}
-	amqpURL := getenv("AMQP_URL")
-	if amqpURL == "" {
-		return errors.New("AMQP_URL is not set")
+	amqpURL, err := setting(getenv, "AMQP_URL")
+	if err != nil {
+		return err
 	}
 	by, err := models(getenv, log)
 	if err != nil {
@@ -44,7 +48,7 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	}
 	addr := getenv("API_ADDR")
 	if addr == "" {
-		addr = ":8080"
+		addr = ":" + apiPort
 	}
 
 	pool, err := pgxpool.New(ctx, databaseURL)
@@ -174,12 +178,7 @@ func declareQueues(ctx context.Context, amqpURL string) error {
 			return
 		}
 		defer within(closeWait, func() { _ = conn.Close() })
-		ch, err := conn.Channel()
-		if err != nil {
-			done <- fmt.Errorf("open an AMQP channel: %w", err)
-			return
-		}
-		done <- broker.Declare(ch)
+		done <- declareOn(conn)
 	}()
 	select {
 	case err := <-done:
@@ -193,7 +192,7 @@ func declareQueues(ctx context.Context, amqpURL string) error {
 func apiHealth(ctx context.Context, getenv func(string) string) error {
 	at := getenv("API_URL")
 	if at == "" {
-		at = "http://127.0.0.1:8080"
+		at = "http://127.0.0.1:" + apiPort
 	}
 	return askHealth(ctx, "API", at, "/readyz")
 }

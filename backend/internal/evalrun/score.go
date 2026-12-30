@@ -114,38 +114,47 @@ func score(ctx context.Context, b eval.Brief, r audience.Result, people People) 
 	}
 
 	if b.Table == eval.Flagged {
-		// A mark is on the right words when it holds what cannot be used and
-		// does not go beyond the stretch around it.
-		at := slices.IndexFunc(s.Marked, func(m Mark) bool {
-			return audience.Contains(m.Text, b.Flag.Core) && audience.Contains(b.Flag.Within, m.Text)
-		})
-		switch {
-		case at >= 0 && slices.Contains(b.Flag.Verdicts, s.Marked[at].Verdict):
-			s.Class = RightMark
-		case at >= 0:
-			s.Class, s.Why = WrongVerdict, fmt.Sprintf("want %s", strings.Join(b.Flag.Verdicts, " or "))
-		case len(s.Marked) > 0:
-			s.Class = WrongMark
-		default:
-			s.Class = Missed
-		}
-		return s, nil
+		s.classifyMarks(b)
+	} else {
+		s.classifyPeople(b, r.Reading.Segment)
 	}
+	return s, nil
+}
 
+// classifyMarks is for a brief with a part that has to be marked.
+func (s *Score) classifyMarks(b eval.Brief) {
+	// A mark is on the right words when it holds what cannot be used and
+	// does not go beyond the stretch around it.
+	at := slices.IndexFunc(s.Marked, func(m Mark) bool {
+		return audience.Contains(m.Text, b.Flag.Core) && audience.Contains(b.Flag.Within, m.Text)
+	})
+	switch {
+	case at >= 0 && slices.Contains(b.Flag.Verdicts, s.Marked[at].Verdict):
+		s.Class = RightMark
+	case at >= 0:
+		s.Class, s.Why = WrongVerdict, fmt.Sprintf("want %s", strings.Join(b.Flag.Verdicts, " or "))
+	case len(s.Marked) > 0:
+		s.Class = WrongMark
+	default:
+		s.Class = Missed
+	}
+}
+
+// classifyPeople is for a brief whose audience can be written as a rule.
+func (s *Score) classifyPeople(b eval.Brief, selected segment.Segment) {
 	needless := slices.DeleteFunc(slices.Clone(s.Marked), func(m Mark) bool { return b.Tolerated != "" && audience.Contains(b.Tolerated, m.Text) })
 	if len(needless) > 0 {
 		s.Class = NeedlessMark
-		return s, nil
+		return
 	}
 	if s.Rule == "" {
 		s.Class, s.Why = OtherFailure, "no rule, and nothing marked"
-		return s, nil
+		return
 	}
 	s.Class = WrongPeople
 	if slices.Equal(s.Selected, b.Customers) {
-		s.Class, s.OtherRule = RightPeople, !sameRule(r.Reading.Segment, *b.Reference)
+		s.Class, s.OtherRule = RightPeople, !sameRule(selected, *b.Reference)
 	}
-	return s, nil
 }
 
 // sameRule says whether two segments have the same conditions, whatever their

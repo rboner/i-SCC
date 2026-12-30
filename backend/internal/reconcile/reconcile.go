@@ -80,38 +80,79 @@ type row struct {
 // Run compares. depths returns how many messages each dead letter queue has.
 func Run(ctx context.Context, app, record DB, depths func(context.Context) (map[string]int, error), campaign int64) (Report, error) {
 	r := Report{States: map[string]int{}, Busiest: map[string]int{}}
-	rows, err := collect(ctx, app, func(c pgx.CollectableRow) (row, error) {
-		var d row
-		err := c.Scan(&d.id, &d.channel, &d.address, &d.subject, &d.body, &d.state, &d.maybe)
-		return d, err
-	}, "select id::text, channel, address, coalesce(subject, ''), body, state, maybe_delivered from deliveries where campaign_id = $1 order by id", campaign)
+	rows, err := readRows(ctx, app, campaign)
 	if err != nil {
-		return r, fmt.Errorf("read the rows of campaign %d: %w", campaign, err)
+		return r, err
 	}
 	ids := make([]string, len(rows))
 	for i, d := range rows {
 		ids[i] = d.id
 		r.States[d.state]++
 	}
-
-	// What the provider took, by key: what it took under it, and where to.
-	type taken struct{ key, fingerprint, channel, address string }
-	list, err := collect(ctx, record, func(c pgx.CollectableRow) (taken, error) {
-		var t taken
-		err := c.Scan(&t.key, &t.fingerprint, &t.channel, &t.address)
-		return t, err
-	}, "select key, fingerprint, channel, address from accepted_keys where key = any($1)", ids)
+	accepted, err := readAccepted(ctx, record, ids)
 	if err != nil {
-		return r, fmt.Errorf("read what the provider accepted: %w", err)
+		return r, err
+	}
+	final, recorded, known := compare(rows, accepted)
+	once, err := onlyOnce(ctx, record, ids)
+	if err != nil {
+		return r, err
+	}
+	var from, to time.Time
+	if err := app.QueryRow(ctx, "select min(created_at), max(coalesce(finished_at, now())) from deliveries where campaign_id = $1", campaign).Scan(&from, &to); err != nil {
+		return r, fmt.Errorf("read when campaign %d was sent: %w", campaign, err)
+	}
+	foreign, err := strangers(ctx, app, record, rows, ids, from, to)
+	if err != nil {
+		return r, err
+	}
+	if err := busiest(ctx, record, from, to, r.Busiest); err != nil {
+		return r, err
+	}
+	outbox, err := emptyOutbox(ctx, app, campaign)
+	if err != nil {
+		return r, err
+	}
+	letters, err := deadLetters(ctx, app, depths)
+	if err != nil {
+		return r, err
+	}
+	r.Checks = []Check{final, recorded, known, once, outbox, letters, foreign}
+	return r, nil
+}
+
+func readRows(ctx context.Context, app DB, campaign int64) ([]row, error) {
+	rows, err := collect(ctx, app, func(c pgx.CollectableRow) (row, error) {
+		var d row
+		err := c.Scan(&d.id, &d.channel, &d.address, &d.subject, &d.body, &d.state, &d.maybe)
+		return d, err
+	}, "select id::text, channel, address, coalesce(subject, ''), body, state, maybe_delivered from deliveries where campaign_id = $1 order by id", campaign)
+	if err != nil {
+		return nil, fmt.Errorf("read the rows of campaign %d: %w", campaign, err)
+	}
+	return rows, nil
+}
+
+// readAccepted returns what the provider took under each key, as the
+// fingerprint of the message.
+func readAccepted(ctx context.Context, record DB, ids []string) (map[string]string, error) {
+	type taken struct{ Key, Fingerprint string }
+	list, err := collect(ctx, record, pgx.RowToStructByPos[taken], "select key, fingerprint from accepted_keys where key = any($1)", ids)
+	if err != nil {
+		return nil, fmt.Errorf("read what the provider accepted: %w", err)
 	}
 	accepted := map[string]string{}
 	for _, t := range list {
-		accepted[t.key] = t.fingerprint
+		accepted[t.Key] = t.Fingerprint
 	}
+	return accepted, nil
+}
 
-	final := Check{What: "every planned message has ended: sent, failed, dead or skipped"}
-	recorded := Check{What: "every message that is sent was accepted by the provider, with the same words to the same address"}
-	known := Check{What: "every message the provider accepted is sent here, or marked as one that may have arrived"}
+// compare holds the rows of a campaign against what the provider accepted.
+func compare(rows []row, accepted map[string]string) (final, recorded, known Check) {
+	final.What = "every planned message has ended: sent, failed, dead or skipped"
+	recorded.What = "every message that is sent was accepted by the provider, with the same words to the same address"
+	known.What = "every message the provider accepted is sent here, or marked as one that may have arrived"
 	for _, d := range rows {
 		if !slices.Contains([]string{delivery.Sent, delivery.Failed, delivery.Dead, delivery.Skipped}, d.state) {
 			final.Wrong = append(final.Wrong, d.id+" is "+d.state)
@@ -126,38 +167,86 @@ func Run(ctx context.Context, app, record DB, depths func(context.Context) (map[
 			known.Wrong = append(known.Wrong, d.id+" is "+d.state+" and was accepted")
 		}
 	}
+	return final, recorded, known
+}
 
+func onlyOnce(ctx context.Context, record DB, ids []string) (Check, error) {
 	once := Check{What: "no address got more than one message of the campaign on a channel"}
+	var err error
 	if once.Wrong, err = collect(ctx, record, pgx.RowTo[string],
 		`select string_agg(key, ' and ' order by id) from requests where key = any($1) and result = 'accepted' group by channel, address having count(*) > 1`, ids); err != nil {
-		return r, fmt.Errorf("read who got a message twice: %w", err)
+		return once, fmt.Errorf("read who got a message twice: %w", err)
 	}
+	return once, nil
+}
 
-	var from, to time.Time
-	if err := app.QueryRow(ctx, "select min(created_at), max(coalesce(finished_at, now())) from deliveries where campaign_id = $1", campaign).Scan(&from, &to); err != nil {
-		return r, fmt.Errorf("read when campaign %d was sent: %w", campaign, err)
-	}
-	foreign, err := strangers(ctx, app, record, rows, ids, from, to)
-	if err != nil {
-		return r, err
-	}
-	if err := busiest(ctx, record, from, to, r.Busiest); err != nil {
-		return r, err
-	}
-
+func emptyOutbox(ctx context.Context, app DB, campaign int64) (Check, error) {
 	outbox := Check{What: "no message of the campaign that is due waits in the outbox"}
+	var err error
 	if outbox.Wrong, err = collect(ctx, app, pgx.RowTo[string],
 		`select o.delivery_id::text || ' waits for ' || o.routing_key from outbox o join deliveries d on d.id = o.delivery_id
 		 where d.campaign_id = $1 and o.published_at is null and coalesce(o.deliver_at, o.created_at) <= now() order by o.id`, campaign); err != nil {
-		return r, fmt.Errorf("look into the outbox: %w", err)
+		return outbox, fmt.Errorf("look into the outbox: %w", err)
 	}
+	return outbox, nil
+}
 
-	letters, err := deadLetters(ctx, app, depths)
-	if err != nil {
-		return r, err
+// busiest finds the busiest second of each channel at the provider in the
+// time of a campaign.
+func busiest(ctx context.Context, record DB, from, to time.Time, into map[string]int) error {
+	type most struct {
+		channel string
+		n       int
 	}
-	r.Checks = []Check{final, recorded, known, once, outbox, letters, foreign}
-	return r, nil
+	// A second is everything from a moment to just before the moment a second
+	// later, as the provider counts it.
+	found, err := collect(ctx, record, func(c pgx.CollectableRow) (most, error) {
+		var m most
+		err := c.Scan(&m.channel, &m.n)
+		return m, err
+	}, `select channel, max(n) from (
+	        select channel, count(*) over (partition by channel order by arrived_at range between interval '999999 microseconds' preceding and current row) as n
+	        from requests where arrived_at between $1 and $2) s
+	    where channel in ('sms', 'email') group by channel`, from, to)
+	if err != nil {
+		return fmt.Errorf("read the busiest second at the provider: %w", err)
+	}
+	for _, m := range found {
+		into[m.channel] = m.n
+	}
+	return nil
+}
+
+// deadLetters checks that a dead letter queue has a message for every row
+// whose message was put into it. The rows are those of all campaigns: the
+// queue does not say which is whose. It may have more, from before a redrive.
+func deadLetters(ctx context.Context, app DB, depths func(context.Context) (map[string]int, error)) (Check, error) {
+	c := Check{What: "each dead letter queue has at least as many messages as there are dead rows whose message went there"}
+	depth, err := depths(ctx)
+	if err != nil {
+		return c, fmt.Errorf("ask for the depth of the dead letter queues: %w", err)
+	}
+	for _, channel := range []string{broker.SMS, broker.Email} {
+		var dead int
+		if err := app.QueryRow(ctx,
+			`select count(*) from deliveries d where d.channel = $1 and d.state = 'dead' and exists (
+			     select 1 from outbox o where o.delivery_id = d.id and o.exchange = $2 and o.published_at is not null
+			                              and (o.payload ->> 'attempt_no')::int = d.attempt_no)`, channel, broker.DeadLetterExchange).Scan(&dead); err != nil {
+			return c, fmt.Errorf("count the dead rows of %s: %w", channel, err)
+		}
+		if depth[channel] < dead {
+			c.Wrong = append(c.Wrong, fmt.Sprintf("%s has %d messages for %d dead rows", broker.DeadLetterQueue(channel), depth[channel], dead))
+		}
+	}
+	return c, nil
+}
+
+func collect[T any](ctx context.Context, db DB, read pgx.RowToFunc[T], sql string, args ...any) ([]T, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, read)
 }
 
 // strangers checks that every message the provider accepted between the
@@ -221,62 +310,4 @@ func wrap(what string, err error) error {
 		return nil
 	}
 	return fmt.Errorf("%s: %w", what, err)
-}
-
-// busiest finds the busiest second of each channel at the provider in the
-// time of a campaign.
-func busiest(ctx context.Context, record DB, from, to time.Time, into map[string]int) error {
-	type most struct {
-		channel string
-		n       int
-	}
-	// A second is everything from a moment to just before the moment a second
-	// later, as the provider counts it.
-	found, err := collect(ctx, record, func(c pgx.CollectableRow) (most, error) {
-		var m most
-		err := c.Scan(&m.channel, &m.n)
-		return m, err
-	}, `select channel, max(n) from (
-	        select channel, count(*) over (partition by channel order by arrived_at range between interval '999999 microseconds' preceding and current row) as n
-	        from requests where arrived_at between $1 and $2) s
-	    where channel in ('sms', 'email') group by channel`, from, to)
-	if err != nil {
-		return fmt.Errorf("read the busiest second at the provider: %w", err)
-	}
-	for _, m := range found {
-		into[m.channel] = m.n
-	}
-	return nil
-}
-
-// deadLetters checks that a dead letter queue has a message for every row
-// whose message was put into it. The rows are those of all campaigns: the
-// queue does not say which is whose. It may have more, from before a redrive.
-func deadLetters(ctx context.Context, app DB, depths func(context.Context) (map[string]int, error)) (Check, error) {
-	c := Check{What: "each dead letter queue has at least as many messages as there are dead rows whose message went there"}
-	depth, err := depths(ctx)
-	if err != nil {
-		return c, fmt.Errorf("ask for the depth of the dead letter queues: %w", err)
-	}
-	for _, channel := range []string{broker.SMS, broker.Email} {
-		var dead int
-		if err := app.QueryRow(ctx,
-			`select count(*) from deliveries d where d.channel = $1 and d.state = 'dead' and exists (
-			     select 1 from outbox o where o.delivery_id = d.id and o.exchange = $2 and o.published_at is not null
-			                              and (o.payload ->> 'attempt_no')::int = d.attempt_no)`, channel, broker.DeadLetterExchange).Scan(&dead); err != nil {
-			return c, fmt.Errorf("count the dead rows of %s: %w", channel, err)
-		}
-		if depth[channel] < dead {
-			c.Wrong = append(c.Wrong, fmt.Sprintf("%s has %d messages for %d dead rows", broker.DeadLetterQueue(channel), depth[channel], dead))
-		}
-	}
-	return c, nil
-}
-
-func collect[T any](ctx context.Context, db DB, read pgx.RowToFunc[T], sql string, args ...any) ([]T, error) {
-	rows, err := db.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, read)
 }
