@@ -299,7 +299,11 @@ func ClaimDelivery(ctx context.Context, db DB, m Message, now time.Time) (Claim,
 		return Claim{Outcome: Wait, Until: due, Early: true}, nil
 	}
 
-	c.LeaseUntil = now.Add(Lease)
+	// A moment on the wall clock, like the one in the row, which a sweeper
+	// compares with its own clock. A time of Go also carries a reading of
+	// a clock that stands still while the machine sleeps, and a comparison
+	// would use that one: Round(0) takes it away.
+	c.LeaseUntil = now.Add(Lease).Round(0)
 	err = tx.QueryRow(ctx,
 		`update deliveries set state = 'sending', lease_token = gen_random_uuid(), lease_until = $2, last_attempt_at = $3
 		 where id = $1 returning lease_token::text`, m.DeliveryID, c.LeaseUntil, now).Scan(&c.Token)

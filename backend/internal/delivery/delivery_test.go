@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -1096,6 +1097,26 @@ func TestTheRollbackRunsWhenTheCallerHasGivenUp(t *testing.T) {
 	// The connection is still there, and the lock of the row is gone.
 	if c := claim(t, conn, id, 1, t0); c.Outcome != Claimed {
 		t.Errorf("a claim on the same connection afterwards: %+v", c)
+	}
+}
+
+// How much of a lease is left is asked of the wall clock: the worker
+// compares the end of its lease with the time of day, as the sweeper of
+// another worker does with the row. A time that Go has just read carries a
+// second clock, which stops while the machine sleeps and which shows in the
+// text of the time as "m=".
+func TestALeaseIsAMomentOnTheWallClock(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	// A day on, because the row of the test is due at a fixed moment of today;
+	// the second clock goes along.
+	now := time.Now().Add(24 * time.Hour)
+	if !strings.Contains(now.String(), " m=") {
+		t.Fatal("the time of this test carries no second clock, so the test shows nothing")
+	}
+	c := claim(t, conn, id, 1, now)
+	if c.Outcome != Claimed || strings.Contains(c.LeaseUntil.String(), " m=") || !c.LeaseUntil.Equal(now.Add(Lease)) {
+		t.Errorf("the claim: %s, with a lease until %v", c.Outcome, c.LeaseUntil)
 	}
 }
 
