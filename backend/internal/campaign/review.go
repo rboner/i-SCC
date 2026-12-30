@@ -73,6 +73,10 @@ type Item struct {
 // audience and of the content.
 const StaleText = "stale_text"
 
+// NewerFailed is the kind of an item about a channel whose text was asked for
+// anew and did not come out right, so that the one before it is sent.
+const NewerFailed = "newer_text_failed"
+
 // Sample is one message as its customer would get it.
 type Sample struct {
 	Name    string `json:"name"`
@@ -108,7 +112,8 @@ type Review struct {
 }
 
 // OpenReview works out what the campaign would send at this moment, and keeps
-// it for ReviewLasts. everyone has to be set when the audience is every
+// it for ReviewLasts. It does not begin while a text is being written: what
+// it would show is about to be another one. everyone has to be set when the audience is every
 // customer: no sentence of a brief stands in for that word.
 func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Review, error) {
 	// PostgreSQL keeps a moment to the microsecond, and the approval works
@@ -122,11 +127,21 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 		if c.status != "draft" {
 			return ErrApproved
 		}
+		var writing bool
+		if err := tx.QueryRow(ctx,
+			`select exists (select 1 from content_versions t join segment_versions s on s.id = $2
+			                where t.campaign_id = $1 and t.channel = any(s.channels) and t.status = 'generating' and t.created_at > $3)`,
+			id, c.segment, now.Add(-Abandoned)).Scan(&writing); err != nil {
+			return fmt.Errorf("look for a text of campaign %d that is being written: %w", id, err)
+		}
+		if writing {
+			return ErrWriting
+		}
 		p, err := prepare(ctx, tx, c, r.AsOf)
 		if err != nil {
 			return err
 		}
-		if p.reading.Segment.Scope == segment.Everyone && !everyone {
+		if p.everyone && !everyone {
 			return ErrEveryone
 		}
 		r.Audience, r.ToAccept, r.Channels = view(p.reading, r.AsOf), p.items, map[string]ChannelReview{}
@@ -226,7 +241,7 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 		for _, channel := range p.reading.Channels {
 			approval.Channels[channel] = p.counts[channel]
 		}
-		if p.reading.Segment.Scope == segment.Everyone {
+		if p.everyone {
 			toAccept = append([]Item{{Kind: "everyone", Text: "Kampanya bütün müşterilere gider."}}, toAccept...)
 		}
 		acknowledged, err := json.Marshal(toAccept)
@@ -288,6 +303,9 @@ type prepared struct {
 	counts     map[string]Counts
 	recipients []delivery.Recipient
 	names      []string // of the recipients, to greet with
+	// everyone is set when the audience is every customer there is: by its
+	// scope, or by a rule that leaves nobody out.
+	everyone bool
 	// complete is set when the recipients are all there. An error next to it
 	// is about them: there is nobody, or a text does not fit one of them.
 	complete bool
@@ -354,6 +372,13 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 		if !forThisRule {
 			p.items = append(p.items, Item{Kind: StaleText, Channel: channel, Text: channelName(channel) + " metni başka bir kitle ya da teklif için yazıldı."})
 		}
+		var failed bool
+		if err := tx.QueryRow(ctx, "select exists (select 1 from content_versions where campaign_id = $1 and channel = $2 and id > $3 and status = 'failed')", c.id, channel, *version).Scan(&failed); err != nil {
+			return p, fmt.Errorf("look for a newer %s text of campaign %d: %w", channel, c.id, err)
+		}
+		if failed {
+			p.items = append(p.items, Item{Kind: NewerFailed, Channel: channel, Text: channelName(channel) + " için istenen yeni metin kullanılamadı, bir önceki metin gönderilir."})
+		}
 		for _, w := range content.Compare(t, reading.Offer) {
 			p.items = append(p.items, Item{Kind: w.Code, Channel: channel, Value: w.Value, Text: channelName(channel) + ": " + w.Text})
 		}
@@ -363,6 +388,9 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 	ids, err := segment.Audience(ctx, tx, people, asOf)
 	if err != nil {
 		return p, fmt.Errorf("work out the audience of campaign %d: %w", c.id, err)
+	}
+	if p.everyone, err = everybody(ctx, tx, reading.Segment, ids); err != nil {
+		return p, err
 	}
 	var unfit error
 	for _, channel := range reading.Channels {
@@ -389,6 +417,21 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 		return p, ErrEmpty
 	}
 	return p, unfit
+}
+
+// everybody says whether an audience is every customer. A rule can say that
+// in many ways that do not look like it, "language is tr or en" for one, and
+// a brief can talk a model into any of them. So the people are counted, and
+// the rule is not asked.
+func everybody(ctx context.Context, tx pgx.Tx, s segment.Segment, ids []int64) (bool, error) {
+	if s.Scope == segment.Everyone {
+		return true, nil
+	}
+	var customers int
+	if err := tx.QueryRow(ctx, "select count(*) from customers").Scan(&customers); err != nil {
+		return false, fmt.Errorf("count the customers: %w", err)
+	}
+	return len(ids) > 0 && len(ids) == customers, nil
 }
 
 func channelName(channel string) string {

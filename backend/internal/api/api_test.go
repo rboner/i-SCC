@@ -29,7 +29,8 @@ import (
 )
 
 // bench is the API on a migrated database with two customers of one city,
-// both with a phone and an e-mail address and consent for both.
+// both with a phone and an e-mail address and consent for both, and one of
+// another city whom nobody can reach.
 type bench struct {
 	t      *testing.T
 	url    string
@@ -66,7 +67,8 @@ func startAs(t *testing.T, hosts ...string) *bench {
 	for _, sql := range []string{
 		`insert into customers (id, first_name, last_name, birth_date, language, loyalty_tier, city, phone, email) values
 		   (1, 'Ayşe', 'A', '1990-01-01', 'tr', 'standard', '` + city + `', '905321110001', 'a@example.com'),
-		   (2, 'Can',  'C', '1990-01-01', 'tr', 'standard', '` + city + `', '905321110002', 'c@example.com')`,
+		   (2, 'Can',  'C', '1990-01-01', 'tr', 'standard', '` + city + `', '905321110002', 'c@example.com'),
+		   (3, 'Efe',  'E', '1990-01-01', 'tr', 'standard', '` + catalog.Cities[1] + `', null, null)`,
 		`insert into channel_consents (channel, address, allowed) values
 		   ('sms', '905321110001', true), ('sms', '905321110002', true), ('email', 'a@example.com', true), ('email', 'c@example.com', true)`,
 	} {

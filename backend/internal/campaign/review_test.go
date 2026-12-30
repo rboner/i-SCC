@@ -13,7 +13,9 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/content"
+	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/segment"
+	"github.com/rboner/i-SCC/backend/internal/writer"
 )
 
 func kindsOf(items []campaign.Item) string {
@@ -254,6 +256,10 @@ func TestAReviewIsOfOneMoment(t *testing.T) {
 		t.Fatal(err)
 	}
 	texts(t, conn, id)
+	// Somebody who bought before that, so that the rule leaves somebody out.
+	if _, err := conn.Exec(ctx, "insert into customer_events (customer_id, type, occurred_at) values (6, 'purchase', $1)", now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	r := review(t, conn, id)
 	if _, err := conn.Exec(ctx, "insert into customer_events (customer_id, type, occurred_at) values (4, 'purchase', $1)", now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
@@ -461,11 +467,14 @@ func TestTheReachOfAnAudience(t *testing.T) {
 	if r.Matched != 5 || !strings.Contains(r.Conditions["c1"].Note, "neredeyse tamamı") {
 		t.Errorf("everybody because of one: %+v", r)
 	}
+	if r.Everyone {
+		t.Error("five of seven are not everyone")
+	}
 	// Every customer: there is no condition to say anything about.
 	if _, _, err := campaign.SetSegment(ctx, conn, id, segment.Segment{Scope: segment.Everyone}, both, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if r, err = campaign.ReadReach(ctx, conn, id, now); err != nil || r.Matched != 7 || r.Conditions == nil || len(r.Conditions) != 0 || r.Channels[broker.SMS].Matched != 7 {
+	if r, err = campaign.ReadReach(ctx, conn, id, now); err != nil || r.Matched != 7 || !r.Everyone || r.Conditions == nil || len(r.Conditions) != 0 || r.Channels[broker.SMS].Matched != 7 {
 		t.Errorf("everyone: %+v, %v", r, err)
 	}
 	// The page shows for "everyone" what it shows for a condition.
@@ -477,6 +486,79 @@ func TestTheReachOfAnAudience(t *testing.T) {
 	}
 	if _, err := campaign.ReadReach(ctx, conn, draftWith(t, conn, brief), now); !strings.Contains(problem(err), "no audience") {
 		t.Errorf("a campaign without an audience: %v", err)
+	}
+}
+
+// A rule that leaves nobody out is everyone, whatever it looks like: the word
+// for that is asked for, and is written down with what was accepted.
+func TestARuleThatSelectsEverybody(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	everybody := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+		{ID: "c1", Type: segment.Attribute, Field: "language", Operator: segment.In, Values: []string{"tr", "en"}}}}}
+	if _, _, err := campaign.SetSegment(ctx, conn, id, everybody, both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	texts(t, conn, id)
+	if r, err := campaign.ReadReach(ctx, conn, id, now); err != nil || !r.Everyone || r.Matched != 7 {
+		t.Errorf("the reach: %+v, %v", r, err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, id, false, now); !errors.Is(err, campaign.ErrEveryone) {
+		t.Errorf("without the word: %v", err)
+	}
+	r, err := campaign.OpenReview(ctx, conn, id, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, conn, "select count(*) from reviews where acknowledgements @> '[{\"kind\": \"everyone\"}]'"); n != 1 {
+		t.Error("what was accepted does not say everyone")
+	}
+	// One more customer whom it leaves out, and it is a rule like another one.
+	if _, err := conn.Exec(ctx, "insert into customers (id, last_name, birth_date, language, loyalty_tier) values (8, 'H', '1990-01-01', 'de', 'standard')"); err != nil {
+		t.Fatal(err)
+	}
+	other := ready(t, conn)
+	if _, _, err := campaign.SetSegment(ctx, conn, other, everybody, both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	texts(t, conn, other)
+	if _, err := campaign.OpenReview(ctx, conn, other, false, now); err != nil {
+		t.Errorf("seven of eight: %v", err)
+	}
+}
+
+// While a new text is being written there is nothing to look at. When it did
+// not come out right, the one before it goes out, and that has to be seen.
+func TestAReviewWhileATextIsWritten(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	asked := start(t, conn, id, broker.SMS)
+	if _, err := campaign.OpenReview(ctx, conn, id, false, now); !errors.Is(err, campaign.ErrWriting) {
+		t.Errorf("while the SMS is written: %v", err)
+	}
+	// One that a process left behind stops nothing.
+	if _, err := campaign.OpenReview(ctx, conn, id, false, now.Add(campaign.Abandoned+time.Second)); err != nil {
+		t.Errorf("long after: %v", err)
+	}
+	if written, err := asked.Finish(ctx, conn, author(&reader{answer: llm.Answer{StopReason: llm.Refusal, Refused: "cyber"}}), quietly); err != nil || written.Outcome != writer.Refused {
+		t.Fatalf("%+v, %v", written, err)
+	}
+	r, err := campaign.OpenReview(ctx, conn, id, false, now)
+	if err != nil || kindsOf(r.ToAccept) != "sms "+campaign.NewerFailed {
+		t.Errorf("after a text that failed: %q, %v", kindsOf(r.ToAccept), err)
+	}
+	// The channel is switched off: its text is nobody's business.
+	start(t, conn, id, broker.SMS)
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.Email}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, id, false, now); err != nil {
+		t.Errorf("a text for a channel that is off: %v", err)
 	}
 }
 

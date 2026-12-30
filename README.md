@@ -94,7 +94,7 @@ The approval has two steps. The first works out what would be sent at this momen
 curl -X POST localhost:8080/api/campaigns/1/review -d '{}'
 ```
 
-Its answer has the rule with its dates, the phrases of the brief, how many people of each channel have no address, no consent or an address that another of them has too, a message of middle length and the longest one, and `to_accept`: everything a person has to have seen, such as a part of the brief that nothing used, a number that nobody said, a text that was written for another rule, or an offer that the text leaves out. A review can be approved for 30 minutes, and only the newest one of a campaign. `{"everyone": true}` is needed when the rule is `{"scope": "everyone"}`.
+Its answer has the rule with its dates, the phrases of the brief, how many people of each channel have no address, no consent or an address that another of them has too, a message of middle length and the longest one, and `to_accept`: everything a person has to have seen, such as a part of the brief that nothing used, a number that nobody said, a text that was written for another rule, or an offer that the text leaves out. A review can be approved for 30 minutes, and only the newest one of a campaign. `{"everyone": true}` is needed when the audience is every customer there is: by the scope `everyone`, or by a rule that leaves nobody out, such as "language is tr or en". `everyone` in the answer of `reach` says so beforehand. While a text is being written there is no review.
 
 The second step approves that review and accepts its list:
 
