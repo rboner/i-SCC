@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -47,30 +48,9 @@ func (s *Server) generate(w http.ResponseWriter, r *http.Request) {
 		close(events)
 		ended <- end{written, err}
 	}()
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Accel-Buffering", "no") // a proxy in between must not collect it
-	w.WriteHeader(http.StatusOK)
-	flush := http.NewResponseController(w)
-	gone := false
-	send := func(event string, data any) {
-		if gone {
-			return
-		}
-		encoded, err := json.Marshal(data)
-		if err != nil {
-			s.log.Error("an event cannot be sent", "event", event, "error", err)
-			return
-		}
-		// A page that does not read is given five seconds, and is gone then.
-		_ = flush.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, encoded)
-		gone = err != nil || flush.Flush() != nil
-	}
-	_ = flush.Flush() // the headers, before the first letter is there
+	page := s.newStream(w)
 	for e := range events {
-		send(e.Kind, e)
+		page.send(e.Kind, e)
 	}
 	last := <-ended
 	if last.err != nil {
@@ -85,5 +65,39 @@ func (s *Server) generate(w http.ResponseWriter, r *http.Request) {
 			last.written.Reason = "the text could not be written; the log of the server says why"
 		}
 	}
-	send("final", last.written)
+	page.send("final", last.written)
+}
+
+// stream sends server-sent events to one page.
+type stream struct {
+	w     http.ResponseWriter
+	flush *http.ResponseController
+	log   *slog.Logger
+	gone  bool // nobody reads any more
+}
+
+// newStream sends the headers, before there is an event.
+func (s *Server) newStream(w http.ResponseWriter) *stream {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no") // a proxy in between must not collect it
+	w.WriteHeader(http.StatusOK)
+	page := &stream{w: w, flush: http.NewResponseController(w), log: s.log}
+	_ = page.flush.Flush()
+	return page
+}
+
+func (p *stream) send(event string, data any) {
+	if p.gone {
+		return
+	}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		p.log.Error("an event cannot be sent", "event", event, "error", err)
+		return
+	}
+	// A page that does not read is given five seconds, and is gone then.
+	_ = p.flush.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	_, err = fmt.Fprintf(p.w, "event: %s\ndata: %s\n\n", event, encoded)
+	p.gone = err != nil || p.flush.Flush() != nil
 }

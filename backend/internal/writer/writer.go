@@ -102,73 +102,95 @@ type Result struct {
 // names has the name each recipient is greeted with, for the length. They
 // are not sent to the model.
 func Write(ctx context.Context, m llm.Model, cfg Config, o Order, names []string, show func(Event), record func(llm.Call)) (Result, error) {
-	var arrived strings.Builder
-	shown := map[string]int{}
-	begin := func() { arrived.Reset(); clear(shown) }
-	session := llm.Session{Model: m, Record: record, Again: func() {
-		begin()
+	w := writing{ctx: ctx, cfg: cfg, order: o, names: names, show: show, shown: map[string]int{}}
+	w.session = llm.Session{Model: m, Record: record, Again: func() {
+		w.begin()
 		show(Event{Kind: Repair, Reasons: []string{"Cevap yarım kaldı, yeniden yazılıyor."}})
 	}}
-	piece := func(p string) {
-		arrived.WriteString(p)
-		for _, field := range fields(o.Channel) {
-			if value := growing(arrived.String(), field); len(value) > shown[field] {
-				show(Event{Kind: Delta, Field: field, Text: value[shown[field]:]})
-				shown[field] = len(value)
-			}
-		}
-	}
-
-	var text content.Text
-	var problems []content.Problem
-	var raw string
-	ask := func(question string) (llm.Ended, error) {
-		begin()
-		return session.Ask(ctx, llm.Request{
-			Model: cfg.Model, Effort: cfg.Effort, System: System(), User: question, Schema: Schema(o.Channel), MaxTokens: cfg.MaxTokens, OnText: piece,
-		}, func(answer string) ([]string, error) {
-			written, err := decode(o.Channel, answer)
-			if err != nil {
-				return nil, err
-			}
-			raw, text = answer, content.Tidy(written)
-			problems = content.Check(text, names)
-			codes := make([]string, len(problems))
-			for i, p := range problems {
-				codes[i] = p.Code
-			}
-			return codes, nil
-		})
-	}
-
-	ended, err := ask(Question(o))
+	ended, err := w.ask(Question(o))
 	if err != nil {
 		return Result{}, err
 	}
 	if ended != (llm.Ended{}) {
 		return failed(ended), nil
 	}
-	if len(problems) == 0 {
-		return Result{Outcome: Ready, Text: text}, nil
+	first := w.result()
+	if first.Outcome == Ready {
+		return first, nil
 	}
 
-	first := Result{Outcome: Faulty, Text: text, Problems: problems}
-	reasons := make([]string, len(problems))
-	for i, p := range problems {
+	reasons := make([]string, len(w.problems))
+	for i, p := range w.problems {
 		reasons[i] = p.Text
 	}
 	show(Event{Kind: Repair, Reasons: reasons})
-	ended, err = ask(repairQuestion(o, raw, problems))
-	if err != nil {
-		return first, err
+	ended, err = w.ask(repairQuestion(o, w.raw, w.problems))
+	if err != nil || ended != (llm.Ended{}) {
+		return first, err // the text with its problems is better than none
 	}
-	switch {
-	case ended != (llm.Ended{}):
-		return first, nil // the text with its problems is better than none
-	case len(problems) > 0:
-		return Result{Outcome: Faulty, Text: text, Problems: problems}, nil
+	return w.result(), nil
+}
+
+// writing is one text that is being written.
+type writing struct {
+	ctx     context.Context
+	cfg     Config
+	order   Order
+	names   []string
+	session llm.Session
+	show    func(Event)
+
+	// What has arrived of the answer, and how many bytes of each field were shown.
+	arrived strings.Builder
+	shown   map[string]int
+	// The last answer that was whole, and what is wrong with it.
+	raw      string
+	text     content.Text
+	problems []content.Problem
+}
+
+// begin forgets what has arrived: another answer comes.
+func (w *writing) begin() {
+	w.arrived.Reset()
+	clear(w.shown)
+}
+
+// piece shows what a piece of the answer adds to the fields of the text.
+func (w *writing) piece(p string) {
+	w.arrived.WriteString(p)
+	for _, field := range fields(w.order.Channel) {
+		if value := growing(w.arrived.String(), field); len(value) > w.shown[field] {
+			w.show(Event{Kind: Delta, Field: field, Text: value[w.shown[field]:]})
+			w.shown[field] = len(value)
+		}
 	}
-	return Result{Outcome: Ready, Text: text}, nil
+}
+
+func (w *writing) ask(question string) (llm.Ended, error) {
+	w.begin()
+	return w.session.Ask(w.ctx, llm.Request{
+		Model: w.cfg.Model, Effort: w.cfg.Effort, System: System(), User: question, Schema: Schema(w.order.Channel), MaxTokens: w.cfg.MaxTokens, OnText: w.piece,
+	}, func(answer string) ([]string, error) {
+		written, err := decode(w.order.Channel, answer)
+		if err != nil {
+			return nil, err
+		}
+		w.raw, w.text = answer, content.Tidy(written)
+		w.problems = content.Check(w.text, w.names)
+		codes := make([]string, len(w.problems))
+		for i, p := range w.problems {
+			codes[i] = p.Code
+		}
+		return codes, nil
+	})
+}
+
+// result is the last answer that was whole.
+func (w *writing) result() Result {
+	if len(w.problems) == 0 {
+		return Result{Outcome: Ready, Text: w.text}
+	}
+	return Result{Outcome: Faulty, Text: w.text, Problems: w.problems}
 }
 
 func failed(e llm.Ended) Result {
