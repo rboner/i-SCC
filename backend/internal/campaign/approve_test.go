@@ -375,7 +375,7 @@ func TestAnApprovalRefusesATextThatDoesNotFit(t *testing.T) {
 		id := ready(t, conn)
 		// A version of its own for the audience, with the same rule: the texts
 		// stay, and belong to the one before.
-		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, now); err != nil {
+		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := conn.Exec(ctx, change, id); err != nil {
