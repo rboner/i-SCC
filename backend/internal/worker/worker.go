@@ -45,8 +45,8 @@ type DB interface {
 type Config struct {
 	// Calls a second, for the queue of first attempts and for the queue of
 	// repeats of one channel. Together they stay under what the provider
-	// takes in a second, with room for calls that come out together after
-	// the database held them up.
+	// takes in a second, with room for calls that take longer on their way
+	// than those behind them.
 	SendRate, RetryRate float64
 	// How many messages of one queue are in work at the same time. The
 	// broker hands out no more than this before one is acknowledged.
@@ -187,7 +187,10 @@ type consumer struct {
 	w        *Worker
 	queue    string
 	handlers int
-	limit    *limiter
+	// limit gives the turns to claim, and gate lets one call after the other
+	// out. Two are needed: claims that the database holds up for a moment are
+	// all answered together, and without the gate their calls would be too.
+	limit, gate *limiter
 
 	ch         *amqp.Channel
 	tag        string
@@ -198,6 +201,10 @@ type consumer struct {
 
 func (w *Worker) subscribe(queue string, rate float64, handlers int) (*consumer, error) {
 	limit, err := newLimiter(rate, w.cfg.Hold)
+	if err != nil {
+		return nil, err
+	}
+	gate, err := newLimiter(rate, 0) // the turns have been held already
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +223,7 @@ func (w *Worker) subscribe(queue string, rate float64, handlers int) (*consumer,
 		_ = ch.Close()
 		return nil, fmt.Errorf("make a name for the consumer of %s: %w", queue, err)
 	}
-	c := &consumer{w: w, queue: queue, handlers: handlers, limit: limit, ch: ch, tag: queue + "." + hex.EncodeToString(random)}
+	c := &consumer{w: w, queue: queue, handlers: handlers, limit: limit, gate: gate, ch: ch, tag: queue + "." + hex.EncodeToString(random)}
 	c.closed = ch.NotifyClose(make(chan *amqp.Error, 1))
 	c.cancelled = ch.NotifyCancel(make(chan string, 1))
 	// Acknowledged by hand, after the result is written.
@@ -396,6 +403,10 @@ func (c *consumer) handle(ctx context.Context, d amqp.Delivery) {
 func (c *consumer) call(ctx context.Context, m delivery.Message, claim delivery.Claim) {
 	w := c.w
 	ctx = context.WithoutCancel(ctx)
+	// When all the handlers stand here at once, the last one waits for one
+	// interval for each before it: a third of a second for first attempts, half
+	// a second for repeats. A 429 that comes in that time does not stop them.
+	_ = c.gate.wait(ctx)
 	if left := claim.LeaseUntil.Sub(w.now()); left < w.cfg.MinLease {
 		// Too little of the lease for a call and its result: another worker
 		// could be given the row while this one still waits for the answer.

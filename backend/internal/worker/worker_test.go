@@ -1568,6 +1568,76 @@ func TestTheCallsOfAQueueKeepToItsRate(t *testing.T) {
 	}
 }
 
+// The database holds up the claims for a moment and then answers them all at
+// once. The calls go out one after the other all the same.
+func TestCallsDoNotGoTogetherAfterTheDatabaseWaited(t *testing.T) {
+	const messages, perSecond = 8, 20
+	ctx := context.Background()
+	for name, kind := range kinds {
+		t.Run(name, func(t *testing.T) {
+			b := start(t)
+			ids := b.direct(kind.queue, messages)
+			cfg := quick()
+			kind.rate(&cfg, perSecond, 1000)
+			kind.handlers(&cfg, messages, 1)
+			// Reading is allowed, and a claim is not.
+			tx, err := b.db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, "lock table deliveries in exclusive mode"); err != nil {
+				t.Fatal(err)
+			}
+			b.run(cfg, nil)
+			eventually(t, 5*time.Second, "every claim waits", func() bool {
+				var waiting int
+				if err := b.db.QueryRow(ctx, "select count(*) from pg_locks where relation = 'deliveries'::regclass and not granted").Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				return waiting == messages
+			})
+			if n := b.provider.count(); n != 0 {
+				t.Fatalf("%d calls before a claim", n)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var at []time.Time
+			for _, id := range ids {
+				b.until(id, delivery.Sent)
+				at = append(at, b.provider.got(id)[0].at)
+			}
+			slices.SortFunc(at, time.Time.Compare)
+			shortest := time.Duration(messages-1) * time.Second / perSecond
+			if took := at[len(at)-1].Sub(at[0]); took < shortest-30*time.Millisecond {
+				t.Errorf("%d calls at %d a second came within %v, want about %v", messages, perSecond, took, shortest)
+			}
+		})
+	}
+}
+
+// nobody is a provider that must not be called.
+type nobody struct{ t *testing.T }
+
+func (n nobody) Send(context.Context, string, sender.Message) delivery.Result {
+	n.t.Error("the provider was called")
+	return delivery.Result{Kind: delivery.Accepted}
+}
+
+// The time at the gate is time of the lease: what is left is looked at behind
+// it.
+func TestTheLeaseIsLookedAtBehindTheGate(t *testing.T) {
+	gate, clock := stillLimiter(t, 20, 0)
+	gate.sleep = func(ctx context.Context, d time.Duration) error { clock.add(d); return ctx.Err() }
+	if err := gate.wait(context.Background()); err != nil { // the next caller waits 50 ms
+		t.Fatal(err)
+	}
+	w := &Worker{cfg: DefaultConfig(), send: nobody{t}, log: slog.New(slog.DiscardHandler), now: clock.now, answers: map[Answer]int64{}}
+	c := &consumer{w: w, gate: gate}
+	c.call(context.Background(), delivery.Message{DeliveryID: "a"}, delivery.Claim{LeaseUntil: clock.now().Add(w.cfg.MinLease + 20*time.Millisecond)})
+}
+
 func TestAWorkerNeedsItsNumbers(t *testing.T) {
 	quiet := slog.New(slog.DiscardHandler)
 	for what, change := range map[string]func(*Config){
