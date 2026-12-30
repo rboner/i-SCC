@@ -46,10 +46,10 @@ The answer has the rule in words, every phrase of the brief with what it became,
 curl -X POST localhost:8080/api/campaigns/2/phrases/1/drop -d '{"version": 2}'
 ```
 
-The rule can also be written or changed by hand, with the phrases, the offer and the warnings going along:
+The rule can also be written or changed by hand, with the phrases, the offer and the warnings going along. A phrase whose condition is gone, or is another one now, waits for a decision again. In a campaign of its own:
 
 ```bash
-curl -X PUT localhost:8080/api/campaigns/1/segment -d '{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}'
+curl -X PUT localhost:8080/api/campaigns/3/segment -d '{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}'
 ```
 
 ```bash
@@ -78,14 +78,18 @@ The API takes no request that changes something from a page of another site: a b
 
 ### Who reads the brief
 
-With `ANTHROPIC_API_KEY` set in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` with the effort `medium`, which `CLAUDE_AUDIENCE_MODEL` and `CLAUDE_AUDIENCE_EFFORT` change for a process started by hand. Without a key the service `claude-mock` answers in its place. It speaks the same HTTP, so the real client and all the checks run, and it understands nothing: it finds these words and calls every other group of people unsupported.
+`LLM_MODE` says it. By default it is `mock`, and the service `llm-mock` answers in the place of Claude, without a key and without cost. With `LLM_MODE=real` and `ANTHROPIC_API_KEY`, in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` with the effort `medium`, which `CLAUDE_AUDIENCE_MODEL` and `CLAUDE_AUDIENCE_EFFORT` change for a process started by hand. A key alone changes nothing, and `real` without a key does not start. `GET /api/mode` says which one it is, and whether there is a key.
+
+The mock speaks the same HTTP, so the real client and all the checks run, and it understands nothing. It finds these words:
 
 - a city or a tier of the catalogue, one or several, also with "hariç" behind a city: "Konya ve Adana'da yaşayan müşterilere", "gümüş ya da platin üyelere", "Kayseri'dekiler hariç"
-- "son N gün, hafta ya da ay", "en az N kez" and "hiç" before "alışveriş yapan/yapmayan", and before "siteye giren" or "sitemizi ziyaret eden"
+- "son N gün, hafta ya da ay", "en az N kez" and "hiç" before "alışveriş yapan/yapmayan", "satın alan/almayan", "siteye giren/girmeyen" and "sitemizi ziyaret eden/etmeyen"
 - "sepetini doldurup almayan", "sepetinde ürün bırakan"
 - "N yaş üstü", "N yaş altı", "en fazla N yaşında", "en az N TL harcayan"
 - "bütün müşteriler", "herkes"
 - "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille"
+
+A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used.
 
 `mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off.
 
