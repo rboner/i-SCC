@@ -44,7 +44,10 @@ func (c Class) Right() bool { return c == RightPeople || c == RightMark }
 // Score is one reading of one brief.
 type Score struct {
 	Class Class `json:"class"`
-	// Selected are the customers of the rule, when it was run.
+	// Channels are those of the reading when they are not those of the case.
+	// They are told and not scored: section 14 of the plan scores the people.
+	Channels []string `json:"channels,omitempty"`
+	// Selected are the customers of the rule, when there is one.
 	Selected []int64 `json:"selected,omitempty"`
 	// Marked are the phrases that were marked, each with its verdict.
 	Marked []Mark `json:"marked,omitempty"`
@@ -99,6 +102,15 @@ func score(ctx context.Context, b eval.Brief, r audience.Result, people People) 
 	slices.SortFunc(s.Marked, func(a, b Mark) int { return strings.Compare(a.Text, b.Text) })
 	if r.Reading.Segment.Scope == segment.Everyone || r.Reading.Segment.Rule != nil {
 		s.Rule = segment.Sentence(r.Reading.Segment, eval.AsOf)
+		// Also for a brief whose people are not scored: three readings with
+		// the same marks and other customers are not the same.
+		var err error
+		if s.Selected, err = people(ctx, r.Reading.Segment); err != nil {
+			return s, err
+		}
+	}
+	if !slices.Equal(slices.Sorted(slices.Values(r.Reading.Channels)), slices.Sorted(slices.Values(b.Channels))) {
+		s.Channels = r.Reading.Channels
 	}
 
 	if b.Table == eval.Flagged {
@@ -125,16 +137,12 @@ func score(ctx context.Context, b eval.Brief, r audience.Result, people People) 
 		s.Class = NeedlessMark
 		return s, nil
 	}
-	if r.Reading.Segment.Scope == segment.Filtered && r.Reading.Segment.Rule == nil {
+	if s.Rule == "" {
 		s.Class, s.Why = OtherFailure, "no rule, and nothing marked"
 		return s, nil
 	}
-	ids, err := people(ctx, r.Reading.Segment)
-	if err != nil {
-		return s, err
-	}
-	s.Selected, s.Class = ids, WrongPeople
-	if slices.Equal(ids, b.Customers) {
+	s.Class = WrongPeople
+	if slices.Equal(s.Selected, b.Customers) {
 		s.Class, s.OtherRule = RightPeople, !sameRule(r.Reading.Segment, *b.Reference)
 	}
 	return s, nil

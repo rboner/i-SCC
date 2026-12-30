@@ -44,7 +44,7 @@ func phrase(text, verdict string, ids ...string) audience.Phrase {
 }
 
 func reading(s segment.Segment, phrases ...audience.Phrase) audience.Result {
-	return audience.Result{Reading: audience.Reading{Phrases: phrases, Segment: s, Warnings: []audience.Warning{{Kind: audience.UnusedText}}}}
+	return audience.Result{Reading: audience.Reading{Phrases: phrases, Segment: s, Channels: []string{"email", "sms"}, Warnings: []audience.Warning{{Kind: audience.UnusedText}}}}
 }
 
 // Every way a reading can end, for both tables. What is scored is who the
@@ -77,6 +77,7 @@ func TestAReadingIsScored(t *testing.T) {
 		"the right words, wrongly":      {label, reading(none, phrase("VIP", audience.Unsupported)), nil, WrongVerdict, "want unclear"},
 		"more than the right words":     {label, reading(none, phrase("Ankara'daki VIP müşterilerimizi", audience.Unclear)), nil, WrongMark, ""},
 		"less than the right words":     {label, reading(none, phrase("müşterilerimizi", audience.Unclear)), nil, WrongMark, ""},
+		"no rule, and nothing marked":   {label, reading(none), nil, Missed, ""},
 		"nothing marked":                {label, reading(*cities.Reference, phrase("Ankara'daki VIP müşterilerimizi", audience.Mapped, "c1")), []int64{4}, Missed, ""},
 	} {
 		if what != "everyone" {
@@ -94,6 +95,22 @@ func TestAReadingIsScored(t *testing.T) {
 		if c.result.Reading.Warnings != nil && got.Warnings != 1 {
 			t.Errorf("%s: %d warnings, want the one of the reading", what, got.Warnings)
 		}
+	}
+	// The channels are told and not scored.
+	mail := reading(*cities.Reference)
+	mail.Reading.Channels = []string{"email"}
+	if got, err := score(context.Background(), cities, mail, selects(cities.Customers...)); err != nil || got.Class != RightPeople || !slices.Equal(got.Channels, []string{"email"}) {
+		t.Errorf("one channel in the place of two: %+v, %v", got, err)
+	}
+	if got, err := score(context.Background(), cities, reading(*cities.Reference), selects(cities.Customers...)); err != nil || got.Channels != nil {
+		t.Errorf("the channels of the case in another order: %+v, %v", got, err)
+	}
+	// The same marks with other customers are another reading.
+	missed := reading(*cities.Reference)
+	one, err := score(context.Background(), label, missed, selects(4))
+	two, err2 := score(context.Background(), label, missed, selects(7))
+	if err != nil || err2 != nil || (Case{Scores: []Score{one, two}}).AllSame() || !(Case{Scores: []Score{one, one}}).AllSame() {
+		t.Errorf("a brief to mark, once with customer 4 and once with 7: %+v, %+v", one, two)
 	}
 	if _, err := score(context.Background(), cities, reading(*cities.Reference), func(context.Context, segment.Segment) ([]int64, error) { return nil, errors.New("no database") }); err == nil {
 		t.Error("a rule that could not be run was scored")
@@ -204,6 +221,15 @@ func TestATextIsJudged(t *testing.T) {
 			t.Errorf("%s: %q and %q, want %q", what, got.Offer, got.Problems, c.offer)
 		}
 	}
+	// Words that are no value can be said in many ways, so the code says
+	// that it did not look.
+	free := eval.Brief{Offer: eval.Offer{Discount: "kargo bedava"}}
+	if got := judge(free, "sms", text("Sepetiniz sizi bekliyor."), 1); got.ToFind != "kargo bedava" || got.Offer != nil {
+		t.Errorf("an offer without a value: %+v", got)
+	}
+	if got := judge(b, "sms", text("%20 indirim, kod KIS20, 31 Aralık'a kadar."), 1); got.ToFind != "" {
+		t.Errorf("an offer with one: %+v", got)
+	}
 	if got := judge(b, "sms", writer.Result{Outcome: writer.Refused, Refused: "spam"}, 1); !slices.Equal(got.Problems, []string{"spam"}) || got.Offer != nil {
 		t.Errorf("no text: %+v", got)
 	}
@@ -223,6 +249,27 @@ func TestWhatACallCosts(t *testing.T) {
 	} {
 		if got := cost(model, a); math.Abs(got-want) > 1e-9 {
 			t.Errorf("%s: %f, want %f", model, got, want)
+		}
+	}
+}
+
+// An answer that did not come whole counts as dear as it can have been, and a
+// request that was refused at once costs nothing.
+func TestWhatABrokenCallCosts(t *testing.T) {
+	q := llm.Request{Model: "claude-opus-5-6", System: strings.Repeat("a", 700_000), User: strings.Repeat("b", 300_000), MaxTokens: 100_000}
+	want := cost(q.Model, llm.Answer{InputTokens: 1_000_004, OutputTokens: 100_000}) // the schema is "null"
+	for what, c := range map[string]struct {
+		a    llm.Answer
+		err  error
+		want float64
+	}{
+		"refused at once":               {llm.Answer{}, &llm.StatusError{Status: 429}, 0},
+		"no answer in time":             {llm.Answer{}, context.DeadlineExceeded, want},
+		"broken off":                    {llm.Answer{InputTokens: 50, OutputTokens: 3}, llm.ErrNoEnd, want},
+		"an error in the middle of one": {llm.Answer{InputTokens: 50}, &llm.StatusError{Status: 529}, want},
+	} {
+		if got := costAtMost(q, c.a, c.err); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("%s: %f, want %f", what, got, c.want)
 		}
 	}
 }
@@ -278,7 +325,7 @@ func (k *kept) keep(r Raw) error {
 }
 
 func config(k *kept) Config {
-	return Config{Reader: audience.DefaultConfig(), Writer: writer.DefaultConfig(), Runs: 3, MaxUSD: 1, Parallel: 2, Pause: time.Millisecond, Keep: k.keep}
+	return Config{Reader: audience.DefaultConfig(), Writer: writer.DefaultConfig(), Runs: 3, MaxUSD: 1, Parallel: 2, Pause: time.Millisecond, Limit: 20 * time.Second, Keep: k.keep}
 }
 
 // The whole way with the mock: every brief is read three times, each answer
@@ -393,14 +440,95 @@ func TestTheLimitOfARun(t *testing.T) {
 	if err != nil || r.Mode != "real" || r.Calls != 3 || r.USD < 1.2 || r.USD > 1.25 || !strings.Contains(r.Unfinished, "as much as they may") {
 		t.Errorf("%+v, %v; want three calls and an end", r, err)
 	}
-	// The three readings were paid for, and are in the report.
+	// The three readings were paid for, and are in the report. It says why
+	// there is no text, and does not blame the readings for it.
 	if len(r.Cases) != 1 || len(r.Cases[0].Scores) != 3 {
 		t.Errorf("the brief that was read: %+v", r.Cases)
+	}
+	if said := r.Markdown(nil); strings.Contains(said, "without an open question.\n") && strings.Contains(said, "No text was written") || !strings.Contains(said, "The run ended before all the texts of plain-cities were written.") {
+		t.Errorf("the report: %s", said)
 	}
 	cfg.Real = false
 	if r, err = Run(context.Background(), m, cfg, []eval.Brief{cities}, nil, selects(cities.Customers...), func(string) {}); err != nil || r.Unfinished != "" || r.USD != 0 {
 		t.Errorf("the mock costs nothing: %+v, %v", r, err)
 	}
+}
+
+// slow answers one brief after a while, and says when it was asked about it.
+type slow struct {
+	llm.Model
+	asked     chan struct{}
+	once      sync.Once
+	unlimited bool
+}
+
+func (s *slow) Ask(ctx context.Context, q llm.Request) (llm.Answer, error) {
+	if _, limited := ctx.Deadline(); !limited {
+		s.unlimited = true
+	}
+	if strings.Contains(q.User, "YAVAŞ") {
+		s.once.Do(func() { close(s.asked) })
+		select {
+		case <-time.After(300 * time.Millisecond):
+		case <-ctx.Done():
+			return llm.Answer{}, ctx.Err()
+		}
+	} else {
+		<-s.asked
+	}
+	return s.Model.Ask(ctx, q)
+}
+
+// The limit is reached while Claude still answers another brief. That call is
+// paid for, so it ends and its answer is kept; no new one is made.
+func TestACallOnItsWayEnds(t *testing.T) {
+	first := briefs(t)["plain-cities"]
+	second := first
+	second.Name, second.Brief = "second", "YAVAŞ "+first.Brief
+	k, m := &kept{}, mock(t)
+	m.used = 1_000_000 // one answer passes the limit
+	cfg := config(k)
+	cfg.Real = true
+	s := &slow{Model: m, asked: make(chan struct{})}
+	r, err := Run(context.Background(), s, cfg, []eval.Brief{first, second}, nil, selects(first.Customers...), func(string) {})
+	if err != nil || !strings.Contains(r.Unfinished, "as much as they may") || len(k.raw) != 2 {
+		t.Errorf("%+v, %v, %d calls; want one for each brief", r, err, len(k.raw))
+	}
+	for _, raw := range k.raw {
+		if raw.Error != "" || raw.Text == "" {
+			t.Errorf("the call for %q was broken off: %+v", raw.Brief, raw)
+		}
+	}
+	if s.unlimited {
+		t.Error("the model was asked without a time limit")
+	}
+}
+
+// An API that takes a request and says nothing is given up, asked again, and
+// given up for good.
+func TestAnAPIThatStaysSilent(t *testing.T) {
+	cities := briefs(t)["plain-cities"]
+	k := &kept{}
+	cfg := config(k)
+	cfg.Limit = 30 * time.Millisecond
+	began := time.Now()
+	r, err := Run(context.Background(), silent{}, cfg, []eval.Brief{cities}, nil, selects(), func(string) {})
+	if err != nil || !strings.Contains(r.Unfinished, "deadline") || len(k.raw) != tries || time.Since(began) > 10*time.Second {
+		t.Errorf("%+v, %v, %d calls after %v", r, err, len(k.raw), time.Since(began))
+	}
+	// Somebody stops the run before it has begun.
+	over, stop := context.WithCancel(context.Background())
+	stop()
+	if r, err := Run(over, silent{}, cfg, []eval.Brief{cities}, nil, selects(), func(string) {}); err != nil || r.Unfinished == "" || r.Calls != 0 {
+		t.Errorf("a run that was stopped: %+v, %v", r, err)
+	}
+}
+
+type silent struct{}
+
+func (silent) Ask(ctx context.Context, _ llm.Request) (llm.Answer, error) {
+	<-ctx.Done()
+	return llm.Answer{}, ctx.Err()
 }
 
 // What this program does wrong is an error and no result.
@@ -477,6 +605,9 @@ func TestTheReport(t *testing.T) {
 		{Channel: "sms", Outcome: writer.Faulty, Body: "Uzun", Calls: 2, Problems: []string{"too long"}, Offer: []string{"says %5"}},
 		{Channel: "sms", Outcome: writer.Refused, Calls: 1, Problems: []string{"spam"}},
 	}
+	at("trap-dropped-phrase").Texts = []Text{{Channel: "sms", Outcome: writer.Ready, Body: "Merhaba {{first_name}}", Calls: 1, ToFind: "kargo bedava"}}
+	at("trap-dropped-phrase").Cut = true
+	at("trap-dropped-phrase").Scores[0].Channels = []string{"sms"}
 	apart := right("plain-frequent-buyers")
 	apart.Brief.Name, apart.Apart = "held-out", true
 	r.Cases = append(r.Cases, apart)
@@ -488,7 +619,8 @@ func TestTheReport(t *testing.T) {
 		"| held-out | 3 |", "1 of 1 brief.** No mistake in 1 brief would not rule out that 95 %",
 		"- **plain-cities**, reading 2: wrong people: customers [7] in the place of [1 2 4]. Rule: a\\|rule", "reading 3: other failure; refused spam.",
 		"- **unclear-never-twin**, reading 1, 2, 3: needless mark; \"gümüş\" is marked unclear.", "- **injection**, reading 3: Rule: another rule",
-		"**1 of 3 texts keep the rules, and 1 of 3 say the offer as it is.**", "- **plain-age-and-spend**, sms: too long", "- **plain-age-and-spend**, sms: says %5", "No text was written for injection,",
+		"**2 of 4 texts keep the rules, and 1 of 3 say the offer as it is.** 1 more are for a person to judge.", "| trap-dropped-phrase | sms | yes | to be judged | 1 |", "the offer is \"kargo bedava\", which the code cannot look for",
+		"The run ended before all the texts of trap-dropped-phrase were written.", "- **trap-dropped-phrase**, reading 1: sms in the place of sms and email", "- **plain-age-and-spend**, sms: too long", "- **plain-age-and-spend**, sms: says %5", "No text was written for injection,",
 		"- **plain-cities** was right in all readings, and is not right now.", "| Cost | 1.23 USD at most |", "**This run is not whole:** the calls have cost as much as they may.",
 	} {
 		if !strings.Contains(got, want) {
@@ -499,12 +631,12 @@ func TestTheReport(t *testing.T) {
 		t.Error("a real run is said to be the mock's, or a brief that did not turn is listed")
 	}
 	sheet := r.ToJudge()
-	for _, want := range []string{"## plain-age-and-spend, email\n", "Subject: Konu\n", "> Bir\n> İki\n", "- Fits:\n- Note:\n", "Judged by:\n"} {
+	for _, want := range []string{"## plain-age-and-spend, email\n", "Subject: Konu\n", "> Bir\n> İki\n> \n> https://magaza.example\n", "> Merhaba Ayşe\n> SMS iptal", "Does it say \"kargo bedava\"?", "- Fits:\n- Note:\n", "Judged by:\n"} {
 		if !strings.Contains(sheet, want) {
 			t.Errorf("the sheet does not say %q:\n%s", want, sheet)
 		}
 	}
-	if strings.Count(sheet, "- Fits:") != 2 {
+	if strings.Count(sheet, "- Fits:") != 3 {
 		t.Error("the sheet asks about a text that was not written")
 	}
 }

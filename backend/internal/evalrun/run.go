@@ -2,6 +2,7 @@ package evalrun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -34,6 +35,10 @@ type Config struct {
 	Parallel int
 	// Pause is the wait before a brief is read again after the API failed.
 	Pause time.Duration
+	// Limit is how long one reading or one text may take, with its repeat
+	// and its correction. An API that takes a request and then says nothing
+	// would hold the run for ever.
+	Limit time.Duration
 	// Keep gets every answer word for word, as soon as it is there. It is
 	// called by one goroutine at a time.
 	Keep func(Raw) error
@@ -68,6 +73,8 @@ type Case struct {
 	Scores []Score `json:"scores"`
 	// Texts are written once, for the first reading that leaves nothing open.
 	Texts []Text `json:"texts,omitempty"`
+	// Cut says that the run ended before the texts were all written.
+	Cut bool `json:"cut,omitempty"`
 }
 
 // AllRight says whether every reading was right, and AllSame whether they
@@ -95,6 +102,9 @@ type Text struct {
 	// Offer is what it says otherwise than the offer that is written down in
 	// the case. That is not the offer the model read.
 	Offer []string `json:"offer,omitempty"`
+	// ToFind is an offer without a number or a code, such as free shipping.
+	// It can be said in many ways, so a person has to look for it.
+	ToFind string `json:"to_find,omitempty"`
 }
 
 // Report is a whole run.
@@ -138,8 +148,27 @@ func cost(model string, a llm.Answer) float64 {
 	return (1.25*price[0]*float64(a.InputTokens-a.CacheRead) + price[0]/20*float64(a.CacheRead) + price[1]*float64(a.OutputTokens)) / 1e6
 }
 
-// errSpent ends a run whose limit is reached.
-var errSpent = errors.New("the calls have cost as much as they may")
+// costAtMost is what a call cost whose answer did not come whole. How long
+// the answer was before it broke off is not told, so it counts as long as it
+// may be, and what was asked as one token for each byte, which is more than
+// it has. A request that was refused at once costs nothing.
+func costAtMost(q llm.Request, a llm.Answer, err error) float64 {
+	var refused *llm.StatusError
+	if errors.As(err, &refused) && a.InputTokens == 0 {
+		return 0
+	}
+	schema, _ := json.Marshal(q.Schema)
+	a.InputTokens = max(a.InputTokens, int64(len(q.System)+len(q.User)+len(schema)))
+	a.OutputTokens = max(a.OutputTokens, q.MaxTokens)
+	return cost(q.Model, a)
+}
+
+// errSpent ends a run whose limit is reached, and errOver is what every other
+// brief gets once a run has ended.
+var (
+	errSpent = errors.New("the calls have cost as much as they may")
+	errOver  = errors.New("the run has ended")
+)
 
 // run is what the briefs that are measured at the same time share.
 type run struct {
@@ -149,7 +178,17 @@ type run struct {
 
 	mu     sync.Mutex
 	report *Report
-	lost   error // an answer that could not be kept
+	why    error // why no more calls are made
+}
+
+// end says that no more calls are made, and why. The first reason stays.
+// Calls that are on their way are not broken off: they are paid for.
+func (r *run) end(why error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.why == nil {
+		r.why = why
+	}
 }
 
 // meter is the model for one step of one brief. It keeps every answer, adds
@@ -178,13 +217,18 @@ func (m *meter) Ask(ctx context.Context, q llm.Request) (llm.Answer, error) {
 	m.report.InputTokens += a.InputTokens
 	m.report.CachedTokens += a.CacheRead
 	m.report.OutputTokens += a.OutputTokens
-	if m.cfg.Real {
+	if m.cfg.Real && err == nil {
 		m.report.USD += cost(q.Model, a)
+	} else if m.cfg.Real {
+		m.report.USD += costAtMost(q, a, err)
 	}
 	if kept := m.cfg.Keep(raw); kept != nil {
 		// The next answer would be lost too, and paid for as well.
-		m.lost = &brokenError{fmt.Errorf("keep an answer: %w", kept)}
-		return a, m.lost
+		lost := &brokenError{fmt.Errorf("keep an answer: %w", kept)}
+		if m.why == nil {
+			m.why = lost
+		}
+		return a, lost
 	}
 	return a, err
 }
@@ -196,8 +240,8 @@ func (r *run) mayAsk(ctx context.Context) error {
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case r.lost != nil:
-		return r.lost
+	case r.why != nil:
+		return errOver
 	case r.cfg.Real && r.report.USD >= r.cfg.MaxUSD:
 		return errSpent
 	}
@@ -228,10 +272,9 @@ func Run(ctx context.Context, m llm.Model, cfg Config, cases, apart []eval.Brief
 	}
 	r := &run{cfg: cfg, model: m, people: people, report: report}
 
-	// The first error stops the others: the limit is reached for all of them,
-	// and an API that fails three times will fail for the next brief too.
-	ctx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
+	// The first error ends the run for the others too: the limit is reached
+	// for all of them, and an API that fails three times will fail for the
+	// next brief as well.
 	places := make(chan struct{}, max(cfg.Parallel, 1))
 	var working sync.WaitGroup
 	for i := range all {
@@ -239,12 +282,14 @@ func Run(ctx context.Context, m llm.Model, cfg Config, cases, apart []eval.Brief
 		places <- struct{}{}
 		go func() {
 			defer func() { <-places; working.Done() }()
-			if ctx.Err() != nil {
+			if r.mayAsk(ctx) != nil {
 				return
 			}
 			c := &all[i]
 			if err := r.measure(ctx, c); err != nil {
-				stop(fmt.Errorf("%s: %w", c.Brief.Name, err))
+				// Only the texts can be missing from a brief with all its readings.
+				c.Cut = true
+				r.end(fmt.Errorf("%s: %w", c.Brief.Name, err))
 				return
 			}
 			r.mu.Lock()
@@ -259,13 +304,15 @@ func Run(ctx context.Context, m llm.Model, cfg Config, cases, apart []eval.Brief
 	working.Wait()
 	report.EndedAt = time.Now()
 
-	why := context.Cause(ctx)
-	var broken *brokenError
-	if errors.As(why, &broken) {
-		return report, why
+	if r.why == nil {
+		r.why = ctx.Err() // stopped before a brief had begun
 	}
-	if why != nil {
-		report.Unfinished = why.Error()
+	var broken *brokenError
+	if errors.As(r.why, &broken) {
+		return report, r.why
+	}
+	if r.why != nil {
+		report.Unfinished = r.why.Error()
 	}
 	for _, c := range all {
 		// A brief that was not read as often as the others is not scored.
@@ -280,12 +327,15 @@ func Run(ctx context.Context, m llm.Model, cfg Config, cases, apart []eval.Brief
 // a quarter of an hour, and one busy minute is no reason to throw it away.
 const tries = 3
 
-// again calls ask until the API answers, tries times at most.
-func (r *run) again(ctx context.Context, ask func() error) error {
+// again calls ask until the API answers, tries times at most, each with a
+// time limit of its own.
+func (r *run) again(ctx context.Context, ask func(context.Context) error) error {
 	for try := 1; ; try++ {
-		err := ask()
+		limited, cancel := context.WithTimeout(ctx, r.cfg.Limit)
+		err := ask(limited)
+		cancel()
 		var broken *brokenError
-		if err == nil || try == tries || ctx.Err() != nil || errors.Is(err, errSpent) || errors.As(err, &broken) {
+		if err == nil || try == tries || ctx.Err() != nil || errors.Is(err, errSpent) || errors.Is(err, errOver) || errors.As(err, &broken) {
 			return err
 		}
 		select {
@@ -303,7 +353,7 @@ func (r *run) measure(ctx context.Context, c *Case) error {
 		// readings of one kept answer would measure nothing.
 		m := &meter{run: r, at: Raw{Brief: c.Brief.Name, Step: "audience", Run: n}}
 		var result audience.Result
-		err := r.again(ctx, func() (err error) {
+		err := r.again(ctx, func(ctx context.Context) (err error) {
 			result, err = audience.Understand(ctx, m, r.cfg.Reader, c.Brief.Brief, func(llm.Call) {})
 			return err
 		})
@@ -327,7 +377,7 @@ func (r *run) measure(ctx context.Context, c *Case) error {
 		m := &meter{run: r, at: Raw{Brief: c.Brief.Name, Step: channel, Run: 1}}
 		order := writer.OrderFor(channel, *reading, segment.Sentence(reading.Segment, eval.AsOf), names())
 		var written writer.Result
-		err := r.again(ctx, func() (err error) {
+		err := r.again(ctx, func(ctx context.Context) (err error) {
 			m.calls = 0
 			written, err = writer.Write(ctx, m, r.cfg.Writer, order, names(), func(writer.Event) {}, func(llm.Call) {})
 			return err
@@ -352,6 +402,9 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 	}
 	for _, o := range content.Compare(w.Text, audience.Offer(b.Offer)) {
 		t.Offer = append(t.Offer, map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say "}[o.Code]+o.Value)
+	}
+	if b.Offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: b.Offer.Discount})) == 0 {
+		t.ToFind = b.Offer.Discount
 	}
 	if ends := b.Offer.Ends; ends != "" && !audience.StandsIn(t.Subject+" . "+t.Body, ends) {
 		t.Offer = append(t.Offer, "does not say "+ends)

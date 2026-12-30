@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/eval"
 	"github.com/rboner/i-SCC/backend/internal/writer"
 )
@@ -151,7 +152,7 @@ func yes(b bool) string {
 // toRead lists what a person has to look at: every reading that was not
 // right, and the right people found by a rule that nobody expected.
 func (r *Report) toRead(p printer) {
-	var wrong, other []found
+	var wrong, other, channels []found
 	for _, c := range r.Cases {
 		for i, s := range c.Scores {
 			rule := ""
@@ -171,6 +172,9 @@ func (r *Report) toRead(p printer) {
 				}
 				wrong = add(wrong, c.Brief.Name, i+1, what+"."+rule)
 			}
+			if s.Channels != nil {
+				channels = add(channels, c.Brief.Name, i+1, fmt.Sprintf("%s in the place of %s", strings.Join(s.Channels, " and "), strings.Join(c.Brief.Channels, " and ")))
+			}
 			if s.OtherRule {
 				other = add(other, c.Brief.Name, i+1, strings.TrimSpace(rule))
 			}
@@ -178,6 +182,9 @@ func (r *Report) toRead(p printer) {
 	}
 	p("## Readings that were not right\n")
 	list(p, lines(wrong))
+	p("## Readings with other channels\n")
+	p("The brief names its channels, or none and then both are meant. A reading with others is not counted as wrong: the tables are about the people.\n")
+	list(p, lines(channels))
 	p("## Same people, another rule\n")
 	p("The rule selects the customers that are expected and is not the one written by hand. Somebody has to read whether it means the same.\n")
 	list(p, lines(other))
@@ -220,13 +227,16 @@ func (r *Report) texts(p printer) {
 	p("## The texts\n")
 	p("One text for each channel of a brief that can be answered, for its first reading that leaves nothing open. The code looks at the length for every name, the variable, links and HTML, and holds the percentages, amounts, codes and last day against the offer that is written down in the case. Tone, meaning and Turkish are for a person to judge, in `texts.md`.\n")
 	p("| Brief | Channel | Keeps the rules | Says the offer as it is | Calls |\n| :- | :- | :-: | :-: | -: |")
-	written, keeps, says, without := 0, 0, 0, []string{}
-	var notes []string
+	written, keeps, says, unseen := 0, 0, 0, 0
+	var notes, without, cut []string
 	for _, c := range r.Cases {
 		if c.Brief.Table != eval.Answerable {
 			continue
 		}
-		if len(c.Texts) == 0 {
+		switch {
+		case c.Cut:
+			cut = append(cut, c.Brief.Name)
+		case len(c.Texts) == 0:
 			without = append(without, c.Brief.Name)
 		}
 		for _, t := range c.Texts {
@@ -235,21 +245,30 @@ func (r *Report) texts(p printer) {
 			if inOrder {
 				keeps++
 			}
-			if same {
+			offer := yes(same)
+			switch {
+			case same && t.ToFind != "":
+				unseen++
+				offer = "to be judged"
+				notes = append(notes, fmt.Sprintf("- **%s**, %s: the offer is %q, which the code cannot look for", c.Brief.Name, t.Channel, oneLine(t.ToFind)))
+			case same:
 				says++
 			}
-			p("| %s | %s | %s | %s | %d |", c.Brief.Name, t.Channel, yes(inOrder), yes(same), t.Calls)
+			p("| %s | %s | %s | %s | %d |", c.Brief.Name, t.Channel, yes(inOrder), offer, t.Calls)
 			for _, note := range slices.Concat(t.Problems, t.Offer) {
 				notes = append(notes, fmt.Sprintf("- **%s**, %s: %s", c.Brief.Name, t.Channel, oneLine(note)))
 			}
 		}
 	}
-	p("\n**%d of %d texts keep the rules, and %d of %d say the offer as it is.**\n", keeps, written, says, written)
+	p("\n**%d of %d texts keep the rules, and %d of %d say the offer as it is.** %d more are for a person to judge.\n", keeps, written, says, written-unseen, unseen)
 	if len(notes) > 0 {
 		list(p, notes)
 	}
 	if len(without) > 0 {
 		p("No text was written for %s: no reading was without an open question.\n", strings.Join(without, ", "))
+	}
+	if len(cut) > 0 {
+		p("The run ended before all the texts of %s were written.\n", strings.Join(cut, ", "))
 	}
 }
 
@@ -283,8 +302,8 @@ func right(b bool) string {
 	return "not right"
 }
 
-// ToJudge is the sheet that a person fills in: every text as a customer would
-// get it, with room for a verdict. No model judges the words of a model here.
+// ToJudge is the sheet that a person fills in: every text as a customer named
+// Ayşe would get it, with what the system adds, and room for a verdict. No model judges the words of a model here.
 func (r *Report) ToJudge() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
@@ -298,10 +317,14 @@ func (r *Report) ToJudge() string {
 			}
 			p("## %s, %s\n", c.Brief.Name, t.Channel)
 			p("Brief: %s\n", oneLine(c.Brief.Brief))
-			if t.Subject != "" {
-				p("Subject: %s\n", oneLine(t.Subject))
+			if t.ToFind != "" {
+				p("Does it say %q?\n", oneLine(t.ToFind))
 			}
-			p("%s\n", "> "+strings.ReplaceAll(t.Body, "\n", "\n> "))
+			subject, body := content.Render(content.Text{Channel: t.Channel, Subject: t.Subject, Body: t.Body}, "Ayşe")
+			if subject != "" {
+				p("Subject: %s\n", oneLine(subject))
+			}
+			p("%s\n", "> "+strings.ReplaceAll(body, "\n", "\n> "))
 			p("- Fits:\n- Note:\n")
 		}
 	}

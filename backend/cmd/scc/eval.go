@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -106,7 +107,7 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 
 	cfg := evalrun.Config{
 		Real: by.Mode.LLM == realMode, Reader: by.Reader.Config, Writer: by.Author.Config,
-		Runs: 3, MaxUSD: limit, Parallel: 3, Pause: evalPause,
+		Runs: 3, MaxUSD: limit, Parallel: 3, Pause: evalPause, Limit: 3 * time.Minute,
 		Keep: func(r evalrun.Raw) error { return encoder.Encode(r) },
 	}
 	people := func(ctx context.Context, s segment.Segment) ([]int64, error) {
@@ -133,23 +134,28 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 	return nil
 }
 
-// lastReport returns the newest report of a mode in a folder, or nil. The
-// names of the folders begin with their time.
+// lastReport returns the newest whole report of a mode in a folder, or nil.
+// The names of the folders begin with their time. A run that ended early
+// has not all the briefs, and those it lacks could not be compared.
 func lastReport(folder, mode string) (*evalrun.Report, error) {
 	names, err := filepath.Glob(filepath.Join(folder, "*-"+mode, "report.json"))
-	if err != nil || len(names) == 0 {
-		return nil, err
-	}
-	name := names[len(names)-1] // Glob returns them in order
-	content, err := os.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}
-	var r evalrun.Report
-	if err := json.Unmarshal(content, &r); err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
+	for _, name := range slices.Backward(names) { // Glob returns them in order
+		content, err := os.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		var r evalrun.Report
+		if err := json.Unmarshal(content, &r); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if r.Unfinished == "" {
+			return &r, nil
+		}
 	}
-	return &r, nil
+	return nil, nil
 }
 
 // ownDatabase creates a database with the schema of this build on the server

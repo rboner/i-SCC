@@ -101,6 +101,17 @@ func TestEval(t *testing.T) {
 	if last, err := lastReport(settings["EVAL_OUT"], "mock"); err != nil || last == nil || last.Calls != whole.Calls {
 		t.Errorf("the report before the next one: %v, %v", last, err)
 	}
+	// A run that ended early is passed over: the briefs it lacks could not be compared.
+	early := filepath.Join(settings["EVAL_OUT"], "9999-01-01-0000-mock")
+	if err := os.Mkdir(early, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(early, "report.json"), []byte(`{"calls": 3, "unfinished": "the API"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if last, err := lastReport(settings["EVAL_OUT"], "mock"); err != nil || last == nil || last.Calls != whole.Calls {
+		t.Errorf("after a run that ended early the report before the next one is %+v, %v", last, err)
+	}
 	if last, err := lastReport(settings["EVAL_OUT"], "real"); err != nil || last != nil {
 		t.Errorf("a run of the mock is taken for one of Claude: %v, %v", last, err)
 	}
