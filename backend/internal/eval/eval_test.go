@@ -37,6 +37,13 @@ func briefs(t *testing.T) []Brief {
 	return all
 }
 
+// A report prints the cases as they come: a brief, and then its twin.
+func TestTheBriefsAreInTheOrderOfTheirNames(t *testing.T) {
+	if all := briefs(t); !slices.IsSortedFunc(all, func(a, b Brief) int { return strings.Compare(a.Name, b.Name) }) {
+		t.Error("the briefs are not in the order of their names")
+	}
+}
+
 func selects(t *testing.T, conn *pgx.Conn, s segment.Segment) []int64 {
 	t.Helper()
 	ids, err := segment.Audience(context.Background(), conn, s, AsOf)
