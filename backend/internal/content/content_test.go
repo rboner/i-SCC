@@ -253,6 +253,9 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		// A gift that is the discount, and one that comes on top of it.
 		{"250 TL indirim hediye ediyoruz", audience.Offer{Discount: "250 TL"}, nil},
 		{"Teşekkür hediyemiz: 250 TL indirim", audience.Offer{Discount: "250 TL"}, nil},
+		{"Hediyeniz: 250 TL. Bekleriz.", audience.Offer{Discount: "250 TL"}, nil},
+		{"Teşekkür hediyemiz: 250 TL değerinde kupa", audience.Offer{Discount: "250 TL"}, []string{NotOffered + " hediyemiz"}},
+		{"Teşekkür hediyemiz: 250 TL indirim ve kupa", audience.Offer{Discount: "250 TL"}, []string{NotOffered + " hediyemiz"}},
 		{"Teşekkür hediyemiz: kupa ve 250 TL indirim", audience.Offer{Discount: "250 TL"}, []string{NotOffered + " hediyemiz"}},
 		{"100 TL indirim hediyeniz sizi bekliyor", audience.Offer{Discount: "100 TL"}, nil},
 		{"%20 indirim ve kupa hediye", audience.Offer{Discount: "%20"}, []string{NotOffered + " hediye"}},
