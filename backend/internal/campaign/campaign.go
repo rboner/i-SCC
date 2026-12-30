@@ -7,7 +7,8 @@
 // that an approval is bound to come later, and add to this without changing
 // what an approval writes.
 //
-// rule.go sets the audience and content.go a text, approve.go sends, with
+// audience.go has a brief read and rule.go takes a rule from a person, both as
+// a version of version.go. content.go sets a text, approve.go sends, with
 // recipients.go for who gets a message, and status.go reads a campaign.
 package campaign
 
