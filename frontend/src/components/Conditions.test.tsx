@@ -1,0 +1,83 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+
+import type { Audience, Catalog, Reach } from '../api';
+import { Conditions, type Edit } from './Conditions';
+
+const audience: Audience = {
+  rule: '',
+  conditions: { c1: 'yaşı en az 30 olanlar', c2: 'son 30 günde alışveriş yapmayanlar' },
+  segment: {
+    scope: 'filtered',
+    rule: {
+      match: 'all',
+      conditions: [
+        { id: 'c1', type: 'number', field: 'age', operator: 'at_least', value: 30 },
+        { id: 'c2', type: 'event', event: 'purchase', operator: 'not_happened', within_days: 30, window_assumed: true },
+      ],
+    },
+  },
+  channels: ['sms', 'email'],
+  criteria: [],
+  offer: { discount: '%20', code: 'KIS20', ends: '' },
+  warnings: [{ kind: 'assumed_window', condition_id: 'c2', text: 'Brief süre belirtmiyor, sistem 30 gün varsaydı' }],
+};
+const catalog = { values: {}, most: { age: 120, within_days: 365, min_count: 1000 } } as unknown as Catalog;
+const reach: Reach = {
+  matched: 5,
+  everyone: false,
+  channels: {},
+  conditions: { c1: { people: 1200 }, c2: { people: 0, note: 'Bu koşul kimseyi elemiyor.' } },
+};
+
+const open = () => {
+  const onSave = vi.fn<(edit: Edit) => void>();
+  render(<Conditions audience={audience} reach={reach} catalog={catalog} busy={false} onSave={onSave} />);
+  return { onSave, save: () => screen.getByRole('button', { name: 'Değişikliği kaydet' }) };
+};
+
+it('saves another window as one that a person chose', async () => {
+  const { onSave, save } = open();
+  expect(save()).toBeDisabled();
+  const days = screen.getByRole('textbox', { name: 'Son kaç gün' });
+  await userEvent.clear(days);
+  expect(save()).toBeDisabled();
+  await userEvent.type(days, '14');
+  await userEvent.click(save());
+  const sent = onSave.mock.calls[0]?.[0].segment.rule?.conditions[1];
+  expect(sent).toMatchObject({ id: 'c2', within_days: 14 });
+  expect(sent?.window_assumed).toBeUndefined();
+});
+
+it('takes no number that the rule language refuses', async () => {
+  open();
+  const age = screen.getByRole('textbox', { name: 'Yaş' });
+  await userEvent.clear(age);
+  await userEvent.type(age, '-1500');
+  expect(age).toHaveValue('120');
+});
+
+it('takes a condition out, and never the last one', async () => {
+  const { onSave, save } = open();
+  const [first] = screen.getAllByRole('button', { name: 'Koşulu çıkar' });
+  await userEvent.click(first as HTMLElement);
+  expect(screen.queryByRole('button', { name: 'Koşulu çıkar' })).not.toBeInTheDocument();
+  await userEvent.click(save());
+  expect(onSave.mock.calls[0]?.[0].segment.rule?.conditions.map((c) => c.id)).toEqual(['c2']);
+});
+
+it('saves nothing without a channel', async () => {
+  const { save } = open();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'SMS' }));
+  expect(save()).toBeEnabled();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'E-posta' }));
+  expect(save()).toBeDisabled();
+});
+
+it('says next to a condition what it does and what was assumed', () => {
+  open();
+  expect(screen.getByText('Bu koşul olmasa 1.200 müşteri daha eklenirdi.')).toBeInTheDocument();
+  expect(screen.getByText('Bu koşul kimseyi elemiyor.')).toBeInTheDocument();
+  expect(screen.getByText('Brief süre belirtmiyor, sistem 30 gün varsaydı')).toBeInTheDocument();
+});
