@@ -312,10 +312,14 @@ func TestRatesThatAddUpToMoreThanOneAreRefused(t *testing.T) {
 }
 
 // A provider that is told to stop lets the answer it is working on finish.
-// Every answer of the mock takes at least 20 ms, and the stop comes as soon
-// as the request is in the record, which the provider writes before it takes
-// that time.
+// The answer here is a slow one, of five and a half seconds, so that the
+// stop surely comes while it is on its way: with the 20 ms of an ordinary
+// answer the test saw the answer before the stop when the machine was busy.
+// The stop comes as soon as the request is in the record, which the
+// provider writes before it takes that time.
 func TestTheProviderLetsAnAnswerFinishWhenItStops(t *testing.T) {
+	stopGrace = 15 * time.Second
+	t.Cleanup(func() { stopGrace = 5 * time.Second })
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	database := testdb.New(t)
@@ -325,12 +329,9 @@ func TestTheProviderLetsAnAnswerFinishWhenItStops(t *testing.T) {
 		served <- run(ctx, []string{"provider"}, env(map[string]string{
 			"PROVIDER_DATABASE_URL": database,
 			"PROVIDER_ADDR":         "127.0.0.1:0",
-			// The time an answer takes stays, the faults go.
-			"PROVIDER_RETRYABLE_RATE": "0",
-			"PROVIDER_PERMANENT_RATE": "0",
-			"PROVIDER_THROTTLE_RATE":  "0",
-			"PROVIDER_LOST_RATE":      "0",
-			"PROVIDER_SLOW_RATE":      "0",
+			// No fault but this one: every answer is a slow one.
+			"PROVIDER_FAULTS":    "off",
+			"PROVIDER_SLOW_RATE": "1",
 		}), &out)
 	}()
 	var address string
@@ -386,7 +387,7 @@ func TestTheProviderLetsAnAnswerFinishWhenItStops(t *testing.T) {
 		if got.err != nil || got.status != http.StatusOK {
 			t.Errorf("the answer that was on its way when the provider stopped: status %d, %v; want 200", got.status, got.err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("no answer")
 	}
 	select {
