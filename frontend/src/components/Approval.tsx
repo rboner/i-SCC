@@ -1,0 +1,99 @@
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import { useState } from 'react';
+
+import { api, type Audience, type Campaign, type Review } from '../api';
+import { CHANNEL, UNSAVED } from '../words';
+import { Failure } from './Failure';
+import { ReviewDialog } from './ReviewDialog';
+
+/** The way to the preview, and what has to be done before it. */
+export function Approval({
+  campaign,
+  audience,
+  unsaved,
+  everybody,
+  onRefused,
+  onApproved,
+}: {
+  campaign: Campaign;
+  audience: Audience;
+  unsaved: boolean;
+  /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
+  everybody: boolean;
+  /** The customers can be others than when they were counted, and then everybody needs the word. */
+  onRefused: () => void;
+  onApproved: () => void;
+}) {
+  const [review, setReview] = useState<Review>();
+  const [everyone, setEveryone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+
+  const missing = audience.channels.filter((c) => !campaign.texts[c]?.current).map((c) => CHANNEL[c]);
+  const why = audience.criteria.some((p) => p.open)
+    ? 'Önce karar bekleyen ifadeye karar verin.'
+    : missing.length > 0
+      ? `Önce ${missing.join(' ve ')} metnini yazdırın.`
+      : unsaved
+        ? UNSAVED
+        : undefined;
+
+  const open = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      setReview(await api.review(campaign.id, everybody && everyone));
+    } catch (e) {
+      setReview(undefined);
+      setError(e);
+      onRefused();
+    }
+    setBusy(false);
+  };
+
+  return (
+    <Box component="section" aria-labelledby="approval">
+      <Typography variant="h2" id="approval" sx={{ mb: 1 }}>
+        Gönderim
+      </Typography>
+      <Typography sx={{ mb: 1.5 }}>
+        Önce kimin hangi mesajı alacağını görürsünüz. Siz onaylamadan hiçbir şey gönderilmez.
+      </Typography>
+      {everybody && (
+        <Box>
+          <FormControlLabel
+            control={<Checkbox checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />}
+            label="Kitle bütün müşteriler, bunu istiyorum"
+          />
+        </Box>
+      )}
+      <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Button
+          variant="contained"
+          disabled={busy || why !== undefined || (everybody && !everyone)}
+          onClick={() => void open()}
+        >
+          Önizle ve onayla
+        </Button>
+        {why && <Typography color="textSecondary">{why}</Typography>}
+      </Stack>
+      <Failure error={error} onClose={() => setError(undefined)} />
+      {review && (
+        <ReviewDialog
+          // Another review is another decision: nothing stays ticked.
+          key={review.id}
+          campaign={campaign.id}
+          review={review}
+          onAgain={() => void open()}
+          onClose={() => setReview(undefined)}
+          onApproved={onApproved}
+        />
+      )}
+    </Box>
+  );
+}
