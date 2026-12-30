@@ -99,3 +99,29 @@ func CreateSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	return nil
 }
+
+// Reader is the role that may read the record and nothing else.
+const Reader = "provider_reader"
+
+// AllowReading creates the role Reader with a password, or gives it that
+// password, and lets it read what was accepted and what was asked. Whoever
+// compares the record with the application logs in as it.
+func AllowReading(ctx context.Context, pool *pgxpool.Pool, password string) error {
+	// A role takes no argument in its statement, so PostgreSQL quotes the
+	// password itself.
+	var set string
+	if err := pool.QueryRow(ctx, "select format('alter role "+Reader+" with login password %L', $1::text)", password).Scan(&set); err != nil {
+		return fmt.Errorf("quote the password of the reader: %w", err)
+	}
+	for _, sql := range []string{
+		`do $$ begin create role ` + Reader + `; exception when duplicate_object or unique_violation then null; end $$`,
+		set,
+		"grant select on accepted_keys, requests to " + Reader,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			// Not the error of PostgreSQL's log line: it could hold the statement.
+			return fmt.Errorf("let the reader of the record in: %w", err)
+		}
+	}
+	return nil
+}
