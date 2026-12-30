@@ -282,6 +282,7 @@ it('forgets the problems of a text once the audience is another one', async () =
 it('has no text written anew while a phrase waits', () => {
   show(withText(written({})), undefined, true);
   expect(screen.getByRole('button', { name: 'Yeniden yazdır' })).toBeDisabled();
+  expect(screen.getByText('Önce karar bekleyen ifadeye karar verin.')).toBeInTheDocument();
 });
 
 it('asks before it throws away what was typed and not saved', async () => {

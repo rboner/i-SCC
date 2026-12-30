@@ -174,9 +174,7 @@ export function Messages({
             {needed.some((c) => current(c) ?? last(c)) ? 'Eksik ve eski metinleri yazdır' : 'Metinleri yazdır'}
           </Button>
         )}
-        {needed.length > 0 && waits && (
-          <Typography color="textSecondary">Önce karar bekleyen ifadeye karar verin.</Typography>
-        )}
+        {waits && <Typography color="textSecondary">Önce karar bekleyen ifadeye karar verin.</Typography>}
       </Stack>
       <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: `repeat(${channels.length}, 1fr)` } }}>
         {channels.map((channel) => (
