@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
 
@@ -126,6 +127,9 @@ type bench struct {
 	relay    *relay.Relay
 	provider *provider
 	log      *recorder
+	// ahead is how far the clock of the worker is ahead of the real one. A
+	// test moves it to let a lease run out.
+	ahead atomic.Int64
 }
 
 func start(t *testing.T) *bench {
@@ -344,6 +348,7 @@ func (b *bench) run(cfg Config, db DB) *running {
 	if err != nil {
 		b.t.Fatal(err)
 	}
+	w.now = func() time.Time { return time.Now().Add(time.Duration(b.ahead.Load())) }
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{t: b.t, w: w, conn: conn, cancel: cancel, done: make(chan error, 1), started: time.Now()}
 	go func() { r.done <- w.Run(ctx) }()
@@ -634,13 +639,27 @@ func TestARepeatComesBackThroughTheRetryQueue(t *testing.T) {
 	}
 }
 
-// shaky is a database that fails when a test says so: a look by its number,
-// and the opening of a transaction by its number.
+// shaky is a database that fails when a test says so: a look, the opening of
+// a transaction and a statement of its own, each by its number. A
+// transaction can also hang, until its caller gives up. onFail runs at every
+// failure.
 type shaky struct {
 	DB
-	looks, begins    atomic.Int32
-	failLook, failTx map[int32]bool
-	failures         atomic.Int32
+	looks, begins, execs       atomic.Int32
+	failLook, failTx, failExec map[int32]bool
+	hangTx                     map[int32]bool
+	failures                   atomic.Int32
+	onFail                     func()
+}
+
+var errShaky = errors.New("the database does not answer")
+
+func (s *shaky) fail() error {
+	s.failures.Add(1)
+	if s.onFail != nil {
+		s.onFail()
+	}
+	return errShaky
 }
 
 type failedRow struct{ err error }
@@ -649,18 +668,28 @@ func (r failedRow) Scan(...any) error { return r.err }
 
 func (s *shaky) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 	if s.failLook[s.looks.Add(1)] {
-		s.failures.Add(1)
-		return failedRow{errors.New("the database does not answer")}
+		return failedRow{s.fail()}
 	}
 	return s.DB.QueryRow(ctx, sql, args...)
 }
 
 func (s *shaky) Begin(ctx context.Context) (pgx.Tx, error) {
-	if s.failTx[s.begins.Add(1)] {
-		s.failures.Add(1)
-		return nil, errors.New("the database does not answer")
+	n := s.begins.Add(1)
+	if s.hangTx[n] {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if s.failTx[n] {
+		return nil, s.fail()
 	}
 	return s.DB.Begin(ctx)
+}
+
+func (s *shaky) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if s.failExec[s.execs.Add(1)] {
+		return pgconn.CommandTag{}, s.fail()
+	}
+	return s.DB.Exec(ctx, sql, args...)
 }
 
 // The database fails at the look, at the claim and at the writing of the
@@ -704,6 +733,139 @@ func TestAFailureOfTheDatabaseIsWaitedOut(t *testing.T) {
 	}
 	if !b.empty(broker.SendQueue(broker.SMS)) {
 		t.Error("the message is back in its queue: it was not acknowledged")
+	}
+}
+
+// A write that hangs, on a database that does not answer or on a row that
+// somebody else holds, is given up after its time and tried again. Without a
+// limit the handler would wait there for ever, with its connection.
+func TestAWriteThatHangsIsTriedAgain(t *testing.T) {
+	b := start(t)
+	sms, _ := b.approve()
+	b.exec("delete from outbox where routing_key = $1", broker.SendQueue(broker.Email))
+	b.flush()
+	db := &shaky{DB: b.db, hangTx: map[int32]bool{2: true}} // the claim is the first transaction, the result the second
+	cfg := quick()
+	cfg.Write = 200 * time.Millisecond
+	w := b.run(cfg, db)
+	if r := b.until(sms, delivery.Sent); r.attempts != 1 {
+		t.Errorf("the row is %+v", r)
+	}
+	if took := time.Since(w.started); took < 200*time.Millisecond {
+		t.Errorf("the row was sent after %v, before the write that hung had its 200 ms", took)
+	}
+	if n := b.provider.count(); n != 1 {
+		t.Errorf("the provider got %d calls, want 1", n)
+	}
+	if said := b.log.String(); !strings.Contains(said, "write the result will be tried again") {
+		t.Errorf("the log: %q", said)
+	}
+}
+
+// A 429 arrives, and the database fails until the lease of the row is over.
+// The pause of the channel is written all the same, as soon as the database
+// answers: it is about the channel, and the provider still asks for silence.
+// The result is not written any more: it is too late, and the sweeper owns
+// the row. The call is not made again, and the message is done with.
+func TestThePauseIsWrittenAlthoughTheLeaseIsOver(t *testing.T) {
+	b := start(t)
+	sms, _ := b.approve()
+	b.exec("delete from outbox where routing_key = $1", broker.SendQueue(broker.Email))
+	b.provider.answer(sms, delivery.Result{Kind: delivery.RateLimited, Error: "429 throttled", RetryAfter: time.Minute})
+	b.flush()
+	db := &shaky{DB: b.db,
+		failExec: map[int32]bool{1: true}, // the first try to pause the channel
+		failTx:   map[int32]bool{2: true}, // the first try to write the result; the claim is the first transaction
+	}
+	// While the database is away, the lease runs out.
+	db.onFail = func() { b.ahead.Store(int64(delivery.Lease + time.Second)) }
+	before := time.Now()
+	w := b.run(quick(), db)
+	eventually(t, 5*time.Second, "the worker says that it is too late for the result", func() bool {
+		return strings.Contains(b.log.String(), "gave up: it is too late to write the result")
+	})
+	var paused *time.Time
+	if err := b.db.QueryRow(context.Background(), "select paused_until from channel_state where channel = 'sms'").Scan(&paused); err != nil {
+		t.Fatal(err)
+	}
+	if paused == nil || paused.Before(before.Add(time.Minute)) || paused.After(time.Now().Add(time.Minute)) {
+		t.Errorf("the channel is paused until %v, want a minute after the 429", paused)
+	}
+	if said := b.log.String(); strings.Contains(said, "too late to pause the channel") {
+		t.Errorf("the pause was given up with the lease: %q", said)
+	}
+	if r := b.row(sms); r.state != delivery.Sending || r.attempts != 0 {
+		t.Errorf("the row is %+v, want still claimed, for the sweeper", r)
+	}
+	if n := b.provider.count(); n != 1 {
+		t.Errorf("the provider got %d calls, want 1", n)
+	}
+	if err := w.stop(); err != nil {
+		t.Error(err)
+	}
+	if !b.empty(broker.SendQueue(broker.SMS)) {
+		t.Error("the message is back in its queue: it was not acknowledged")
+	}
+}
+
+// committing is a database in which the first commit of a transaction goes
+// through and looks lost to a caller that has given up meanwhile: before it
+// commits it runs a function, and afterwards it reports what the caller's
+// context says. That is a claim whose answer the worker does not wait for.
+type committing struct {
+	DB
+	once   atomic.Bool
+	before func()
+}
+
+func (c *committing) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := c.DB.Begin(ctx)
+	if err != nil || !c.once.CompareAndSwap(false, true) {
+		return tx, err
+	}
+	return committingTx{tx, c.before}, nil
+}
+
+type committingTx struct {
+	pgx.Tx
+	before func()
+}
+
+func (c committingTx) Commit(ctx context.Context) error {
+	c.before()
+	if err := c.Tx.Commit(context.WithoutCancel(ctx)); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
+// The stop comes while a claim is being committed. The claim is not given
+// up: its row is claimed in PostgreSQL either way, and a worker that walked
+// away would leave it claimed and never called, for the sweeper to count as
+// a call that may have arrived. The call is made and its result written,
+// like any call that is on its way at a stop.
+func TestAStopDuringAClaimDoesNotLeaveTheRowBehind(t *testing.T) {
+	b := start(t)
+	sms, _ := b.approve()
+	b.exec("delete from outbox where routing_key = $1", broker.SendQueue(broker.Email))
+	b.flush()
+	db := &committing{DB: b.db}
+	var w *running
+	ready := make(chan struct{})
+	db.before = func() {
+		<-ready
+		w.cancel()
+	}
+	w = b.run(quick(), db)
+	close(ready)
+	if err := w.ended(10 * time.Second); err != nil {
+		t.Errorf("the worker ended with %v", err)
+	}
+	if r := b.row(sms); r.state != delivery.Sent || r.attempts != 1 {
+		t.Errorf("the row whose claim was on its way at the stop is %+v, want sent", r)
+	}
+	if n := b.provider.count(); n != 1 {
+		t.Errorf("the provider got %d calls, want 1", n)
 	}
 }
 
@@ -956,30 +1118,67 @@ func TestAMessageIsNotAcknowledgedBeforeItsResult(t *testing.T) {
 	}
 }
 
+// kinds are the two kinds of queue of a channel, each with a way to give it
+// a number of its own. The retry queue has its own rate and its own number
+// of handlers; a test with one kind only would not notice a retry queue that
+// was given the numbers of the send queue.
+var kinds = map[string]struct {
+	queue string
+	// set gives the queue the value and the other kind another one.
+	rate     func(c *Config, mine, other float64)
+	handlers func(c *Config, mine, other int)
+}{
+	"first attempts": {
+		queue:    broker.SendQueue(broker.SMS),
+		rate:     func(c *Config, mine, other float64) { c.SendRate, c.RetryRate = mine, other },
+		handlers: func(c *Config, mine, other int) { c.SendHandlers, c.RetryHandlers = mine, other },
+	},
+	"repeats": {
+		queue:    broker.RetryQueue(broker.SMS),
+		rate:     func(c *Config, mine, other float64) { c.RetryRate, c.SendRate = mine, other },
+		handlers: func(c *Config, mine, other int) { c.RetryHandlers, c.SendHandlers = mine, other },
+	},
+}
+
+// direct approves n campaigns and puts the message of each SMS into the
+// given queue, past the outbox. The e-mails stay where they are.
+func (b *bench) direct(queue string, n int) []string {
+	b.t.Helper()
+	var ids []string
+	for range n {
+		sms, _ := b.approve()
+		ids = append(ids, sms)
+	}
+	b.exec("delete from outbox")
+	for _, id := range ids {
+		b.publish(queue, delivery.Message{DeliveryID: id, Channel: broker.SMS, AttemptNo: 1})
+	}
+	return ids
+}
+
 // The worker takes no more messages out of a queue than it has handlers for:
 // the rest stays in the broker, where another worker can get it, and where a
 // pause does not pile it up in memory.
 func TestNoMoreMessagesAreTakenThanAreInWork(t *testing.T) {
-	b := start(t)
-	for range 6 {
-		b.approve()
-	}
-	b.exec("update channel_consents set allowed = false where channel = 'email'")
-	release := make(chan struct{})
-	defer close(release)
-	b.provider.hold = release
-	b.flush()
-	cfg := quick()
-	cfg.SendHandlers = 2
-	b.run(cfg, nil)
-	queue := broker.SendQueue(broker.SMS)
-	eventually(t, 5*time.Second, "two calls are on their way", func() bool { return b.provider.count() == 2 })
-	time.Sleep(300 * time.Millisecond) // time for a third, if the worker took one
-	if n := b.ready(queue); n != 4 {
-		t.Errorf("%d of six messages wait in the queue with two handlers at work, want 4", n)
-	}
-	if n := b.provider.count(); n != 2 {
-		t.Errorf("%d calls are on their way with two handlers", n)
+	for name, kind := range kinds {
+		t.Run(name, func(t *testing.T) {
+			b := start(t)
+			release := make(chan struct{})
+			defer close(release)
+			b.provider.hold = release
+			b.direct(kind.queue, 6)
+			cfg := quick()
+			kind.handlers(&cfg, 2, 5)
+			b.run(cfg, nil)
+			eventually(t, 5*time.Second, "two calls are on their way", func() bool { return b.provider.count() == 2 })
+			time.Sleep(300 * time.Millisecond) // time for a third, if the worker took one
+			if n := b.ready(kind.queue); n != 4 {
+				t.Errorf("%d of six messages wait in the queue with two handlers at work, want 4", n)
+			}
+			if n := b.provider.count(); n != 2 {
+				t.Errorf("%d calls are on their way with two handlers", n)
+			}
+		})
 	}
 }
 
@@ -1000,37 +1199,37 @@ func TestTheFirstCallOfAConsumerIsHeld(t *testing.T) {
 
 // The calls of one queue keep to its rate, with several handlers at work.
 func TestTheCallsOfAQueueKeepToItsRate(t *testing.T) {
-	b := start(t)
 	const messages, perSecond = 16, 50
-	var ids []string
-	for range messages {
-		sms, _ := b.approve()
-		ids = append(ids, sms)
-	}
-	b.flush()
-	cfg := quick()
-	cfg.SendRate = perSecond
-	b.run(cfg, nil)
-	var at []time.Time
-	for _, id := range ids {
-		b.until(id, delivery.Sent)
-		at = append(at, b.provider.got(id)[0].at)
-	}
-	first, last := at[0], at[0]
-	for _, moment := range at {
-		if moment.Before(first) {
-			first = moment
-		}
-		if moment.After(last) {
-			last = moment
-		}
-	}
-	// A turn is never early. A call follows its turn after the claim, which
-	// takes a few milliseconds and not the same for every call, so the test
-	// allows the calls to lie a little closer than their turns.
-	shortest := time.Duration(messages-1) * time.Second / perSecond
-	if took := last.Sub(first); took < shortest-30*time.Millisecond || took > 5*time.Second {
-		t.Errorf("%d calls at %d a second lie %v apart from first to last, want about %v", messages, perSecond, took, shortest)
+	for name, kind := range kinds {
+		t.Run(name, func(t *testing.T) {
+			b := start(t)
+			ids := b.direct(kind.queue, messages)
+			cfg := quick()
+			kind.rate(&cfg, perSecond, 1000)
+			b.run(cfg, nil)
+			var at []time.Time
+			for _, id := range ids {
+				b.until(id, delivery.Sent)
+				at = append(at, b.provider.got(id)[0].at)
+			}
+			first, last := at[0], at[0]
+			for _, moment := range at {
+				if moment.Before(first) {
+					first = moment
+				}
+				if moment.After(last) {
+					last = moment
+				}
+			}
+			// A turn is never early. A call follows its turn after the claim,
+			// which takes a few milliseconds and not the same for every call,
+			// so the test allows the calls to lie a little closer than their
+			// turns.
+			shortest := time.Duration(messages-1) * time.Second / perSecond
+			if took := last.Sub(first); took < shortest-30*time.Millisecond || took > 5*time.Second {
+				t.Errorf("%d calls at %d a second lie %v apart from first to last, want about %v", messages, perSecond, took, shortest)
+			}
+		})
 	}
 }
 
@@ -1042,6 +1241,7 @@ func TestAWorkerNeedsItsNumbers(t *testing.T) {
 		"no handler":                 func(c *Config) { c.SendHandlers = 0 },
 		"no handler for repeats":     func(c *Config) { c.RetryHandlers = 0 },
 		"no pause":                   func(c *Config) { c.Pause = 0 },
+		"no time for a write":        func(c *Config) { c.Write = 0 },
 		"a hold of less than none":   func(c *Config) { c.Hold = -time.Second },
 		"no unit for the wait":       func(c *Config) { c.Backoff.Unit = 0 },
 		"no dice for the wait":       func(c *Config) { c.Backoff.Random = nil },

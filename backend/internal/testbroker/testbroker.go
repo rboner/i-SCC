@@ -108,8 +108,9 @@ func Dial(t *testing.T, amqpURL string) *amqp.Connection {
 // on what the broker says, and what the client says until it is made deaf:
 // from then on it reads nothing from the client, as a broker does that is
 // short of memory or disk. It returns the URL to connect to, the switch, and
-// a function that ends the stand-in and the connection through it, which also
-// ends a write of the client that waits.
+// a function that ends the stand-in and every connection through it, which
+// also ends a write of a client that waits. Any number of connections can go
+// through it, and the switch is for all of them.
 //
 // The switch works within a few hundredths of a second. A test waits that
 // long after it has set it.
@@ -134,11 +135,7 @@ func Deaf(t *testing.T, amqpURL string) (address string, deaf *atomic.Bool, hang
 		})
 	}
 	t.Cleanup(hangUp)
-	go func() {
-		client, err := listener.Accept()
-		if err != nil {
-			return
-		}
+	serve := func(client net.Conn) {
 		server, err := net.Dial("tcp", real)
 		if err != nil {
 			_ = client.Close()
@@ -176,6 +173,15 @@ func Deaf(t *testing.T, amqpURL string) (address string, deaf *atomic.Bool, hang
 			if err != nil {
 				return
 			}
+		}
+	}
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go serve(client)
 		}
 	}()
 	u.Host = listener.Addr().String()

@@ -62,6 +62,10 @@ type Config struct {
 	Grace time.Duration
 	// Pause is the wait after a failure of the database.
 	Pause time.Duration
+	// Write is how long one try to write to the database may take, the claim
+	// and the result of a call. A database that does not answer, or a row
+	// that somebody else holds, must not keep a handler for ever.
+	Write time.Duration
 	// Backoff is the wait before a repeat.
 	Backoff delivery.Backoff
 }
@@ -79,6 +83,7 @@ func DefaultConfig() Config {
 		MinLease:      sender.Timeout + time.Second,
 		Grace:         6 * time.Second,
 		Pause:         time.Second,
+		Write:         5 * time.Second,
 		Backoff:       delivery.Backoff{Unit: time.Second, Random: mathrand.Float64},
 	}
 }
@@ -102,8 +107,8 @@ func New(conn *amqp.Connection, db DB, send Sender, cfg Config, log *slog.Logger
 		return nil, fmt.Errorf("a worker with %v and %v calls a second", cfg.SendRate, cfg.RetryRate)
 	case cfg.SendHandlers < 1 || cfg.RetryHandlers < 1:
 		return nil, fmt.Errorf("a worker with %d and %d messages in work", cfg.SendHandlers, cfg.RetryHandlers)
-	case cfg.Hold < 0 || cfg.MinLease < 0 || cfg.Grace < 0 || cfg.Pause <= 0:
-		return nil, fmt.Errorf("a worker with a hold of %v, a least lease of %v, a grace of %v and a pause of %v", cfg.Hold, cfg.MinLease, cfg.Grace, cfg.Pause)
+	case cfg.Hold < 0 || cfg.MinLease < 0 || cfg.Grace < 0 || cfg.Pause <= 0 || cfg.Write <= 0:
+		return nil, fmt.Errorf("a worker with a hold of %v, a least lease of %v, a grace of %v, a pause of %v and %v for a write", cfg.Hold, cfg.MinLease, cfg.Grace, cfg.Pause, cfg.Write)
 	case cfg.Backoff.Unit <= 0 || cfg.Backoff.Random == nil:
 		return nil, errors.New("a worker without a wait before a repeat")
 	}
@@ -322,7 +327,12 @@ func (c *consumer) handle(ctx context.Context, d amqp.Delivery) {
 		// 3. Claim: one short transaction that reads the row again, locked,
 		// and with it consent, the pause of the channel and the time the row
 		// is due.
-		claim, err := delivery.ClaimDelivery(ctx, w.db, m, w.now())
+		// Once it has begun, a stop does not end it. A claim that
+		// PostgreSQL commits while the worker gives up on it would leave a
+		// row that is claimed and never called.
+		claiming, done := context.WithTimeout(context.WithoutCancel(ctx), w.cfg.Write)
+		claim, err := delivery.ClaimDelivery(claiming, w.db, m, w.now())
+		done()
 		if err != nil {
 			// Also when the claim was written and only its answer was lost:
 			// the next look finds the row taken, and the sweeper ends an
@@ -389,12 +399,16 @@ func (c *consumer) call(ctx context.Context, m delivery.Message, claim delivery.
 		// is paused for as long as the provider asked. That is written
 		// apart from the result, and also when the lease is lost by now,
 		// or a 429 that comes late would lose the pause.
+		// It does not depend on the lease either: it is tried for as long
+		// as the pause would last.
 		until := answered.Add(result.RetryAfter)
-		c.persist(ctx, claim, "pause the channel", m, func() error {
+		c.persist(ctx, until, "pause the channel", m, func(ctx context.Context) error {
 			return delivery.PauseChannel(ctx, w.db, claim.Channel, until)
 		})
 	}
-	c.persist(ctx, claim, "write the result", m, func() error {
+	// The result is the holder's to write while the lease lasts. After that
+	// the sweeper owns the row.
+	c.persist(ctx, claim.LeaseUntil, "write the result", m, func(ctx context.Context) error {
 		written, err := delivery.Finish(ctx, w.db, m.DeliveryID, claim.Token, result, w.now(), w.cfg.Backoff)
 		if err == nil && !written {
 			w.log.Warn("the lease was lost before the result was written; the sweeper has ended the attempt", "delivery", m.DeliveryID, "attempt", m.AttemptNo, "result", result.Kind)
@@ -403,18 +417,22 @@ func (c *consumer) call(ctx context.Context, m delivery.Message, claim delivery.
 	})
 }
 
-// persist repeats a write until it succeeds. It gives up when the lease of
-// the claim is over: from then on the sweeper owns the row.
-func (c *consumer) persist(ctx context.Context, claim delivery.Claim, what string, m delivery.Message, write func() error) {
+// persist repeats a write until it succeeds, and gives up at the moment
+// after which the write has no use. Each try has a time limit of its own:
+// a write that waits for a database that does not answer, or for a row that
+// somebody else holds, would otherwise keep its connection for ever.
+func (c *consumer) persist(ctx context.Context, until time.Time, what string, m delivery.Message, write func(context.Context) error) {
 	w := c.w
 	for {
-		err := write()
+		try, done := context.WithTimeout(ctx, w.cfg.Write)
+		err := write(try)
+		done()
 		if err == nil {
 			return
 		}
 		w.log.Error("the database failed; "+what+" will be tried again", "delivery", m.DeliveryID, "attempt", m.AttemptNo, "error", err)
-		if !w.now().Before(claim.LeaseUntil) {
-			w.log.Error("gave up: the lease is over", "what", what, "delivery", m.DeliveryID, "attempt", m.AttemptNo)
+		if !w.now().Before(until) {
+			w.log.Error("gave up: it is too late to "+what, "delivery", m.DeliveryID, "attempt", m.AttemptNo)
 			return
 		}
 		_ = sleep(ctx, w.cfg.Pause)
