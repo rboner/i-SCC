@@ -55,6 +55,13 @@ const FAILURE: Record<string, string> = {
   no_answer: 'Claude cevap vermedi. Birazdan yeniden deneyin.',
   key_refused:
     'Claude bu sunucunun anahtarını kabul etmiyor. Yeniden denemek işe yaramaz, anahtara bakılması gerekiyor.',
+  other_name:
+    'Bu sayfa sunucunun tanımadığı bir adresten açıldı. localhost ile açın ya da adı API_HOSTS listesine ekleyin.',
+  other_site: 'Sunucu bu isteği başka bir sitenin sayfasından gelmiş saydı ve almadı.',
+  unreadable: 'Sunucu bu isteği okuyamadı. Sayfayı yenileyip yeniden deneyin.',
+  given_up: 'İstek yarıda kaldı. Yeniden deneyin.',
+  // What is wrong with it comes in English, for whoever writes the request by hand.
+  invalid: 'Sunucu bunu bu hâliyle kabul etmedi. Sayfayı yenileyip kampanyanın güncel hâline bakın.',
   not_ready: 'Sunucu henüz hazır değil. Birazdan yeniden deneyin.',
   cut_off: 'Bağlantı koptu. Metin sunucuda yazılmaya devam ediyor olabilir.',
 };
@@ -64,7 +71,7 @@ export function explain(error: unknown): { title: string; details: string[] } {
   if (error instanceof ApiError) {
     const title = FAILURE[error.code];
     if (title) return { title, details: [] };
-    if (error.code === 'invalid') return { title: 'Bu hâliyle kaydedilemez.', details: error.problems };
+    if (error.code === 'faulty_text') return { title: 'Bu metin bu hâliyle gönderilemez.', details: error.problems };
     // Something between the page and the API answered.
     if (error.code === '') return { title: 'Sunucu şu an cevap veremiyor. Birazdan yeniden deneyin.', details: [] };
     return { title: 'Sunucuda bir hata oldu. Ayrıntısı sunucunun günlüğünde.', details: [] };

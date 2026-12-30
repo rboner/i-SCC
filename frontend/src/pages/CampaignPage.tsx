@@ -8,7 +8,7 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import {
@@ -18,7 +18,9 @@ import {
   type Catalog,
   CHANNELS,
   type Reach,
+  readBrief,
   type Reading,
+  readingOf,
   type Review,
 } from '../api';
 import { AnnotatedBrief } from '../components/AnnotatedBrief';
@@ -35,15 +37,16 @@ import { CHANNEL, count, messages } from '../words';
 /** One campaign, from its brief to its last message. */
 export function CampaignPage({ id }: { id: number }) {
   const { value: campaign, error, reload } = useLoaded((signal) => api.read(id, signal), String(id));
-  const catalog = useLoaded(api.catalog, 'catalog').value;
+  const { value: catalog, error: noCatalog } = useLoaded(api.catalog, 'catalog');
   const [approved, setApproved] = useState(false);
   if (!campaign)
     return error === undefined ? <LinearProgress aria-label="Kampanya yükleniyor" /> : <Failure error={error} />;
   return (
     <Stack spacing={5}>
       <title>{`${campaign.brief.slice(0, 60)} | Kampanyalar`}</title>
-      <Failure error={error} />
-      {campaign.status === 'draft' ? (
+      <Failure error={error ?? noCatalog} />
+      {/* Approved is approved, also when the campaign could not be loaded again after it. */}
+      {campaign.status === 'draft' && !approved ? (
         <DraftCampaign
           campaign={campaign}
           catalog={catalog}
@@ -91,10 +94,16 @@ function SentCampaign({
           {CHANNELS.filter((c) => campaign.audience?.channels.includes(c)).map((c) => (
             <Box key={c}>
               <Typography variant="h3">{CHANNEL[c]}</Typography>
-              {campaign.texts[c]?.current?.subject && (
-                <Typography sx={{ fontWeight: 600 }}>{campaign.texts[c].current.subject}</Typography>
+              {catalog ? (
+                <Preview
+                  channel={c}
+                  subject={campaign.texts[c]?.current?.subject ?? ''}
+                  body={campaign.texts[c]?.current?.body ?? ''}
+                  text={catalog.text}
+                />
+              ) : (
+                <Typography sx={{ whiteSpace: 'pre-wrap' }}>{campaign.texts[c]?.current?.body}</Typography>
               )}
-              {catalog && <Preview channel={c} body={campaign.texts[c]?.current?.body ?? ''} text={catalog.text} />}
             </Box>
           ))}
         </Stack>
@@ -114,45 +123,50 @@ function DraftCampaign({
   onChange: () => Promise<void>;
   onApproved: () => void;
 }) {
+  // The list opens this page and asks for the first reading. It is asked for
+  // once, also when the page is loaded again. One that is under way, from an
+  // earlier visit of this page, is waited for.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const wanted = (location.state as { read?: boolean } | null)?.read === true && !campaign.audience;
   const [reading, setReading] = useState<Reading>();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(() => wanted || readingOf(campaign.id) !== undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const audience = campaign.audience;
   // The numbers are those of one version of the rule. With no rule there is nobody to count.
   const reach = useLoaded(
-    (signal) => (audience && ruled(audience) ? api.reach(campaign.id, signal) : Promise.resolve(undefined)),
+    (signal) =>
+      audience && ruled(audience) && !campaign.rule_problem
+        ? api.reach(campaign.id, signal)
+        : Promise.resolve(undefined),
     `${campaign.id}/${campaign.version ?? 0}`,
   );
 
-  const read = useCallback(
-    async (fresh: boolean) => {
-      setAsking(true);
-      setError(undefined);
-      setReading(undefined);
-      try {
-        setReading(await api.readBrief(campaign.id, fresh));
-      } catch (e) {
-        setError(e);
-      }
-      await onChange();
-      setAsking(false);
-    },
-    [campaign.id, onChange],
+  const finish = useCallback(
+    (answer: Promise<Reading>) =>
+      answer
+        .then(
+          (r) => setReading(r),
+          (e: unknown) => setError(e),
+        )
+        .then(onChange)
+        .then(() => setAsking(false)),
+    [onChange],
   );
+  const read = (fresh: boolean) => {
+    setAsking(true);
+    setError(undefined);
+    setReading(undefined);
+    return finish(readBrief(campaign.id, fresh));
+  };
 
-  // The list opens this page and asks for the first reading. It is asked for
-  // once, also when the page is loaded again.
-  const location = useLocation();
-  const navigate = useNavigate();
-  const wanted = (location.state as { read?: boolean } | null)?.read === true && !audience;
-  const begun = useRef(false);
   useEffect(() => {
-    if (!wanted || begun.current) return;
-    begun.current = true;
-    void navigate('.', { replace: true, state: null });
-    void read(false);
-  }, [wanted, navigate, read]);
+    const under = readingOf(campaign.id);
+    if (!wanted && !under) return;
+    if (wanted) void navigate('.', { replace: true, state: null });
+    void finish(under ?? readBrief(campaign.id, false));
+  }, [wanted, navigate, finish, campaign.id]);
 
   const change = async (what: () => Promise<unknown>) => {
     setBusy(true);
@@ -335,6 +349,8 @@ function Who({
   onChange: (what: () => Promise<unknown>) => void;
 }) {
   const version = campaign.version ?? 0;
+  // The version somebody has saved over.
+  const [saved, setSaved] = useState<number>();
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
   // Those about a condition stand next to it.
@@ -376,9 +392,11 @@ function Who({
       <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
         <Phrases
           audience={audience}
-          editable
           busy={busy}
-          onDrop={(index) => onChange(() => api.dropPhrase(campaign.id, index, version))}
+          onDrop={(index) => {
+            setSaved(undefined);
+            onChange(() => api.dropPhrase(campaign.id, index, version));
+          }}
         />
         <Paper sx={{ p: 2.5 }}>
           {audience.segment.scope === 'everyone' && <Typography sx={{ mb: 2 }}>{audience.rule}</Typography>}
@@ -389,8 +407,12 @@ function Who({
               audience={audience}
               reach={reach}
               catalog={catalog}
+              focus={saved !== undefined && saved !== version}
               busy={busy}
-              onSave={(edit) => onChange(() => api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer))}
+              onSave={(edit) => {
+                setSaved(version);
+                onChange(() => api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer));
+              }}
             />
           ) : (
             <Typography>Henüz kural yok.</Typography>
@@ -423,7 +445,7 @@ function Unreachable({ reach }: { reach: NonNullable<Awaited<ReturnType<typeof a
   return lines.length === 0 ? null : (
     <Box sx={{ mb: 2 }}>
       {lines.map((l) => (
-        <Typography key={l} variant="body2" color="text.secondary">
+        <Typography key={l} variant="body2" color="textSecondary">
           {l}
         </Typography>
       ))}
@@ -495,7 +517,7 @@ function Approval({
         >
           Önizle ve onayla
         </Button>
-        {why && <Typography color="text.secondary">{why}</Typography>}
+        {why && <Typography color="textSecondary">{why}</Typography>}
       </Stack>
       <Failure error={error} onClose={() => setError(undefined)} />
       {review && (

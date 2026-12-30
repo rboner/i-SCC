@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { api, ApiError, type Changed, type Channel, CHANNELS, type Review, type Sample } from '../api';
 import { CHANNEL, count, messages, time } from '../words';
 import { Failure } from './Failure';
+import { Phrases } from './Phrases';
 
 /** On a phone the dialog takes the width there is, so that the last column of the counts can be seen. */
 const PHONE = {
@@ -54,7 +55,6 @@ export function ReviewDialog({
   const over = error instanceof ApiError && error.code === 'review_over';
   const channels = CHANNELS.filter((c) => review.channels[c]);
   const sending = Object.fromEntries(channels.map((c) => [c, review.channels[c]?.counts.sending ?? 0]));
-  const dropped = review.audience.criteria.filter((p) => p.resolution === 'dropped');
   const offer = [
     review.audience.offer.discount,
     review.audience.offer.code && `kod ${review.audience.offer.code}`,
@@ -88,12 +88,9 @@ export function ReviewDialog({
           <Box>
             <Typography sx={{ whiteSpace: 'pre-line' }}>{review.audience.rule}</Typography>
             {offer.length > 0 && <Typography sx={{ mt: 1 }}>Teklif: {offer.join(', ')}</Typography>}
-            {dropped.length > 0 && (
-              <Typography sx={{ mt: 1 }}>
-                Bu ifadeler olmadan: {dropped.map((p) => `“${p.source_phrase}”`).join(', ')}
-              </Typography>
-            )}
           </Box>
+          {/* Once more next to the rule: here a phrase on the wrong condition can still be stopped. */}
+          <Phrases audience={review.audience} />
 
           <Table size="small" aria-label="Kanal başına kişi sayıları" sx={{ '& th, & td': { px: { xs: 0.5, sm: 2 } } }}>
             <TableHead>
@@ -171,7 +168,7 @@ export function ReviewDialog({
         </Box>
       )}
       <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', rowGap: 1 }}>
-        <Typography variant="body2" color="text.secondary" sx={{ mr: 'auto', width: { xs: '100%', sm: 'auto' } }}>
+        <Typography variant="body2" color="textSecondary" sx={{ mr: 'auto', width: { xs: '100%', sm: 'auto' } }}>
           {time(review.expires_at)} saatine kadar geçerli
         </Typography>
         <Button onClick={onClose} disabled={busy}>
@@ -206,7 +203,9 @@ function Samples({
 }) {
   const all = [
     { what: 'Orta uzunlukta', sample: typical },
-    ...(longest && longest.body !== typical?.body ? [{ what: 'En uzunu', sample: longest }] : []),
+    ...(longest && (longest.body !== typical?.body || longest.subject !== typical.subject)
+      ? [{ what: 'En uzunu', sample: longest }]
+      : []),
   ];
   return (
     <Stack spacing={2}>
@@ -214,7 +213,7 @@ function Samples({
         ({ what, sample }) =>
           sample && (
             <Box key={what}>
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" color="textSecondary">
                 {CHANNEL[channel]}, {what.toLocaleLowerCase('tr-TR')}
                 {sample.parts !== undefined && `: ${count(sample.letters)} karakter, ${count(sample.parts)} SMS`}
               </Typography>

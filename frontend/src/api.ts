@@ -165,7 +165,7 @@ export interface Progress {
   id: number;
   status: Campaign['status'];
   at: string;
-  /** Only the channels the campaign goes out by. */
+  /** Both channels. One that the campaign does not go out by has no messages planned. */
   channels: Partial<Record<Channel, ChannelProgress>>;
 }
 
@@ -238,7 +238,6 @@ export const api = {
   create: (brief: string) => call<{ id: number }>('POST', '/campaigns', { brief }),
   read: (id: number, signal?: AbortSignal) => call<Campaign>('GET', `/campaigns/${id}`, undefined, signal),
   setBrief: (id: number, brief: string) => call<unknown>('PUT', `/campaigns/${id}/brief`, { brief }),
-  readBrief: (id: number, fresh: boolean) => call<Reading>('POST', `/campaigns/${id}/audience`, { fresh }),
   dropPhrase: (id: number, index: number, version: number) =>
     call<unknown>('POST', `/campaigns/${id}/phrases/${index}/drop`, { version }),
   setSegment: (id: number, segment: Segment, channels: Channel[], offer: Offer) =>
@@ -251,6 +250,22 @@ export const api = {
     call<unknown>('POST', `/campaigns/${id}/approve`, { review, accepted }),
   progress: (id: number, signal?: AbortSignal) => call<Progress>('GET', `/campaigns/${id}/progress`, undefined, signal),
 };
+
+const reading = new Map<number, Promise<Reading>>();
+
+/**
+ * Has a brief read, which can take a minute. Whoever leaves the page and comes
+ * back finds the reading that is under way, and does not ask for another one.
+ */
+export function readBrief(id: number, fresh: boolean): Promise<Reading> {
+  const answer = call<Reading>('POST', `/campaigns/${id}/audience`, { fresh }).finally(() => {
+    if (reading.get(id) === answer) reading.delete(id);
+  });
+  reading.set(id, answer);
+  return answer;
+}
+
+export const readingOf = (id: number): Promise<Reading> | undefined => reading.get(id);
 
 export type WritingEvent =
   | { kind: 'delta'; field: 'subject' | 'body'; text: string }

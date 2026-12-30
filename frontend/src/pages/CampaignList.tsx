@@ -36,7 +36,7 @@ export function CampaignList() {
         </Typography>
         <Failure error={error} />
         {value?.campaigns.length === 0 && (
-          <Typography color="text.secondary">Henüz kampanya yok. Yukarıya ilk brief&apos;i yazın.</Typography>
+          <Typography color="textSecondary">Henüz kampanya yok. Yukarıya ilk brief&apos;i yazın.</Typography>
         )}
         {value && value.campaigns.length > 0 && (
           <TableContainer component={Paper}>
@@ -112,7 +112,7 @@ function NewCampaign() {
           slotProps={{ input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } } }}
         />
         <Stack direction="row" sx={{ mt: 1.5, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="textSecondary">
             Örnekler:
           </Typography>
           {EXAMPLES.map((x) => (

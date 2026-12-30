@@ -13,14 +13,13 @@ import { ROLE } from '../words';
  */
 export function Phrases({
   audience,
-  editable,
   busy,
   onDrop,
 }: {
   audience: Audience;
-  editable: boolean;
-  busy: boolean;
-  onDrop: (index: number) => void;
+  busy?: boolean;
+  /** Goes on without a phrase. Without it the phrases can only be read. */
+  onDrop?: (index: number) => void;
 }) {
   if (audience.criteria.length === 0) return null;
   return (
@@ -51,7 +50,7 @@ export function Phrases({
           </Box>
           <Box>
             <Meaning phrase={phrase} conditions={audience.conditions} />
-            {phrase.open && editable && (
+            {phrase.open && onDrop && (
               <Button
                 size="small"
                 color="error"
@@ -75,10 +74,10 @@ export function Phrases({
 
 function Meaning({ phrase, conditions }: { phrase: Phrase; conditions: Record<string, string> }) {
   if (phrase.resolution === 'dropped') {
-    return <Typography color="text.secondary">Bu ifade olmadan devam ediliyor.</Typography>;
+    return <Typography color="textSecondary">Bu ifade olmadan devam ediliyor.</Typography>;
   }
   if (phrase.role !== 'audience' && !phrase.open)
-    return <Typography color="text.secondary">{ROLE[phrase.role]}</Typography>;
+    return <Typography color="textSecondary">{ROLE[phrase.role]}</Typography>;
   if (phrase.open) {
     const why = {
       unsupported: 'Kural bunu ifade edemiyor.',
