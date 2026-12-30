@@ -33,9 +33,11 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/testdb"
 )
 
-// An undelayed message takes a few milliseconds from publish to receipt. A
-// second leaves room for a busy machine.
-const promptly = time.Second
+// promptly is how long a test waits for a message that has to come. It is
+// long because it only ends a test that fails: a broker on a busy disk once
+// took more than a second. That a message does not come too early is checked
+// by itself.
+const promptly = 10 * time.Second
 
 const (
 	phone = "905321110001"
