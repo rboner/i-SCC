@@ -935,6 +935,24 @@ func TestAnAddressThatIsNoLongerTheCustomers(t *testing.T) {
 	}
 }
 
+// Consent goes between two attempts. The row waits for its repeat, one call
+// is made already, and the claim of the repeat skips it: no second call,
+// and the row keeps what the first call left, its count and its mark.
+func TestConsentWithdrawnBeforeARepeat(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	fail(t, conn, id, 1, Result{Kind: Unknown, Error: "timeout"})
+	exec(t, conn, "update channel_consents set allowed = false where channel = 'sms'")
+	due := read(t, conn, id).due
+	if c := claim(t, conn, id, 2, due); c.Outcome != Closed {
+		t.Fatalf("the claim of the repeat: %+v, want closed", c)
+	}
+	r := read(t, conn, id)
+	if r.state != Skipped || r.attempts != 1 || !r.maybe || why(r) != NoConsent || r.finished == nil || !r.finished.Equal(due) {
+		t.Errorf("the row: %+v, last error %q; want skipped, with the one call and its mark kept", r, why(r))
+	}
+}
+
 // "It may have arrived" is never taken back, also not by a later failure
 // that is certain.
 func TestTheMarkOutlivesALaterFailure(t *testing.T) {

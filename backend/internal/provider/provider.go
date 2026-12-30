@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -199,9 +201,14 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	// up while the provider is still busy is in the record all the same.
 	ctx := context.WithoutCancel(r.Context())
 	key := r.Header.Get("Idempotency-Key")
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
 	var m message
-	// A body with one field of the wrong kind still gives the other fields.
-	readable := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&m) == nil
+	// A body with one field of the wrong kind still gives the other fields,
+	// and so does one with bytes that are not UTF-8. Those the decoder
+	// replaces without a word: two different texts would become the same
+	// one, and the request would look like one the provider can read. So
+	// they are looked for here, in what was sent.
+	readable := json.Unmarshal(body, &m) == nil && err == nil && utf8.Valid(body)
 	channel := m.Channel == SMS || m.Channel == Email
 	// A key that is too long is not one the provider can keep. It is cut for
 	// the record, before the cleaning below, which also mends a letter that
@@ -305,6 +312,10 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	}
 	write(w, status, result)
 }
+
+// MaxBody is the longest body the provider reads, in bytes. What is longer
+// is not read, so the provider does not know its channel either.
+const MaxBody = 1 << 20
 
 // MaxKey is the longest key the provider takes, in bytes; the id of a
 // delivery has 36. The key is indexed, in the keys and in the record, and
