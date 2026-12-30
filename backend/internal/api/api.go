@@ -17,6 +17,8 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
+	"github.com/rboner/i-SCC/backend/internal/catalog"
+	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/metrics"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -62,7 +64,9 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	s := &Server{db: db, by: by, ready: ready, log: log, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/campaigns", s.create)
+	mux.HandleFunc("GET /api/campaigns", s.list)
 	mux.HandleFunc("GET /api/campaigns/{id}", s.read)
+	mux.HandleFunc("GET /api/campaigns/{id}/reach", s.reach)
 	mux.HandleFunc("GET /api/campaigns/{id}/progress", s.progress)
 	mux.HandleFunc("PUT /api/campaigns/{id}/brief", s.brief)
 	mux.HandleFunc("POST /api/campaigns/{id}/audience", s.audience)
@@ -70,8 +74,10 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	mux.HandleFunc("PUT /api/campaigns/{id}/segment", s.segment)
 	mux.HandleFunc("PUT /api/campaigns/{id}/content/{channel}", s.content)
 	mux.HandleFunc("POST /api/campaigns/{id}/content/{channel}/generate", s.generate)
+	mux.HandleFunc("POST /api/campaigns/{id}/review", s.review)
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", s.approve)
 	mux.HandleFunc("GET /api/mode", func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, s.by.Mode) })
+	mux.HandleFunc("GET /api/catalog", s.catalog)
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("GET /metrics", s.metrics)
@@ -288,7 +294,9 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, map[string]int64{"version": version})
 }
 
-func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
+// review works out what the campaign would send now, and keeps it for the
+// approval.
+func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.id(w, r)
 	if !ok {
 		return
@@ -300,12 +308,69 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	if !s.decode(w, r, &request) {
 		return
 	}
-	approval, err := campaign.Approve(r.Context(), s.db, id, request.Everyone, s.now())
+	review, err := campaign.OpenReview(r.Context(), s.db, id, request.Everyone, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusCreated, review)
+}
+
+// reach counts the people of the audience as it is.
+func (s *Server) reach(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	reach, err := campaign.ReadReach(r.Context(), s.db, id, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, reach)
+}
+
+func (s *Server) list(w http.ResponseWriter, r *http.Request) {
+	all, err := campaign.List(r.Context(), s.db)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, map[string]any{"campaigns": all})
+}
+
+func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	var request struct {
+		// Review is the one that the marketer has seen.
+		Review int64 `json:"review"`
+		// Accepted says that they accept everything it lists.
+		Accepted bool `json:"accepted"`
+	}
+	if !s.decode(w, r, &request) {
+		return
+	}
+	approval, err := campaign.Approve(r.Context(), s.db, id, request.Review, request.Accepted, s.now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	answer(w, http.StatusOK, approval)
+}
+
+// catalog tells a page what it can offer: the values of an attribute, and
+// what a text is measured by. What the server says about a text is what
+// counts; a page only counts along.
+func (s *Server) catalog(w http.ResponseWriter, _ *http.Request) {
+	values := map[string][]string{}
+	for _, field := range catalog.Fields() {
+		values[field] = catalog.Values(field)
+	}
+	answer(w, http.StatusOK, map[string]any{"values": values, "text": map[string]any{
+		"sms": content.MaxSMS, "subject": content.MaxSubject, "first_name": content.FirstName, "neutral": content.Neutral, "opt_out": content.OptOut, "store": content.Store}})
 }
 
 // healthz says that the process is up, and nothing more.
@@ -361,14 +426,18 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *campaign.Invalid
 	var noAnswer *campaign.NoAnswer
+	var changed *campaign.Changed
 	switch {
+	case errors.As(err, &changed):
+		answer(w, http.StatusConflict, map[string]any{"error": err.Error(), "changed": map[string]any{
+			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited}})
 	case errors.As(err, &invalid):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
 		answer(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrApproved), errors.Is(err, campaign.ErrMoved), errors.Is(err, campaign.ErrWriting):
+	case errors.Is(err, campaign.ErrApproved), errors.Is(err, campaign.ErrMoved), errors.Is(err, campaign.ErrWriting), errors.Is(err, campaign.ErrReviewOver):
 		answer(w, http.StatusConflict, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrEmpty), errors.Is(err, campaign.ErrEveryone):
+	case errors.Is(err, campaign.ErrEmpty), errors.Is(err, campaign.ErrEveryone), errors.Is(err, campaign.ErrNotAccepted):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "problems": []string{err.Error()}})
 	case r.Context().Err() != nil:
 		// The caller went away, or the server is stopping, and what was

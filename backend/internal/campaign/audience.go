@@ -52,6 +52,9 @@ type Reading struct {
 type View struct {
 	// Rule is the rule in words.
 	Rule string `json:"rule"`
+	// Conditions has each condition in words, by its id: what a phrase of
+	// the brief became.
+	Conditions map[string]string `json:"conditions"`
 	// Segment is the rule itself.
 	Segment  segment.Segment    `json:"segment"`
 	Channels []string           `json:"channels"`
@@ -67,7 +70,7 @@ type Phrase struct {
 }
 
 func view(r audience.Reading, now time.Time) View {
-	v := View{Segment: r.Segment, Channels: r.Channels, Offer: r.Offer, Warnings: r.Warnings, Phrases: []Phrase{}}
+	v := View{Segment: r.Segment, Channels: r.Channels, Offer: r.Offer, Warnings: r.Warnings, Phrases: []Phrase{}, Conditions: map[string]string{}}
 	// An empty list is one, and not null, also when there was no answer.
 	if v.Channels == nil {
 		v.Channels = []string{}
@@ -80,6 +83,13 @@ func view(r audience.Reading, now time.Time) View {
 	}
 	if r.Segment.Scope == segment.Everyone || r.Segment.Rule != nil {
 		v.Rule = segment.Sentence(r.Segment, now)
+	}
+	if r.Segment.Scope == segment.Everyone {
+		v.Conditions[audience.EveryoneID] = v.Rule
+	} else if r.Segment.Rule != nil {
+		for _, c := range r.Segment.Rule.Conditions {
+			v.Conditions[c.ID] = segment.ConditionSentence(c, now)
+		}
 	}
 	return v
 }
@@ -262,11 +272,6 @@ func decodeVersion(r *audience.Reading, rule, criteria, offer, warnings []byte) 
 // writeVersion writes an audience as a new version, and makes it the
 // campaign's when current is set. by is the model that wrote it, or nil for
 // a person.
-//
-// A text belongs to the rule and the offer it was written for: when one of
-// them is another one than before, the texts are no longer the campaign's.
-// When only the channels, a warning or a decision about a phrase change,
-// they stay.
 func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r audience.Reading, by *Asker, current bool) (version int64, err error) {
 	var rule []byte
 	if r.Segment.Scope == segment.Everyone || r.Segment.Rule != nil {
@@ -302,13 +307,6 @@ func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r 
 		version := audience.PromptVersion()
 		origin, model, effort, prompt = "model", &by.As, &by.Config.Effort, &version
 	}
-	var same bool
-	err = tx.QueryRow(ctx,
-		`select exists (select 1 from campaigns c join segment_versions s on s.id = c.current_segment_version_id
-		                where c.id = $1 and s.rule = $2::jsonb and s.offer = $3::jsonb)`, id, rule, offer).Scan(&same)
-	if err != nil {
-		return 0, fmt.Errorf("compare the audience of campaign %d with the one before: %w", id, err)
-	}
 	err = tx.QueryRow(ctx,
 		`insert into segment_versions (campaign_id, brief_hash, rule, channels, criteria, offer, warnings, origin,
 		                               model, effort, prompt_version, schema_version, catalog_version)
@@ -320,12 +318,9 @@ func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r 
 	if !current {
 		return version, nil
 	}
-	_, err = tx.Exec(ctx,
-		`update campaigns set current_segment_version_id = $2,
-		        current_sms_content_version_id = case when $3 then current_sms_content_version_id end,
-		        current_email_content_version_id = case when $3 then current_email_content_version_id end
-		 where id = $1`, id, version, same)
-	if err != nil {
+	// The texts stay the campaign's, also when they were written for another
+	// rule: they are stale then, and the review asks about them.
+	if _, err := tx.Exec(ctx, "update campaigns set current_segment_version_id = $2 where id = $1", id, version); err != nil {
 		return 0, fmt.Errorf("make the audience the current one of campaign %d: %w", id, err)
 	}
 	return version, nil

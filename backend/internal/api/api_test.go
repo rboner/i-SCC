@@ -141,6 +141,14 @@ func (b *bench) expect(what, method, path, body string, status int) map[string]a
 	return answer
 }
 
+// reviewed opens a review of campaign 1 and returns the approval of it, with
+// everything it lists accepted: what a page does between two clicks.
+func (b *bench) reviewed(body string) string {
+	b.t.Helper()
+	r := b.expect("the review", "POST", "/api/campaigns/1/review", body, http.StatusCreated)
+	return fmt.Sprintf(`{"review": %v, "accepted": true}`, r["id"])
+}
+
 const (
 	rule     = `{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}`
 	smsText  = `{"body": "Merhaba {{first_name}}"}`
@@ -168,7 +176,7 @@ func TestFromABriefToAnApprovedCampaign(t *testing.T) {
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
 	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
 
-	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	channels, _ := approval["channels"].(map[string]any)
 	sms, _ := channels["sms"].(map[string]any)
 	if approval["already"] != false || sms["matched"] != float64(2) || sms["sending"] != float64(2) {
@@ -224,7 +232,7 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 		{"an offer that holds a NUL", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"], "offer": {"discount": "", "code": "A\u0000", "ends": ""}}`, http.StatusUnprocessableEntity},
 		{"a rule without a channel", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": []}`, http.StatusUnprocessableEntity},
 		{"a text before there is an audience", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusUnprocessableEntity},
-		{"an approval before there is an audience", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity},
+		{"a review before there is an audience", "POST", "/api/campaigns/1/review", `{}`, http.StatusUnprocessableEntity},
 		{"a way the path does not have", "DELETE", "/api/campaigns/1", ``, http.StatusMethodNotAllowed},
 		{"a path that is none", "GET", "/api/customers", ``, http.StatusNotFound},
 	} {
@@ -239,11 +247,11 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 	// Every customer, and an audience that nobody is in.
 	b.expect("everyone", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"]}`, http.StatusOK)
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
-	b.expect("every customer, without the word for it", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity)
+	b.expect("every customer, without the word for it", "POST", "/api/campaigns/1/review", `{}`, http.StatusUnprocessableEntity)
 	if _, err := b.db.Exec(context.Background(), "update channel_consents set allowed = false"); err != nil {
 		t.Fatal(err)
 	}
-	b.expect("nobody to write to", "POST", "/api/campaigns/1/approve", `{"everyone": true}`, http.StatusUnprocessableEntity)
+	b.expect("nobody to write to", "POST", "/api/campaigns/1/review", `{"everyone": true}`, http.StatusUnprocessableEntity)
 
 	var left int
 	if err := b.db.QueryRow(context.Background(), "select (select count(*) from campaigns) - 1 + (select count(*) from deliveries) + (select count(*) from outbox)").Scan(&left); err != nil {
@@ -298,7 +306,7 @@ func TestARequestFromAnotherSiteIsRefused(t *testing.T) {
 	if status, _ := b.call("POST", "/api/campaigns", `{"brief": "a second"}`, "Origin", b.url); status != http.StatusCreated {
 		t.Errorf("a new campaign from the address of the API itself: status %d, want 201", status)
 	}
-	if status, _ := b.call("POST", "/api/campaigns/1/approve", `{}`, "Sec-Fetch-Site", "same-origin"); status != http.StatusOK {
+	if status, _ := b.call("POST", "/api/campaigns/1/approve", b.reviewed(`{}`), "Sec-Fetch-Site", "same-origin"); status != http.StatusOK {
 		t.Errorf("an approval from the address of the API itself: status %d, want 200", status)
 	}
 }
@@ -420,7 +428,7 @@ func TestFromABriefThatIsRead(t *testing.T) {
 	}
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
 	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
-	refused := b.expect("an approval with an open phrase", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity)
+	refused := b.expect("a review with an open phrase", "POST", "/api/campaigns/1/review", `{}`, http.StatusUnprocessableEntity)
 	if problems, _ := refused["problems"].([]any); len(problems) != 1 || !strings.Contains(problems[0].(string), "podcast") {
 		t.Errorf("the refusal: %v", refused)
 	}
@@ -437,7 +445,7 @@ func TestFromABriefThatIsRead(t *testing.T) {
 	if status["version"] != float64(4) || offer["code"] != "SES10" {
 		t.Errorf("the campaign: %v", status)
 	}
-	b.expect("the approval", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	if said := b.log.String(); said != "" {
 		t.Errorf("requests without a fault were logged: %q", said)
 	}
@@ -557,7 +565,7 @@ func TestATextIsStreamed(t *testing.T) {
 			t.Errorf("%s: shown %q and %q, last %v", channel, shown(events, "subject"), shown(events, "body"), last)
 		}
 	}
-	b.expect("the approval", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	if said := b.log.String(); said != "" {
 		t.Errorf("logged: %q", said)
 	}
@@ -702,5 +710,51 @@ func TestTheNumbers(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.HasPrefix(page.Header().Get("Content-Type"), "text/plain; version=0.0.4") ||
 		!strings.Contains(page.Body.String(), `scc_llm_calls{model="mock",step="audience",stop_reason="end_turn"} 1`) || !strings.Contains(page.Body.String(), "scc_outbox_unpublished 0") {
 		t.Errorf("status %d, %v:\n%s", page.Code, page.Header(), page.Body.String())
+	}
+}
+
+// The way to an approval and what stops it, as a page meets it: a list to
+// accept, a review that is not the newest, and a difference with names.
+func TestAReviewAndItsApproval(t *testing.T) {
+	b := start(t)
+	b.ready("İstanbul'daki müşterilere %10 indirim, kod SES10.")
+	for _, channel := range []string{"sms", "email"} {
+		b.expect("the text", "PUT", "/api/campaigns/1/content/"+channel, map[string]string{"sms": smsText, "email": mailText}[channel], http.StatusOK)
+	}
+	reach := b.expect("the reach", "GET", "/api/campaigns/1/reach", "", http.StatusOK)
+	if conditions, _ := reach["conditions"].(map[string]any); reach["matched"] != float64(2) || len(conditions) != 1 {
+		t.Errorf("the reach: %v", reach)
+	}
+	r := b.expect("the review", "POST", "/api/campaigns/1/review", `{}`, http.StatusCreated)
+	list, _ := r["to_accept"].([]any)
+	channels, _ := r["channels"].(map[string]any)
+	sms, _ := channels["sms"].(map[string]any)
+	counts, _ := sms["counts"].(map[string]any)
+	longest, _ := sms["longest"].(map[string]any)
+	if len(list) != 4 || counts["sending"] != float64(2) || !strings.Contains(fmt.Sprint(longest["body"]), "Merhaba") || r["expires_at"] == nil {
+		t.Errorf("the review: %v", r)
+	}
+	approve := func(accepted bool) string { return fmt.Sprintf(`{"review": %v, "accepted": %v}`, r["id"], accepted) }
+	b.expect("without accepting", "POST", "/api/campaigns/1/approve", approve(false), http.StatusUnprocessableEntity)
+	b.expect("another review", "POST", "/api/campaigns/1/approve", `{"review": 999, "accepted": true}`, http.StatusConflict)
+	if _, err := b.db.Exec(context.Background(), "update channel_consents set allowed = false where channel = 'sms' and address = (select phone from customers where id = 1)"); err != nil {
+		t.Fatal(err)
+	}
+	refused := b.expect("somebody has left", "POST", "/api/campaigns/1/approve", approve(true), http.StatusConflict)
+	changed, _ := refused["changed"].(map[string]any)
+	left, _ := changed["left"].([]any)
+	if len(left) != 1 || changed["left_count"] != float64(1) || changed["joined_count"] != float64(0) || !strings.Contains(fmt.Sprint(left[0]), "name:") {
+		t.Errorf("the difference: %v", refused)
+	}
+	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
+	settings := b.expect("the catalogue", "GET", "/api/catalog", "", http.StatusOK)
+	values, _ := settings["values"].(map[string]any)
+	measured, _ := settings["text"].(map[string]any)
+	if cities, _ := values["city"].([]any); len(values) != 4 || len(cities) == 0 || measured["sms"] != float64(160) || measured["subject"] != float64(80) || measured["first_name"] != "{{first_name}}" {
+		t.Errorf("the catalogue: %v", settings)
+	}
+	all := b.expect("the list", "GET", "/api/campaigns", "", http.StatusOK)
+	if entries, _ := all["campaigns"].([]any); len(entries) != 1 || !strings.Contains(fmt.Sprint(entries[0]), "status:sending") {
+		t.Errorf("the list: %v", all)
 	}
 }

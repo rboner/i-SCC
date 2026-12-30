@@ -36,6 +36,10 @@ func Sentence(s Segment, asOf time.Time) string {
 	return strings.Join(lines, "\n")
 }
 
+// ConditionSentence is the line of one condition, for a place that shows it
+// by itself. The segment it belongs to has to have passed Check.
+func ConditionSentence(c Condition, asOf time.Time) string { return conditionSentence(c, asOf) }
+
 func conditionSentence(c Condition, asOf time.Time) string {
 	switch c.Type {
 	case Attribute:

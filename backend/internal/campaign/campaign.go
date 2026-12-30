@@ -24,7 +24,6 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/content"
-	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
@@ -119,9 +118,8 @@ func draft(ctx context.Context, tx pgx.Tx, id int64) (brief string, err error) {
 // phrase whose condition is gone waits for a decision again. offer is nil
 // when it stays as it is.
 //
-// A text belongs to the audience it was written for: when the rule or the
-// offer is another one than before, the texts are no longer the campaign's.
-// When only the channels change, they stay.
+// The texts stay. When the rule or the offer is another one than they were
+// written for they are stale, and the review of the campaign says so.
 func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channels []string, offer *audience.Offer, now time.Time) (version int64, sentence string, err error) {
 	checked, problems := segment.Check(s)
 	if len(problems) > 0 {
@@ -274,131 +272,6 @@ type Approval struct {
 	Channels map[string]Counts `json:"channels"`
 }
 
-// Approve sends a campaign: in one transaction it works out who gets which
-// text, writes a row and its first message for each of them, and sets the
-// campaign to sending. Either all of that happens or none of it; the relay
-// carries the messages to the broker afterwards.
-//
-// Who is written to is decided at this moment: the rule is run as of now,
-// and an address counts when it has consent now. Consent is read once more
-// when a worker claims a row.
-//
-// everyone has to be set when the audience is every customer.
-func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Approval, error) {
-	approval := Approval{Channels: map[string]Counts{}}
-	err := within(ctx, db, func(tx pgx.Tx) error {
-		var brief, status string
-		var segmentVersion, smsVersion, emailVersion *int64
-		err := tx.QueryRow(ctx,
-			`select brief, status, current_segment_version_id, current_sms_content_version_id, current_email_content_version_id
-			 from campaigns where id = $1 for update`, id).Scan(&brief, &status, &segmentVersion, &smsVersion, &emailVersion)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return ErrNotFound
-		case err != nil:
-			return fmt.Errorf("read campaign %d: %w", id, err)
-		case status != "draft":
-			approval.Already = true
-			return written(ctx, tx, id, approval.Channels)
-		case segmentVersion == nil:
-			return invalid("the campaign has no audience yet")
-		}
-
-		reading, version, err := currentReading(ctx, tx, id, brief)
-		if err != nil {
-			return err
-		}
-		if version == 0 {
-			return invalid("the audience was written for another brief")
-		}
-		// A phrase that nobody decided about stops the campaign, also when
-		// the rest of the brief makes a rule: it would go to people the
-		// brief did not mean.
-		if open := audience.Open(reading.Phrases, reading.Segment); len(open) > 0 {
-			waiting := &Invalid{}
-			for _, p := range open {
-				waiting.Problems = append(waiting.Problems, fmt.Sprintf("the phrase %q of the brief waits for a decision", p.Text))
-			}
-			return waiting
-		}
-		if reading.Segment.Scope == segment.Filtered && reading.Segment.Rule == nil {
-			return invalid("the campaign has no audience yet")
-		}
-		channels := reading.Channels
-		// Checked again: what runs is never a rule that only the past accepted.
-		people, problems := segment.Check(reading.Segment)
-		if len(problems) > 0 {
-			return invalid("the rule of the campaign is no longer one the rule language accepts: %s", problems[0])
-		}
-		if people.Scope == segment.Everyone && !everyone {
-			return ErrEveryone
-		}
-
-		// In the order of the channels, so that a campaign without its texts
-		// is told the same thing every time.
-		current := map[string]*int64{broker.SMS: smsVersion, broker.Email: emailVersion}
-		texts := map[string]content.Text{}
-		for _, channel := range channels {
-			version := current[channel]
-			if version == nil {
-				return invalid("the campaign has no %s text yet", channel)
-			}
-			t := content.Text{Channel: channel}
-			var forThisRule bool
-			var contentStatus string
-			var subject *string
-			// A text is stale when the rule is another one than the rule it
-			// was written for. The channels of the campaign are not part of
-			// that: a channel can be switched off and on again.
-			err := tx.QueryRow(ctx,
-				`select coalesce(w.rule = cur.rule and w.offer = cur.offer, false), t.status, t.subject, t.body
-				 from content_versions t
-				 join segment_versions w on w.id = t.segment_version_id
-				 join segment_versions cur on cur.id = $2
-				 where t.id = $1`, *version, *segmentVersion).
-				Scan(&forThisRule, &contentStatus, &subject, &t.Body)
-			if err != nil {
-				return fmt.Errorf("read the %s text of campaign %d: %w", channel, id, err)
-			}
-			if !forThisRule || contentStatus != "ready" {
-				return invalid("the %s text was not written for the current audience", channel)
-			}
-			if subject != nil {
-				t.Subject = *subject
-			}
-			texts[channel] = t
-		}
-
-		ids, err := segment.Audience(ctx, tx, people, now)
-		if err != nil {
-			return fmt.Errorf("work out the audience of campaign %d: %w", id, err)
-		}
-		var recipients []delivery.Recipient
-		for _, channel := range channels {
-			counts, chosen, err := reach(ctx, tx, channel, ids)
-			if err != nil {
-				return fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)
-			}
-			approval.Channels[channel] = counts
-			// Once more, for the people of this moment: somebody with a
-			// longer name may have come to the audience since the text was
-			// written.
-			if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil {
-				return err
-			}
-			for _, p := range chosen {
-				subject, body := content.Render(texts[channel], p.name)
-				recipients = append(recipients, delivery.Recipient{CustomerID: p.customer, Channel: channel, Address: p.address, Subject: subject, Body: body})
-			}
-		}
-		if len(recipients) == 0 {
-			return ErrEmpty
-		}
-		return delivery.Enqueue(ctx, tx, id, recipients, now)
-	})
-	return approval, err
-}
-
 // person is somebody who gets a message.
 type person struct {
 	customer int64
@@ -540,9 +413,9 @@ type Status struct {
 	Brief  string `json:"brief"`
 	Status string `json:"status"`
 	// Rule is the current rule in words, and empty while there is none, or
-	// none that can be told; RuleProblem then says so. Its
-	// dates are those of the moment it is read at while the campaign is a
-	// draft, and those of the approval afterwards: the rule that was run.
+	// none that can be told; RuleProblem then says so. Its dates are those
+	// of the moment it is read at while the campaign is a draft, and those
+	// of the review that was approved afterwards: the rule that was run.
 	Rule     string   `json:"rule"`
 	Channels []string `json:"channels"`
 	// RuleProblem says why Rule is empty although the campaign has a rule:
@@ -571,21 +444,22 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}, Texts: map[string]ChannelTexts{}}
 	var rule, criteria, offer, warnings, texts []byte
 	var version *int64
-	// Every row has the moment of the approval as the time it was made.
+	// What was approved is the audience of the moment of its review.
 	var approved *time.Time
 	err := db.QueryRow(ctx,
 		`select c.brief, c.status, s.id, s.rule, s.criteria, s.offer, s.warnings, coalesce(s.channels, '{}'),
-		        (select min(d.created_at) from deliveries d where d.campaign_id = c.id),
+		        (select r.as_of from reviews r where r.campaign_id = c.id and r.approved_at is not null),
 		        coalesce((select jsonb_object_agg(by_channel.channel, by_channel.states)
 		                  from (select by_state.channel, jsonb_object_agg(by_state.state, by_state.n) as states
 		                        from (select d.channel, d.state, count(*) as n from deliveries d
 		                              where d.campaign_id = c.id group by d.channel, d.state) by_state
 		                        group by by_state.channel) by_channel), '{}'),
 		        (select jsonb_agg(jsonb_build_object('channel', t.channel, 'version', t.id, 'status', t.status, 'origin', t.origin,
-		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems) order by t.status = 'generating', t.id)
+		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems, 'stale', t.stale) order by t.status = 'generating', t.id)
 		         from (select v.*, coalesce(v.id in (c.current_sms_content_version_id, c.current_email_content_version_id), false) as current,
+		                      not coalesce(w.rule = s.rule and w.offer = s.offer, false) as stale,
 		                      row_number() over (partition by v.channel order by v.id desc) as age
-		               from content_versions v where v.campaign_id = c.id) t
+		               from content_versions v join segment_versions w on w.id = v.segment_version_id where v.campaign_id = c.id) t
 		         where t.current or t.age = 1 or t.status = 'generating')
 		 from campaigns c
 		 left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1`, id).
@@ -614,7 +488,7 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 	}
 	seen := view(reading, asOf)
 	if s.RuleProblem != "" {
-		seen.Rule = ""
+		seen.Rule, seen.Conditions = "", map[string]string{}
 	}
 	s.Version, s.Rule, s.Audience = *version, seen.Rule, &seen
 	return s, addTexts(&s, texts, reading.Offer, now)

@@ -1279,7 +1279,11 @@ func TestFromTheAPIToTheProvider(t *testing.T) {
 	if err != nil || !strings.Contains(string(written), "event: final") || !strings.Contains(string(written), "BAHAR20") {
 		t.Fatalf("the SMS: %s, %v", written, err)
 	}
-	if status, answer := ask(t, "POST", api+"/api/campaigns/1/approve", `{"everyone": true}`); status != http.StatusOK {
+	status, review := ask(t, "POST", api+"/api/campaigns/1/review", `{"everyone": true}`)
+	if status != http.StatusCreated {
+		t.Fatalf("the review: status %d, %v", status, review)
+	}
+	if status, answer := ask(t, "POST", api+"/api/campaigns/1/approve", fmt.Sprintf(`{"review": %v, "accepted": true}`, review["id"])); status != http.StatusOK {
 		t.Fatalf("the approval: status %d, %v", status, answer)
 	}
 	var campaign map[string]any
