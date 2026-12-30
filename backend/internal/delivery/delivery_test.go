@@ -1154,3 +1154,27 @@ func TestALookAtAMessage(t *testing.T) {
 	finish(t, conn, ids[1], mail.Token, Result{Kind: Accepted}, t0)
 	look("a row that was sent", Message{DeliveryID: ids[1], AttemptNo: 1}, true, false)
 }
+
+// An error ends in a log, and a log is no place for a phone number or an
+// e-mail address: an error of Enqueue names the customer.
+func TestAnErrorOfEnqueueNamesNoAddress(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// The same address twice, which the table does not take.
+	twice := []Recipient{
+		{CustomerID: 1, Channel: broker.SMS, Address: phone, Body: "hello"},
+		{CustomerID: 1, Channel: broker.SMS, Address: phone, Body: "hello"},
+	}
+	err = Enqueue(ctx, tx, campaign, twice, t0)
+	if err == nil {
+		t.Fatal("an address was enqueued twice for one campaign")
+	}
+	if said := err.Error(); strings.Contains(said, phone) || !strings.Contains(said, "customer 1") {
+		t.Errorf("the error is %q, want the customer and not the address", said)
+	}
+}

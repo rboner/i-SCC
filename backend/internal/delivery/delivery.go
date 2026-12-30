@@ -113,7 +113,8 @@ func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, recipients []Reci
 			 values ($1, $2, $3, $4, $5, $6, $7, $7) returning id::text`,
 			campaignID, r.CustomerID, r.Channel, r.Address, subject, r.Body, now).Scan(&id)
 		if err != nil {
-			return fmt.Errorf("add the delivery for %s %s: %w", r.Channel, r.Address, err)
+			// The customer, not the address: an error ends in a log.
+			return fmt.Errorf("add the %s delivery of customer %d: %w", r.Channel, r.CustomerID, err)
 		}
 		message := Message{DeliveryID: id, Channel: r.Channel, AttemptNo: 1}
 		if err := publish(ctx, tx, id, broker.Exchange, broker.SendQueue(r.Channel), message, nil); err != nil {

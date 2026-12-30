@@ -264,6 +264,46 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	}
 }
 
+// between is a connection on which something happens before the second
+// question it is asked.
+type between struct {
+	*pgx.Conn
+	asked int
+	then  func()
+}
+
+func (b *between) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	b.asked++
+	if b.asked == 2 {
+		b.then()
+	}
+	return b.Conn.QueryRow(ctx, sql, args...)
+}
+
+// A campaign is read as it is at one moment. With one question for the
+// campaign and another for its rows, an approval between the two would give
+// a draft that has rows, which no campaign ever is.
+func TestACampaignIsReadAtOneMoment(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	reader := &between{Conn: conn, then: func() {
+		if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	status, err := campaign.Read(ctx, reader, id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "draft" || len(status.Deliveries) != 0 {
+		t.Errorf("a campaign that was approved while it was read: status %q with the rows %v, want a draft without rows or an approved campaign with them", status.Status, status.Deliveries)
+	}
+	if reader.asked != 1 {
+		t.Errorf("the database was asked %d times for one campaign, want once", reader.asked)
+	}
+}
+
 // held locks the row of a campaign, as a request that is in the middle of
 // its transaction does, and returns what lets it go.
 func held(t *testing.T, conn *pgx.Conn, id int64) (release func()) {
@@ -535,8 +575,10 @@ func TestWhatAnApprovalRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Without either text it is told the same thing every time: the first
-	// of its channels that has none.
-	for range 30 {
+	// of its channels that has none. Two hundred times, because the order of
+	// a Go map is not even: of two entries, the one written first comes first
+	// seven times in eight, and thirty tries can all look right by chance.
+	for range 200 {
 		if _, err := campaign.Approve(ctx, conn, bare, false, now); !wrong(err) || !strings.Contains(err.Error(), "sms") {
 			t.Fatalf("a campaign without its texts: %v, want the word that the SMS text is missing", err)
 		}
@@ -581,6 +623,14 @@ func TestWhatAnApprovalRefuses(t *testing.T) {
 	}
 	if _, err := campaign.Approve(ctx, conn, gone, false, now); !wrong(err) || !strings.Contains(err.Error(), "no longer") {
 		t.Errorf("a stored rule with a value the catalogue does not have: %v", err)
+	}
+	// Reading it says the same, and does not give "no rule" for a rule that
+	// cannot be told.
+	if status, err := campaign.Read(ctx, conn, gone, now); err != nil || status.Rule != "" || !strings.Contains(status.RuleProblem, "Atlantis") {
+		t.Errorf("reading a campaign with such a rule: %+v, %v, want the word about the value", status, err)
+	}
+	if status, err := campaign.Read(ctx, conn, stale, now); err != nil || status.Rule == "" || status.RuleProblem != "" {
+		t.Errorf("reading a campaign whose rule is in order: %+v, %v", status, err)
 	}
 
 	// A version without a rule: an audience that could not be built.
