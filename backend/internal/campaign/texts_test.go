@@ -364,7 +364,7 @@ func TestWhatAnSMSIsChargedAs(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := withAudience(t, conn)
-	if _, err := conn.Exec(ctx, "update customers set first_name = $1 where id = 4", strings.Repeat("Ü", 30)); err != nil {
+	if _, err := conn.Exec(ctx, "update customers set first_name = $1 where id = 4", strings.Repeat("ş", 30)); err != nil {
 		t.Fatal(err)
 	}
 	// 130 letters with the neutral name are two parts, and 142 are three.

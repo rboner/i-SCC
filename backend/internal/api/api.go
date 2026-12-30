@@ -91,7 +91,7 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	// request that only reads.
 	guard := http.NewCrossOriginProtection()
 	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		answer(w, http.StatusForbidden, map[string]string{"error": "a request that a page of another site sends is not taken"})
+		refuse(w, http.StatusForbidden, "other_site", "a request that a page of another site sends is not taken")
 	}))
 	guarded := guard.Handler(mux)
 
@@ -111,7 +111,7 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 		// process, under whatever name it knows it by, and tell nothing
 		// about a campaign or a customer.
 		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && r.URL.Path != "/metrics" && !served[hostname(r.Host)] {
-			answer(w, http.StatusForbidden, map[string]string{"error": "the API is not served under the name this request was sent to"})
+			refuse(w, http.StatusForbidden, "other_name", "the API is not served under the name this request was sent to")
 			return
 		}
 		guarded.ServeHTTP(w, r)
@@ -232,7 +232,7 @@ func (s *Server) dropPhrase(w http.ResponseWriter, r *http.Request) {
 	}
 	index, err := strconv.Atoi(r.PathValue("index"))
 	if err != nil {
-		answer(w, http.StatusNotFound, map[string]string{"error": "there is no such phrase"})
+		refuse(w, http.StatusNotFound, "not_found", "there is no such phrase")
 		return
 	}
 	var request struct {
@@ -387,7 +387,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if err := s.ready(ctx); err != nil {
-		answer(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		refuse(w, http.StatusServiceUnavailable, "not_ready", err.Error())
 		return
 	}
 	answer(w, http.StatusOK, map[string]string{"status": "ready"})
@@ -398,7 +398,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) id(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		answer(w, http.StatusNotFound, map[string]string{"error": campaign.ErrNotFound.Error()})
+		refuse(w, http.StatusNotFound, "not_found", campaign.ErrNotFound.Error())
 		return 0, false
 	}
 	return id, true
@@ -411,13 +411,13 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBody))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(v); err != nil {
-		answer(w, http.StatusBadRequest, map[string]string{"error": "the body of the request cannot be read: " + err.Error()})
+		refuse(w, http.StatusBadRequest, "unreadable", "the body of the request cannot be read: "+err.Error())
 		return false
 	}
 	// Only the end of the body may follow. More says nothing about that: it
 	// is false before a brace or a bracket too, and when reading fails.
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		answer(w, http.StatusBadRequest, map[string]string{"error": "the body of the request holds more than one JSON value"})
+		refuse(w, http.StatusBadRequest, "unreadable", "the body of the request holds more than one JSON value")
 		return false
 	}
 	return true
@@ -433,7 +433,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var status *llm.StatusError
 	var changed *campaign.Changed
 	conflict := func(code string) {
-		answer(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": code})
+		refuse(w, http.StatusConflict, code, err.Error())
 	}
 	notYet := func(code string) {
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "code": code, "problems": []string{err.Error()}})
@@ -445,7 +445,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &invalid):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "code": "invalid", "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
-		answer(w, http.StatusNotFound, map[string]string{"error": err.Error(), "code": "not_found"})
+		refuse(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, campaign.ErrApproved):
 		conflict("approved")
 	case errors.Is(err, campaign.ErrMoved):
@@ -464,17 +464,23 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		// The caller went away, or the server is stopping, and what was
 		// under way was given up. That is no fault, and nobody reads the answer.
 		s.log.Info("a request was given up", "method", r.Method, "path", r.URL.Path, "error", r.Context().Err())
-		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the request was given up", "code": "given_up"})
+		refuse(w, http.StatusServiceUnavailable, "given_up", "the request was given up")
 	case errors.As(err, &noAnswer) && errors.As(err, &status) && (status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden):
 		s.log.Error("Claude does not take the key", "method", r.Method, "path", r.URL.Path, "error", err)
-		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude does not take the key of this server; to try again does not help", "code": "key_refused"})
+		refuse(w, http.StatusBadGateway, "key_refused", "Claude does not take the key of this server; to try again does not help")
 	case errors.As(err, &noAnswer):
 		s.log.Error("Claude did not answer", "method", r.Method, "path", r.URL.Path, "error", err)
-		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude did not answer; try again in a moment", "code": "no_answer"})
+		refuse(w, http.StatusBadGateway, "no_answer", "Claude did not answer; try again in a moment")
 	default:
 		s.log.Error("a request failed", "method", r.Method, "path", r.URL.Path, "error", err)
-		answer(w, http.StatusInternalServerError, map[string]string{"error": "the request failed; the log of the server says why", "code": "failed"})
+		refuse(w, http.StatusInternalServerError, "failed", "the request failed; the log of the server says why")
 	}
+}
+
+// refuse answers with an error: a sentence for a person, and one word for a
+// page or a program to go by.
+func refuse(w http.ResponseWriter, status int, code, sentence string) {
+	answer(w, status, map[string]string{"error": sentence, "code": code})
 }
 
 func answer(w http.ResponseWriter, status int, body any) {

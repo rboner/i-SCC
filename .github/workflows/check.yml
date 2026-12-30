@@ -13,7 +13,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # It took ten minutes on 2026-12-30. The limit is for a run that hangs.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,5 +22,14 @@ jobs:
           persist-credentials: false
       - name: make check (includes the secret scan)
         run: make check
+
+  # By itself, so that it neither waits for the tests nor is cut off by them.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: make audit (known vulnerabilities in Go modules)
         run: make audit

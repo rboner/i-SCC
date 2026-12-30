@@ -82,12 +82,11 @@ func TestAnApprovalOfSomethingElse(t *testing.T) {
 		}
 	}
 	for _, c := range []struct {
-		what               string
-		change, undo       func(id int64)
-		left, joined       []string
-		texts              int
-		edited             bool
-		leftMore, joinMore int
+		what         string
+		change, undo func(id int64)
+		left, joined []string
+		texts        int
+		edited       bool
 	}{
 		{what: "a consent is taken back", left: []string{"4 Deniz D sms"},
 			change: func(int64) { do("update channel_consents set allowed = false where address = '905321110004'") },
@@ -166,6 +165,79 @@ func TestAnApprovalOfSomethingElse(t *testing.T) {
 			do("delete from deliveries")
 			do("update reviews set approved_at = null")
 		}
+	}
+}
+
+// Nobody edited anything, and a text no longer fits: a name grew. That is a
+// difference and says what differs. The next review says what is wrong.
+func TestANameThatGrewIsADifference(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	tight := strings.Repeat("a", content.Budget(broker.SMS)-20) + content.FirstName
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", tight, now); err != nil {
+		t.Fatal(err)
+	}
+	r := review(t, conn, id)
+	if _, err := conn.Exec(ctx, "update customers set first_name = $1 where id = 4", strings.Repeat("Ü", 30)); err != nil {
+		t.Fatal(err)
+	}
+	var changed *campaign.Changed
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); !errors.As(err, &changed) || changed.Texts != 1 || changed.LeftCount != 0 || changed.JoinedCount != 0 || changed.Edited {
+		t.Errorf("want one other text and nothing else, got %+v: %v", changed, err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, id, false, now); !strings.Contains(problem(err), "1 alıcıda") {
+		t.Errorf("the next review: %v", err)
+	}
+}
+
+// Many people have left. The error names twenty of them and counts all.
+func TestADifferenceOfManyPeople(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	for _, sql := range []string{
+		"insert into customers (id, first_name, last_name, birth_date, language, loyalty_tier, city, phone) select n, 'Ad', 'S', '1990-01-01', 'tr', 'standard', '" + here + "', '9053212' || n from generate_series(10001, 10025) n",
+		"insert into channel_consents (channel, address, allowed) select 'sms', '9053212' || n, true from generate_series(10001, 10025) n",
+	} {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := ready(t, conn)
+	r := review(t, conn, id)
+	if n := r.Channels[broker.SMS].Counts.Sending; n != 28 {
+		t.Fatalf("%d SMS, want 28", n)
+	}
+	if _, err := conn.Exec(ctx, "update channel_consents set allowed = false where channel = 'sms'"); err != nil {
+		t.Fatal(err)
+	}
+	var changed *campaign.Changed
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); !errors.As(err, &changed) || len(changed.Left) != 20 || changed.LeftCount != 28 || changed.JoinedCount != 0 {
+		t.Errorf("%+v: %v", changed, err)
+	}
+}
+
+// A campaign that was approved before there were reviews has its rows and no
+// review. Its rule keeps the dates of that moment.
+func TestACampaignFromBeforeTheReviewsKeepsItsDates(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	days := 30
+	quiet := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+		{ID: "c1", Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: &days}}}}
+	if _, _, err := campaign.SetSegment(ctx, conn, id, quiet, both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := approve(ctx, conn, id, true, now); err != nil {
+		t.Fatal(err)
+	}
+	want := look(t, conn, id, now).Rule
+	if _, err := conn.Exec(ctx, "delete from reviews"); err != nil {
+		t.Fatal(err)
+	}
+	if got := look(t, conn, id, now.AddDate(0, 0, 100)).Rule; got != want || !strings.Contains(got, "2026") {
+		t.Errorf("a hundred days later the rule is\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -389,6 +461,17 @@ func TestTheReachOfAnAudience(t *testing.T) {
 	if r.Matched != 5 || !strings.Contains(r.Conditions["c1"].Note, "neredeyse tamamı") {
 		t.Errorf("everybody because of one: %+v", r)
 	}
+	// Every customer: there is no condition to say anything about.
+	if _, _, err := campaign.SetSegment(ctx, conn, id, segment.Segment{Scope: segment.Everyone}, both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if r, err = campaign.ReadReach(ctx, conn, id, now); err != nil || r.Matched != 7 || r.Conditions == nil || len(r.Conditions) != 0 || r.Channels[broker.SMS].Matched != 7 {
+		t.Errorf("everyone: %+v, %v", r, err)
+	}
+	// The page shows for "everyone" what it shows for a condition.
+	if v := look(t, conn, id, now).Audience; v == nil || v.Conditions[audience.EveryoneID] != "Bütün müşteriler." {
+		t.Errorf("the words for everyone: %+v", v)
+	}
 	if _, err := campaign.ReadReach(ctx, conn, 999, now); !errors.Is(err, campaign.ErrNotFound) {
 		t.Errorf("a campaign that does not exist: %v", err)
 	}
@@ -410,6 +493,13 @@ func TestTheListOfCampaigns(t *testing.T) {
 	all, err := campaign.List(ctx, conn)
 	if err != nil || len(all) != 2 || all[0].ID != second || all[0].Brief != brief || all[0].Status != "draft" || all[1].ID != first || all[1].Status != "sending" || all[1].Planned != 6 || all[1].CreatedAt.IsZero() {
 		t.Errorf("%+v, %v", all, err)
+	}
+	// Of more than a hundred it has the newest hundred.
+	if _, err := conn.Exec(ctx, "insert into campaigns (brief) select 'one more' from generate_series(1, 100)"); err != nil {
+		t.Fatal(err)
+	}
+	if all, err = campaign.List(ctx, conn); err != nil || len(all) != 100 || all[99].ID != second+1 {
+		t.Errorf("%d campaigns, %v", len(all), err)
 	}
 }
 

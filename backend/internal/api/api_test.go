@@ -245,6 +245,11 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 		{"a path that is none", "GET", "/api/customers", ``, http.StatusNotFound},
 	} {
 		answer := b.expect(c.what, c.method, c.path, c.body, c.status)
+		// The router itself answers for a path or a method that is none.
+		code := map[int]string{http.StatusBadRequest: "unreadable", http.StatusNotFound: "not_found", http.StatusUnprocessableEntity: "invalid"}[c.status]
+		if answer != nil && answer["code"] != code {
+			t.Errorf("%s: the code is %v, want %q: %v", c.what, answer["code"], code, answer)
+		}
 		if c.status == http.StatusUnprocessableEntity {
 			if problems, _ := answer["problems"].([]any); len(problems) == 0 {
 				t.Errorf("%s: the answer does not say what is wrong: %v", c.what, answer)
@@ -291,7 +296,7 @@ func TestARequestFromAnotherSiteIsRefused(t *testing.T) {
 		{"a rule", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"]}`, []string{"Sec-Fetch-Site", "cross-site"}},
 	} {
 		status, answer := b.call(c.method, c.path, c.body, c.headers...)
-		if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" {
+		if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" || answer["code"] != "other_site" {
 			t.Errorf("%s from another site: status %d with %v, want 403 and a word about it", c.what, status, answer)
 		}
 	}
@@ -334,7 +339,7 @@ func TestARequestSentToAnotherNameIsRefused(t *testing.T) {
 			{"a path that is none", "GET", "/", ``},
 		} {
 			status, answer := b.call(c.method, c.path, c.body, "Host", host, "Origin", "http://"+host)
-			if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" {
+			if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" || answer["code"] != "other_name" {
 				t.Errorf("%s, sent to %s: status %d with %v, want 403 and a word about it", c.what, host, status, answer)
 			}
 		}
@@ -390,6 +395,7 @@ func TestAFaultOfTheServerIsLoggedAndNotTold(t *testing.T) {
 	if told, _ := answer["error"].(string); strings.Contains(told, "campaigns") || told == "" {
 		t.Errorf("the answer tells the caller about the inside: %v", answer)
 	}
+	b.code(answer, "failed")
 	if said := b.log.String(); !strings.Contains(said, "campaigns") || !strings.Contains(said, "/api/campaigns") {
 		t.Errorf("the log does not say what failed: %q", said)
 	}
@@ -414,6 +420,7 @@ func TestHealthAndReadiness(t *testing.T) {
 	if told, _ := answer["error"].(string); !strings.Contains(told, "the broker") {
 		t.Errorf("the answer does not say what is missing: %v", answer)
 	}
+	b.code(answer, "not_ready")
 	b.expect("up, although not ready", "GET", "/healthz", "", http.StatusOK)
 }
 
