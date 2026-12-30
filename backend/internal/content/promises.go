@@ -118,6 +118,9 @@ func promised(text string, offer audience.Offer) []Warning {
 // same way: what is the same in both has to look the same. Neither has its
 // amounts and days any more, nor a gift that is only the discount.
 func inWords(text string) string {
+	// A # that is there already, "#hediyeniz" or one that Compare has put in
+	// the place of a telephone number, is no amount.
+	text = strings.ReplaceAll(text, "#", ",")
 	text = ownGift.ReplaceAllStringFunc(audience.WithoutAmounts(text), func(found string) string {
 		if strings.Contains(strings.ToLower(found), " çek") {
 			return found // a voucher is something else than the discount

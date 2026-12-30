@@ -42,7 +42,7 @@ var (
 
 var (
 	// polite are words in front of people that do not say which ones.
-	polite = words("sadece yalnızca yalnız tek değerli sevgili kıymetli siz sizin")
+	polite = words("sadece yalnızca yalnız tek değerli sevgili kıymetli sayın siz sizin")
 	// allOfThem are the words that stand for everybody.
 	allOfThem = words("herkes tüm bütün")
 	// joins stand between two groups of one phrase: "silver ve gold üyelere".

@@ -519,6 +519,7 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		// Only addressed, behind a means, a time or an amount.
 		{"Konya'daki SMS ile müşterilerimize", []Phrase{as(RoleChannel, "SMS ile müşterilerimize")}, ""},
 		{"Konya'daki SMS ile değerli müşterilerimize", []Phrase{as(RoleChannel, "SMS ile değerli müşterilerimize")}, ""},
+		{"Konya'daki. Sayın müşterilerimiz diye başlasın", []Phrase{as(RoleTone, "Sayın müşterilerimiz diye başlasın")}, ""},
 		{"Konya'daki yılbaşında değerli müşterilerimize %20", []Phrase{as(RoleOffer, "yılbaşında değerli müşterilerimize %20")}, ""},
 		{"Konya'daki yılbaşında müşterilerimize %20", []Phrase{as(RoleOffer, "yılbaşında müşterilerimize %20")}, ""},
 		{"Konya'daki 31 Aralık'a kadar üyelerimize %20", []Phrase{as(RoleOffer, "31 Aralık'a kadar üyelerimize %20")}, ""},

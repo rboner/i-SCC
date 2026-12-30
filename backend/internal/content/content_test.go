@@ -258,6 +258,8 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"100 TL hediye çeki", audience.Offer{Discount: "100 TL"}, []string{NotOffered + " hediye çeki"}},
 		{"%20 indirim", audience.Offer{Discount: "%20 indirim ve kahve hediye"}, []string{OfferLeft + " hediye"}},
 		{"14 Şubat hediyemiz sizi bekliyor", audience.Offer{Ends: "14 Şubat"}, []string{NotOffered + " hediyemiz"}},
+		{"Tel: 0850 123 45 67 hediyeniz hazır", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67", NotOffered + " hediyeniz"}},
+		{"#hediyeniz hazır", audience.Offer{}, []string{NotOffered + " hediyeniz"}},
 		{"KIS20 hediyemiz sizi bekliyor", audience.Offer{Code: "KIS20"}, []string{NotOffered + " hediyemiz"}},
 		{"%20 indirim", audience.Offer{Discount: "%20 indirim ve hediye kahve"}, []string{OfferLeft + " hediye"}},
 		{"%20 indirim, kahve hediye", audience.Offer{Discount: "%20 indirim ve kahve hediye"}, nil},
