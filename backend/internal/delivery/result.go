@@ -110,7 +110,11 @@ type attempt struct {
 // end moves the row out of sending. This is the one place that decides which
 // state follows, for a result of a call and for a lease that ran out alike.
 func (a attempt) end(ctx context.Context, tx pgx.Tx, r Result, now time.Time, b Backoff) error {
-	r.Error = text(r.Error)
+	if r.Error = text(r.Error); r.Error == "" && r.Kind != Accepted {
+		// Without a word of its own the row would keep the reason of the call
+		// before.
+		r.Error = r.Kind
+	}
 	calls := a.attempts + 1
 	switch r.Kind {
 	case Accepted:
