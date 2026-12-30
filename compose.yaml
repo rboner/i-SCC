@@ -50,7 +50,11 @@ services:
 
   # Runs once and exits: brings the database to the schema of this build.
   migrate:
-    build: ./backend
+    build: &image
+      context: ./backend
+      additional_contexts:
+        # The page is built into the same image: see backend/Dockerfile.
+        frontend: ./frontend
     # Build on every start. Without this Compose builds only when it has no
     # image, and after a change to the source the old binary would run.
     pull_policy: build
@@ -65,7 +69,7 @@ services:
   # Runs once after migrate and exits: fills an empty database with made-up
   # customers. On a database that has customers it changes nothing.
   seed:
-    build: ./backend
+    build: *image
     pull_policy: build
     command: ["seed"]
     environment:
@@ -78,7 +82,7 @@ services:
   # The HTTP API. It writes to PostgreSQL only; the workers carry on from
   # there. On this machine it is at http://localhost:8080.
   api:
-    build: ./backend
+    build: *image
     pull_policy: build
     command: ["api"]
     environment:
@@ -114,7 +118,7 @@ services:
   # run with the others: `make eval` starts it, for one run. It works in a
   # database of its own and touches nothing of the application.
   eval:
-    build: ./backend
+    build: *image
     pull_policy: build
     command: ["eval"]
     profiles: ["eval"]
@@ -138,7 +142,7 @@ services:
   # Stands in for the Claude API. It speaks the same HTTP and knows a small
   # vocabulary, which the README lists.
   llm-mock:
-    build: ./backend
+    build: *image
     pull_policy: build
     command: ["llm-mock"]
     restart: unless-stopped
@@ -148,7 +152,7 @@ services:
   # goes. A worker that loses the broker or cannot go on ends, and is started
   # again.
   worker:
-    build: ./backend
+    build: *image
     pull_policy: build
     command: ["worker"]
     environment:
@@ -184,7 +188,7 @@ services:
   # with the others: `make reconcile CAMPAIGN=1` starts it, for one run. It
   # reads and changes nothing, and is the only service that sees both sides.
   reconcile:
-    build: ./backend
+    build: *image
     pull_policy: build
     command: ["reconcile"]
     profiles: ["reconcile"]
@@ -216,7 +220,7 @@ services:
   # The mock of the SMS and e-mail provider. docs/provider-contract.md says
   # what the sending code may rely on. It publishes no port.
   provider:
-    build: ./backend
+    build: *image
     pull_policy: build
     command: ["provider"]
     environment:
