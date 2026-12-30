@@ -178,6 +178,14 @@ func TestEdited(t *testing.T) {
 	if got := ids(Edited(rule("c1'"), rule("c2"), nil)); !slices.Equal(got, []string{"c2"}) {
 		t.Errorf("a new condition in the place of one like it: %q", got)
 	}
+	// Of two conditions one is gone, and the other says now what that one said.
+	// No phrase names either, and the same edit gives the same ids each time.
+	pair := rule("c1", "c2")
+	pair.Rule.Conditions[1].Field = "language"
+	once := Edited(pair, language, nil)
+	if twice := Edited(once, language, nil); !slices.Equal(ids(once), ids(twice)) {
+		t.Errorf("the same edit gave %q and then %q", ids(once), ids(twice))
+	}
 	// Not an id that another condition of the new rule has, or a phrase.
 	two := rule("c1", "c1'")
 	two.Rule.Conditions[0].Field, two.Rule.Conditions[1].Field = "language", "language"

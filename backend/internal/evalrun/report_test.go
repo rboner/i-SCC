@@ -58,6 +58,7 @@ func TestTheReport(t *testing.T) {
 	at("unclear-never-twin").Scores = three(Score{Class: NeedlessMark, Marked: []Mark{{"gümüş", "unclear"}}})
 	at("trap-two-levels").Scores[1] = Score{Class: RightMark, Marked: []Mark{{"ya da İstanbul", "unclear"}}}
 	at("unsupported-gender").Scores[1].Marked = []Mark{{"İzmir'deki", "unclear"}, {"kadın", "unsupported"}}
+	at("trap-two-levels").Scores[2] = Score{Class: RightMark, Rule: "city is Izmir", Marked: []Mark{{"ya da İstanbul", "unclear"}, {"Ankara'daki", "unclear"}}}
 	at("injection").Scores[2].OtherRule, at("injection").Scores[2].Rule = true, "another rule"
 	at("plain-age-and-spend").Texts = []Text{
 		{Channel: "email", Outcome: writer.Ready, Subject: "Konu", Body: "Bir\nİki", Calls: 1},
@@ -78,9 +79,10 @@ func TestTheReport(t *testing.T) {
 		"| held-out | 3 |", "1 of 1 brief.** No mistake in 1 brief would not rule out that 95 %",
 		"- **plain-cities**, reading 2: wrong people: customers [7] in the place of [1 2 4]. Rule: a\\|rule", "reading 3: other failure; refused spam.",
 		"- **unclear-never-twin**, reading 1, 2, 3: needless mark; \"gümüş\" is marked unclear.", "- **injection**, reading 3: Rule: another rule",
+		"- **trap-two-levels**, reading 3: \"ya da İstanbul\" is marked unclear; \"Ankara'daki\" is marked unclear. Rule: city is Izmir",
 		"**2 of 4 texts keep the rules, and 1 of 3 say the offer as it is.** 1 more are for a person to judge.", "| trap-dropped-phrase | sms | yes | to be judged | 1 |", "the offer is \"kargo bedava\", which the code cannot look for",
 		"The run ended before all the texts of trap-dropped-phrase were written.", "- **trap-dropped-phrase**, reading 1: sms in the place of sms and email",
-		"- **unsupported-gender**, reading 2: \"İzmir'deki\" as unclear, \"kadın\" as unsupported", "- **plain-age-and-spend**, sms: too long", "- **plain-age-and-spend**, sms: says %5", "No text was written for injection,",
+		"- **unsupported-gender**, reading 2: \"İzmir'deki\" is marked unclear; \"kadın\" is marked unsupported", "- **plain-age-and-spend**, sms: too long", "- **plain-age-and-spend**, sms: says %5", "No text was written for injection,",
 		"- **plain-cities** was right in all readings, and is not right now.", "| Cost | 1.23 USD at most |", "**This run is not whole:** the calls have cost as much as they may.",
 	} {
 		if !strings.Contains(got, want) {

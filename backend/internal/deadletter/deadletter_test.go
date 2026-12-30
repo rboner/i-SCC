@@ -165,6 +165,20 @@ func TestClearAnEmptyQueue(t *testing.T) {
 	}
 }
 
+// Letters that cannot be read ask the database nothing, and end with the
+// command all the same.
+func TestAClearingThatIsStoppedDropsNothingMore(t *testing.T) {
+	b := start(t)
+	b.put("{")
+	b.depth(1)
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	if done, err := Clear(ctx, b.conn, b.db, broker.SMS, silent); !errors.Is(err, context.Canceled) || done != (Cleared{}) {
+		t.Errorf("%+v, %v; want nothing dropped", done, err)
+	}
+	b.depth(1)
+}
+
 // broken is a database that is lost after some looks.
 type broken struct {
 	delivery.Reader

@@ -275,6 +275,24 @@ func TestAConditionThatCannotBeWritten(t *testing.T) {
 			t.Errorf("%s: %s, %v; want the correction refused", what, result.Outcome, err)
 		}
 	}
+
+	// The phrase is misquoted as well, and is not found by its words. Quoted
+	// right, it may have a condition that can be written, or none. When it has
+	// none, or is not there at all, no other condition comes in its place.
+	misquoted := written(t, "filtered", all(konya, long), p("Konya'daki", "c1"), p("son 2 yılda alışveriş yapanlarra", "c3"))
+	for what, c := range map[string]struct {
+		second answer
+		want   Outcome
+	}{
+		"quoted right, with a condition": {written(t, "filtered", all(konya, strings.Replace(long, "730", "365", 1)), p("Konya'daki", "c1"), p("son 2 yılda alışveriş yapanlara", "c3")), Ready},
+		"quoted right, and unsupported":  {written(t, "filtered", all(konya), p("Konya'daki", "c1"), open("son 2 yılda alışveriş yapanlara")), NeedsDecision},
+		"another condition in its place": {written(t, "filtered", all(konya, silver), p("Konya'daki", "c1", "c2"), open("son 2 yılda alışveriş yapanlara")), Unusable},
+		"the same, without the phrase":   {written(t, "filtered", all(konya, silver), p("Konya'daki", "c1", "c2")), Unusable},
+	} {
+		if result, _, _, err := understand(t, about, text(t, misquoted), text(t, c.second)); err != nil || result.Outcome != c.want {
+			t.Errorf("misquoted, then %s: %s, %q, %v; want %s", what, result.Outcome, result.Problems, err, c.want)
+		}
+	}
 }
 
 // The room that one mistake makes is for its own phrase: another one, whose

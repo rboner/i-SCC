@@ -232,12 +232,19 @@ func (c *correction) allGaveUp(id string) bool {
 		if !slices.Contains(p.ConditionIDs, id) {
 			continue
 		}
-		if !c.gaveUp[i] {
+		if !c.gaveUp[i] && (!c.misread[i] || !c.leftOpen(p)) {
 			return false
 		}
 		asked = true
 	}
 	return asked
+}
+
+// leftOpen says whether a phrase that was misquoted, and so is not found by its
+// words, has no condition in the second answer: it is open there, or gone.
+func (c *correction) leftOpen(p Phrase) bool {
+	at := closest(p, c.rest)
+	return at < 0 || c.rest[at].Verdict != Mapped && len(c.rest[at].ConditionIDs) == 0
 }
 
 // says is a phrase in one line, to be compared with another: its letters, how
