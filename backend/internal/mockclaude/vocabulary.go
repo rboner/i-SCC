@@ -111,10 +111,11 @@ const (
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
 	who    = `(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`
+	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
 var (
-	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*(?: \p{L}+){0,3}? (?:almayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
+	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*(?: \p{L}+){0,3}? (?:almayan|yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
 	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
@@ -123,11 +124,11 @@ var (
 	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca\p{L}+` + who)
 	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // how a verb says that it did not happen
 	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
-	offerWords    = regexp.MustCompile(`(?i)(?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?`)
+	offerWords    = regexp.MustCompile(`(?i)((?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
 	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
-	toneWords     = regexp.MustCompile(`(?i)(?:samimi|resmi|nazik|eğlenceli|kısa) bir (?:dil|ton|üslup)\p{L}*`)
+	toneWords     = regexp.MustCompile(`(?i)` + manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
 	signalWords   = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
 	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
@@ -272,7 +273,7 @@ func readBrief(brief string) string {
 	}
 	add(codeWords, func(m []string) (found, bool) { return keep(&code, m[1]) })
 	add(endWords, func(m []string) (found, bool) { return keep(&ends, m[1]) })
-	add(offerWords, func(m []string) (found, bool) { return keep(&discount, m[0]) })
+	add(offerWords, func(m []string) (found, bool) { return keep(&discount, m[1]) })
 	var channels []string
 	add(channelWords, func(m []string) (found, bool) {
 		channel := "email"
