@@ -1580,6 +1580,15 @@ func TestCallsDoNotGoTogetherAfterTheDatabaseWaited(t *testing.T) {
 			cfg := quick()
 			kind.rate(&cfg, perSecond, 1000)
 			kind.handlers(&cfg, messages, 1)
+			// A connection for each claim that waits. A pool has as many as the
+			// machine has processors, and four at least, if nothing is said.
+			many := b.db.Config()
+			many.MaxConns = messages + 4
+			wide, err := pgxpool.NewWithConfig(ctx, many)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(wide.Close)
 			// Reading is allowed, and a claim is not.
 			tx, err := b.db.Begin(ctx)
 			if err != nil {
@@ -1589,7 +1598,7 @@ func TestCallsDoNotGoTogetherAfterTheDatabaseWaited(t *testing.T) {
 			if _, err := tx.Exec(ctx, "lock table deliveries in exclusive mode"); err != nil {
 				t.Fatal(err)
 			}
-			b.run(cfg, nil)
+			b.run(cfg, wide)
 			eventually(t, 5*time.Second, "every claim waits", func() bool {
 				var waiting int
 				if err := b.db.QueryRow(ctx, "select count(*) from pg_locks where relation = 'deliveries'::regclass and not granted").Scan(&waiting); err != nil {

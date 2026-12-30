@@ -354,10 +354,12 @@ func CartPairDays(r *Rule) int {
 		}
 		added = added || (c.Event == CartAdd && c.Operator == Happened)
 		if c.Event == Purchase && c.Operator == NotHappened {
-			days = max(days, DefaultWindowDays)
+			// Of two windows the longer one leaves out more people.
+			window := DefaultWindowDays
 			if c.WithinDays != nil {
-				days = *c.WithinDays
+				window = *c.WithinDays
 			}
+			days = max(days, window)
 		}
 	}
 	if !added {

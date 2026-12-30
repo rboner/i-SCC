@@ -397,3 +397,27 @@ func TestWindowStart(t *testing.T) {
 		}
 	}
 }
+
+// The window that a cart pair is told with is the longer one of two, in
+// whichever order they stand.
+func TestTheWindowOfACartPair(t *testing.T) {
+	bought := func(id string, within *int) Condition {
+		return Condition{ID: id, Type: Event, Event: Purchase, Operator: NotHappened, WithinDays: within}
+	}
+	cart := Condition{ID: "c1", Type: Event, Event: CartAdd, Operator: Happened, WithinDays: days(20)}
+	for what, c := range map[string]struct {
+		conditions []Condition
+		want       int
+	}{
+		"one":               {[]Condition{cart, bought("c2", days(7))}, 7},
+		"the longer first":  {[]Condition{cart, bought("c2", days(60)), bought("c3", days(10))}, 60},
+		"the shorter first": {[]Condition{cart, bought("c2", days(10)), bought("c3", days(60))}, 60},
+		"none is named":     {[]Condition{cart, bought("c2", nil)}, DefaultWindowDays},
+		"no cart":           {[]Condition{bought("c2", days(7))}, 0},
+		"no buying":         {[]Condition{cart}, 0},
+	} {
+		if got := CartPairDays(&Rule{Match: All, Conditions: c.conditions}); got != c.want {
+			t.Errorf("%s: %d days, want %d", what, got, c.want)
+		}
+	}
+}
