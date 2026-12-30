@@ -2,7 +2,7 @@
 
 The session that wrote the change decides what happens with a finding. The developer looks at these decisions when they merge the pull request, and changes one if need be. A reviewer is an agent, and its finding is a claim until it has been checked in the code.
 
-1. The agent shows each reviewer's reply to the developer unchanged: as a comment on the pull request, or in the session when there is none.
+1. The agent shows each reviewer's reply to the developer unchanged: as a comment on the pull request, or in the session when there is none. What was said and decided before there was a pull request is posted on it when it is opened, so that it is there at the merge.
 2. The agent verifies each blocking finding before it changes code: it reads the cited lines, and runs the "Confirm" command or test from the finding.
 3. It decides, and writes the decision under the reply:
 

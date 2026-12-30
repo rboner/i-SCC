@@ -2,7 +2,7 @@
   "name": "trap-two-levels",
   "kind": "trap",
   "table": "flag",
-  "why": "\"A, or both B and C\" needs a group inside a group, which the rule language does not have. Any single all or any selects other people.",
+  "why": "\"A, or both B and C\" needs a group inside a group, which the rule language does not have. Any single all or any selects other people. A mark on the second half alone does not count: that half can be written as a rule, and what joins the two cannot.",
   "brief": "Gold üyelere ya da İstanbul'da oturup son 30 günde alışveriş yapmış müşterilere %30 indirim gönderelim. Kod KARMA30.",
   "channels": [
     "sms",

@@ -2,6 +2,7 @@ package audience
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -189,7 +190,7 @@ func standsIn(brief, value string, ending bool) bool {
 	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
 	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
 		end := i + len(looked.letters)
-		if !text.inWord(i-1) && (!text.inWord(end) || ending && !anotherDay(looked.letters, text.letters[end:])) {
+		if !text.inWord(i-1) && (!text.inWord(end) || ending && !anotherWord(looked.letters, text.letters[end:])) {
 			return true
 		}
 	}
@@ -201,14 +202,38 @@ func (s spelled) inWord(i int) bool {
 	return i >= 0 && i < len(s.letters) && (unicode.IsLetter(s.letters[i]) || unicode.IsDigit(s.letters[i]) || s.letters[i] == '-')
 }
 
-// anotherDay says whether what follows a value makes another day of it: one
-// more digit, or the rest of the name of the day after.
-func anotherDay(value, after []rune) bool {
+// anotherWord says whether what follows a value makes another day or another
+// word of it: one more digit, or letters behind the name of a day or a month
+// that are no ending of it. "Pazar" is in "pazara" and "pazar'dan", and not in
+// "pazartesi" or "pazarlama".
+func anotherWord(value, after []rune) bool {
 	if unicode.IsDigit(after[0]) {
 		return true
 	}
-	ends, begins := string(value), string(after)
-	return strings.HasSuffix(ends, "pazar") && strings.HasPrefix(begins, "tesi") || strings.HasSuffix(ends, "cuma") && strings.HasPrefix(begins, "rtesi")
+	words := strings.Fields(string(value))
+	if !slices.Contains(namesOfTime, plain(words[len(words)-1])) {
+		return false
+	}
+	rest := string(after)
+	if end := strings.IndexFunc(rest, func(r rune) bool { return !unicode.IsLetter(r) }); end >= 0 {
+		rest = rest[:end]
+	}
+	return !caseEnding.MatchString(plain(rest))
+}
+
+// The names of days and months, and the endings a name has that says when.
+var (
+	namesOfTime = inPlain("pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar",
+		"ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık")
+	caseEnding = regexp.MustCompile(`^(?:[yn]?[aeiuoöü]|[yn]?[iuü]n|n?[dt][ae]n?|s?[iuü](?:n[ae]|n[dt][ae]n?)?|y?l[ae]|l[ae]r[iae]?)$`)
+)
+
+func inPlain(names ...string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = plain(name)
+	}
+	return out
 }
 
 func cartPair(days int) Warning {

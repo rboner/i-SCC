@@ -351,8 +351,20 @@ func TestAnApprovalChecksTheStoredRuleAgain(t *testing.T) {
 	}
 	// Reading it says the same, and does not give "no rule" for a rule that
 	// cannot be told.
-	if status, err := campaign.Read(ctx, conn, gone, now); err != nil || status.Rule != "" || !strings.Contains(status.RuleProblem, "Atlantis") {
+	if status, err := campaign.Read(ctx, conn, gone, now); err != nil || status.Rule != "" || len(status.Audience.Conditions) != 0 || !strings.Contains(status.RuleProblem, "Atlantis") {
 		t.Errorf("reading a campaign with such a rule: %+v, %v, want the word about the value", status, err)
+	}
+	if _, err := campaign.ReadReach(ctx, conn, gone, now); !wrong(err) || !strings.Contains(err.Error(), "no longer") {
+		t.Errorf("counting the people of such a rule: %v", err)
+	}
+	// A text that failed is never the current one. Should it be, it is not sent
+	// as an empty one.
+	unfinished := ready(t, conn)
+	if _, err := conn.Exec(ctx, "update content_versions set status = 'failed' where id = (select current_sms_content_version_id from campaigns where id = $1)", unfinished); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, unfinished, 0, false, now); !wrong(err) || !strings.Contains(err.Error(), "not finished") {
+		t.Errorf("a review of a text that failed: %v", err)
 	}
 	good := ready(t, conn)
 	if status, err := campaign.Read(ctx, conn, good, now); err != nil || status.Rule == "" || status.RuleProblem != "" {

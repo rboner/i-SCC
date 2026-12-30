@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -297,5 +298,56 @@ func TestAMessageThatIsStaleAtItsClaim(t *testing.T) {
 	}
 	if !b.empty(broker.SendQueue(broker.SMS)) {
 		t.Error("the message is back in its queue: it was not acknowledged")
+	}
+}
+
+// bothLooked is a database in which nobody goes on from the first look before
+// a second one has read the row too.
+type bothLooked struct {
+	DB
+	looks atomic.Int32
+	both  chan struct{}
+}
+
+func (d *bothLooked) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return heldRow{d.DB.QueryRow(ctx, sql, args...), d}
+}
+
+type heldRow struct {
+	pgx.Row
+	db *bothLooked
+}
+
+func (r heldRow) Scan(dest ...any) error {
+	err := r.Row.Scan(dest...)
+	if r.db.looks.Add(1) == 2 {
+		close(r.db.both)
+	}
+	select {
+	case <-r.db.both:
+	case <-time.After(5 * time.Second):
+	}
+	return err
+}
+
+// The same message is in the queue twice, and two handlers look at the row before
+// either claims it. One claims and calls. The other learns at its claim that
+// the row is taken, and its message goes too: left alone it would keep a place
+// of the consumer until the channel closes.
+func TestTheSameMessageTwiceAtTheSameMoment(t *testing.T) {
+	b := start(t)
+	id := b.direct(broker.SendQueue(broker.SMS), 1)[0]
+	b.publish(broker.SendQueue(broker.SMS), delivery.Message{DeliveryID: id, Channel: broker.SMS, AttemptNo: 1})
+	db := &bothLooked{DB: b.db, both: make(chan struct{})}
+	w := b.run(quick(), db)
+	b.until(id, delivery.Sent)
+	if err := w.stop(); err != nil {
+		t.Errorf("the worker ended with %v", err)
+	}
+	if n := len(b.provider.got(id)); n != 1 || db.looks.Load() < 2 {
+		t.Errorf("%d calls after %d looks, want one call after two", n, db.looks.Load())
+	}
+	if !b.empty(broker.SendQueue(broker.SMS)) {
+		t.Error("the second message is still in the queue")
 	}
 }

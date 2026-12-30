@@ -172,6 +172,45 @@ func TestARoundHasATimeLimit(t *testing.T) {
 	}
 }
 
+// stuck is a database that fails in the middle of a round and then does not
+// answer the rollback either.
+type stuck struct{ relay.DB }
+
+func (d stuck) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := d.DB.Begin(ctx)
+	return stuckTx{tx}, err
+}
+
+type stuckTx struct{ pgx.Tx }
+
+func (stuckTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, errors.New("the database does not answer")
+}
+
+func (tx stuckTx) Rollback(ctx context.Context) error {
+	<-ctx.Done()
+	return tx.Tx.Rollback(context.Background())
+}
+
+// The rollback does not end with the context of the round, which may be over by
+// then. It has five seconds of its own, so that a stop of the relay ends.
+func TestARollbackHasATimeLimit(t *testing.T) {
+	b := start(t, relay.Batch, relay.ConfirmWait)
+	ended := make(chan error, 1)
+	go func() {
+		_, err := b.relay.Once(context.Background(), stuck{testdb.Connect(t, b.url)})
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Error("a round without its rows ended without an error")
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the round still waits for its rollback after ten seconds")
+	}
+}
+
 // After a round that took a whole batch, the next one follows at once: with a
 // pause after every round a backlog would go out one batch at a time.
 func TestAFullRoundIsFollowedAtOnce(t *testing.T) {

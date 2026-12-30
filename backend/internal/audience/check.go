@@ -176,18 +176,27 @@ func (r *Reading) openUnknown(rule *segment.Rule, unknown map[string]string) {
 func (r *Reading) askAboutPeople() {
 	for i := range r.Phrases {
 		p := &r.Phrases[i]
-		what := map[string]string{RoleOffer: "teklif", RoleTone: "dil", RoleChannel: "kanal"}[p.Role]
 		switch peopleIn(*r, *p) {
 		case certainly:
-			p.Verdict, p.Note = Unclear, fmt.Sprintf("Bu ifade %s sayılmıştı, ama kime gideceğini söylüyor.", what)
-			if p.Role == RoleOffer && r.Offer.Discount != "" {
-				p.Note += " Onsuz devam ederseniz sözleri metne girmez; teklifteki indirim kalır ve kitledeki herkese yazılır."
-			}
+			p.Verdict, p.Note = Unclear, saysWho(*p, r.Offer)
 		case perhaps:
 			r.Warnings = append(r.Warnings, Warning{Kind: PeopleElsewhere, Value: p.Text,
-				Text: fmt.Sprintf("“%s” %s sayıldı. Kime gideceğini söylüyorsa kuralda da olmalı.", p.Text, what)})
+				Text: fmt.Sprintf("“%s” %s sayıldı. Kime gideceğini söylüyorsa kuralda da olmalı.", p.Text, inTurkish[p.Role])})
 		}
 	}
+}
+
+// inTurkish is what a phrase was called that is not about the audience.
+var inTurkish = map[string]string{RoleOffer: "teklif", RoleTone: "dil", RoleChannel: "kanal"}
+
+// saysWho is what a person is told about a phrase that was called something
+// else and says who gets the message.
+func saysWho(p Phrase, offer Offer) string {
+	note := fmt.Sprintf("Bu ifade %s sayılmıştı, ama kime gideceğini söylüyor.", inTurkish[p.Role])
+	if p.Role == RoleOffer && offer.Discount != "" {
+		note += " Onsuz devam ederseniz sözleri metne girmez; teklifteki indirim kalır ve kitledeki herkese yazılır."
+	}
+	return note
 }
 
 // clonePhrases copies phrases so that changing the ids of one does not

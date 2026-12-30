@@ -103,6 +103,23 @@ func TestATextIsStreamed(t *testing.T) {
 	}
 }
 
+// Each write of a stream has five seconds. The page uses the connection again
+// after them, and that request gets its answer.
+func TestTheConnectionIsUsableAfterAStream(t *testing.T) {
+	b := start(t)
+	b.ready("İstanbul'daki müşterilere %10 indirim, kod SES10.")
+	b.listen(context.Background(), "/api/campaigns/1/content/sms/generate", never)
+	time.Sleep(5500 * time.Millisecond)
+	// A POST, because the client sends a GET again by itself.
+	r, err := http.Post(b.url+"/api/campaigns", "application/json", strings.NewReader(`{"brief": "x"}`))
+	if err != nil {
+		t.Fatalf("the request after the stream: %v", err)
+	}
+	if _ = r.Body.Close(); r.StatusCode != http.StatusCreated {
+		t.Errorf("the request after the stream: %s", r.Status)
+	}
+}
+
 // A text that is too long is written again, and the page is told why.
 func TestARepairIsStreamed(t *testing.T) {
 	b := start(t)

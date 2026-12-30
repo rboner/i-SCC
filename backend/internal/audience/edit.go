@@ -57,7 +57,7 @@ func Edited(before, after segment.Segment, phrases []Phrase) segment.Segment {
 			// with a mark behind it. The id of a condition like it does only
 			// when a phrase names its own, for then it does so every time.
 			at := slices.IndexFunc(before.Rule.Conditions, func(b segment.Condition) bool {
-				return same(b, c) && !used[b.ID] && !named[b.ID] && (named[c.ID] || strings.TrimRight(b.ID, "'") == c.ID)
+				return same(b, c) && !used[b.ID] && !named[b.ID] && (named[c.ID] || marked(b.ID, c.ID))
 			})
 			if at >= 0 {
 				id, again = before.Rule.Conditions[at].ID, true
@@ -74,6 +74,13 @@ func Edited(before, after segment.Segment, phrases []Phrase) segment.Segment {
 		out.Conditions[i].ID = id
 	}
 	return segment.Segment{Scope: after.Scope, Rule: &out}
+}
+
+// marked says whether an id is another one with marks behind it, as Edited gives
+// them: "c1'" and "c1”" are "c1" with marks, and "c1”" is "c1'" with one.
+func marked(id, of string) bool {
+	marks, begins := strings.CutPrefix(id, of)
+	return begins && strings.Trim(marks, "'") == ""
 }
 
 // Drop returns a reading without one of its open phrases, or false when the
@@ -97,6 +104,13 @@ func Drop(r Reading, index int) (Reading, bool) {
 		})
 	}
 	after.Segment = without(r.Segment, only)
+	// "Gold üyelere %20" was in order as an offer while the rule had the gold
+	// members. Now that it goes to more people, somebody has to be asked.
+	for i, q := range after.Phrases {
+		if q.Resolution != Dropped && peopleIn(after, q) == certainly {
+			after.Phrases[i].Verdict, after.Phrases[i].Note = Unclear, saysWho(q, r.Offer)
+		}
+	}
 	if after.Segment.Scope == segment.Filtered && after.Segment.Rule == nil && len(Open(after.Phrases, after.Segment)) == 0 &&
 		slices.ContainsFunc(after.Phrases, func(q Phrase) bool { return q.Role == RoleAudience }) {
 		// Nothing is left to filter by, and nobody is asked any more. A brief

@@ -192,6 +192,13 @@ func TestEdited(t *testing.T) {
 	if twice := Edited(once, language, nil); !slices.Equal(ids(once), ids(twice)) {
 		t.Errorf("the same edit gave %q and then %q", ids(once), ids(twice))
 	}
+	// Also when the id has a mark already.
+	again := rule("c1'")
+	again.Rule.Conditions[0].Field = "language"
+	once = Edited(rule("c1'"), again, nil)
+	if twice := Edited(once, again, nil); !slices.Equal(ids(once), ids(twice)) {
+		t.Errorf("the same edit of a marked id gave %q and then %q", ids(once), ids(twice))
+	}
 	// Not an id that another condition of the new rule has, or a phrase.
 	two := rule("c1", "c1'")
 	two.Rule.Conditions[0].Field, two.Rule.Conditions[1].Field = "language", "language"
@@ -214,6 +221,32 @@ func TestDropKeepsWhatAPersonKept(t *testing.T) {
 	after, ok := Drop(Reading{Phrases: []Phrase{p}, Segment: rule("c1")}, 0)
 	if !ok || !slices.Equal(ids(after.Segment), []string{"c1"}) || outcome(after) != Ready {
 		t.Errorf("%+v, %v; want the condition that was kept", after, ok)
+	}
+}
+
+// The offer names the gold members, and was in order while the rule had them.
+// When a person goes on without them, the offer would go to every tier.
+func TestDropAsksAgainAboutPeople(t *testing.T) {
+	in := func(id, field, value string) segment.Condition {
+		return segment.Condition{ID: id, Type: segment.Attribute, Field: field, Operator: segment.In, Values: []string{value}}
+	}
+	r := Reading{
+		Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{in("c1", "city", "Konya"), in("c2", "loyalty_tier", "gold")}}},
+		Phrases: []Phrase{
+			{Text: "Konya'daki", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1"}},
+			{Text: "gold üyelere", Role: RoleAudience, Verdict: Unclear, ConditionIDs: []string{"c2"}},
+			{Text: "gold üyelere %20", Role: RoleOffer, Verdict: Mapped},
+			{Text: "Konya'ya özel", Role: RoleTone, Verdict: Mapped},
+		},
+	}
+	after, ok := Drop(r, 1)
+	open := Open(after.Phrases, after.Segment)
+	if !ok || len(open) != 1 || open[0].Text != "gold üyelere %20" || !strings.Contains(open[0].Note, "teklif sayılmıştı") {
+		t.Fatalf("%v, open %+v; want the offer to be asked about", ok, open)
+	}
+	// And once more without the offer: then nobody is asked again.
+	if last, ok := Drop(after, 2); !ok || len(Open(last.Phrases, last.Segment)) != 0 {
+		t.Errorf("%v, still open: %+v", ok, Open(last.Phrases, last.Segment))
 	}
 }
 
