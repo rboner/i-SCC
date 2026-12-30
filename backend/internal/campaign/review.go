@@ -1,6 +1,7 @@
 package campaign
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -443,7 +444,11 @@ func (p prepared) show(channel string) ChannelReview {
 	if len(all) == 0 {
 		return out
 	}
-	slices.SortStableFunc(all, func(a, b Sample) int { return a.Letters - b.Letters })
+	// The subject of an e-mail is often the same for everybody, and then the
+	// text under it says which one is the longest.
+	slices.SortStableFunc(all, func(a, b Sample) int {
+		return cmp.Or(a.Letters-b.Letters, utf8.RuneCountInString(a.Body)-utf8.RuneCountInString(b.Body))
+	})
 	out.Typical, out.Longest = &all[len(all)/2], &all[len(all)-1]
 	return out
 }

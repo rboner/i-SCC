@@ -412,3 +412,23 @@ func TestTheListOfCampaigns(t *testing.T) {
 		t.Errorf("%+v, %v", all, err)
 	}
 }
+
+// The subject has no name in it and is the same for everybody. The longest
+// e-mail is then the one with the longest text.
+func TestTheLongestMailWithOneSubject(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	if _, err := campaign.SetContent(ctx, conn, id, broker.Email, "Size özel", "Merhaba {{first_name}}, indirim başladı.", now); err != nil {
+		t.Fatal(err)
+	}
+	// The first of them, so that the order they come in does not help.
+	if _, err := conn.Exec(ctx, `update customers set first_name = case when id =
+		(select min(customer_id) from channel_reach where channel = 'email' and unreachable_reason is null) then 'Abdurrahman Gazi Muhammed' else 'Al' end`); err != nil {
+		t.Fatal(err)
+	}
+	mail := review(t, conn, id).Channels[broker.Email]
+	if mail.Longest == nil || mail.Typical == nil || !strings.HasPrefix(mail.Longest.Body, "Merhaba Abdurrahman Gazi Muhammed,") || mail.Typical.Body == mail.Longest.Body || mail.Longest.Letters != len([]rune("Size özel")) {
+		t.Errorf("typical %+v, longest %+v", mail.Typical, mail.Longest)
+	}
+}
