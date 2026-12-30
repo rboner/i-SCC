@@ -286,6 +286,8 @@ The AI review of the pull request found two more, both confirmed by a run. No te
 
 A second AI review found one line of the table of transitions that was only half tested: every test that reached a skip claimed a row that had never been called. A row that waits for its repeat and loses its consent has a test now. With the skip limited to rows that were never called, or with the count of calls set to nothing at the skip, that test fails.
 
+A third, advisory: a message that came before its row was due, on a channel that was paused at that moment, was told to wait for the end of the pause and was not called early, although it was. The claim now names the later of the two moments and says that the message was early, so that a pause does not hide a broker that holds nothing.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
