@@ -935,6 +935,33 @@ func TestAnAddressThatIsNoLongerTheCustomers(t *testing.T) {
 	}
 }
 
+// A repeat comes at once, although its row is due later, and the channel is
+// paused as well, as after a 429. The claim says both: wait until the later
+// of the two moments, and the message was early.
+func TestAnEarlyMessageOnAPausedChannel(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	fail(t, conn, id, 1, Result{Kind: Retryable, Error: "503"})
+	due := read(t, conn, id).due // a second and a half after t0
+	for what, c := range map[string]struct {
+		paused time.Time
+		now    time.Time
+		until  time.Time
+		early  bool
+	}{
+		"the pause ends before the row is due":  {t0.Add(time.Second), t0, due, true},
+		"the pause ends after the row is due":   {t0.Add(10 * time.Second), t0, t0.Add(10 * time.Second), true},
+		"the row is due and the channel paused": {t0.Add(10 * time.Second), due, t0.Add(10 * time.Second), false},
+	} {
+		exec(t, conn, "update channel_state set paused_until = $1 where channel = 'sms'", c.paused)
+		got, err := ClaimDelivery(ctx, conn, Message{DeliveryID: id, Channel: broker.SMS, AttemptNo: 2}, c.now)
+		if err != nil || got.Outcome != Wait || !got.Until.Equal(c.until) || got.Early != c.early {
+			t.Errorf("%s: %+v, %v; want a wait until %v, early %v", what, got, err, c.until, c.early)
+		}
+	}
+}
+
 // Consent goes between two attempts. The row waits for its repeat, one call
 // is made already, and the claim of the repeat skips it: no second call,
 // and the row keeps what the first call left, its count and its mark.

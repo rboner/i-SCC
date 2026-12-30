@@ -174,7 +174,8 @@ type Claim struct {
 	Outcome string
 	// Missing is set for Stale when no row has the id of the message.
 	Missing bool
-	// Until is set for Wait: when to look again.
+	// Until is set for Wait: when to look again. With a paused channel and a
+	// row that is not due, it is the later of the two moments.
 	Until time.Time
 	// Early is set for Wait when the row was not due yet. The broker is meant
 	// to hold a message back until then, so this counts a setup that does not.
@@ -282,10 +283,19 @@ func ClaimDelivery(ctx context.Context, db DB, m Message, now time.Time) (Claim,
 		}
 		return Claim{Outcome: Closed}, nil
 	}
+	// A message that came before its row is due is early, also when the
+	// channel is paused at that moment: a pause must not hide a broker that
+	// does not hold its messages. The worker looks again when both are over,
+	// the pause and the wait.
+	early := due.After(now)
 	if paused != nil && paused.After(now) {
-		return Claim{Outcome: Wait, Until: *paused}, nil
+		until := *paused
+		if due.After(until) {
+			until = due
+		}
+		return Claim{Outcome: Wait, Until: until, Early: early}, nil
 	}
-	if due.After(now) {
+	if early {
 		return Claim{Outcome: Wait, Until: due, Early: true}, nil
 	}
 
