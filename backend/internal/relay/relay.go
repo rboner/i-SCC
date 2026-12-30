@@ -28,43 +28,70 @@ const (
 	// ConfirmWait is how long a round waits for the broker to confirm what
 	// it published.
 	ConfirmWait = 5 * time.Second
-	// Idle is how long the relay waits when the outbox is empty, or when
-	// the broker did not take everything.
+	// Idle is how long the relay waits when it has been through the outbox.
 	Idle = 200 * time.Millisecond
 )
 
 // ErrUnroutable says that the broker has no queue for a message. The row is
-// not marked. This is not a fault of the message: an exchange, a queue or a
-// binding is missing, and the process that finds it should stop.
+// not marked. This is not a fault of the message: a queue or a binding is
+// missing, and the process that finds it should stop.
 var ErrUnroutable = errors.New("the broker has no queue for a message of the outbox")
 
-// DB is a pool or a connection.
+// DB is a pool. A single connection has Begin too, which serves a test, but a
+// connection that is lost does not come back, and a pool opens a new one.
 type DB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
-// Relay publishes on an AMQP channel of its own.
+// Relay publishes on an AMQP channel of its own. It is used by one goroutine.
 type Relay struct {
+	conn  *amqp.Connection
+	batch int
+	wait  time.Duration
+
+	// The channel of the moment and what it reports. They are replaced after
+	// a round that did not get all its confirmations.
 	ch      *amqp.Channel
 	returns chan amqp.Return
-	batch   int
-	wait    time.Duration
+	closed  chan *amqp.Error
+
+	// after is the last row the relay looked at on its way through the
+	// outbox, and 0 when the next round starts at the oldest row again.
+	after int64
 }
 
-// New switches the channel to publisher confirms and listens for messages
-// that come back. The channel must be used for nothing else.
-func New(ch *amqp.Channel, batch int, wait time.Duration) (*Relay, error) {
+// New opens a channel on the connection, with publisher confirms. The
+// connection should come from broker.Dial: a publish on any other one can
+// wait for ever on a broker that has stopped reading.
+func New(conn *amqp.Connection, batch int, wait time.Duration) (*Relay, error) {
 	if batch < 1 || wait <= 0 {
 		return nil, fmt.Errorf("a relay with a batch of %d and a wait of %v", batch, wait)
 	}
-	if err := ch.Confirm(false); err != nil {
-		return nil, fmt.Errorf("switch on publisher confirms: %w", err)
+	r := &Relay{conn: conn, batch: batch, wait: wait}
+	if err := r.open(); err != nil {
+		return nil, err
 	}
-	// The client hands a returned message over while it reads from the
-	// connection, and waits when nobody takes it. Room for one whole round
-	// keeps it from waiting: a round reads the returns only at its end.
-	returns := ch.NotifyReturn(make(chan amqp.Return, batch))
-	return &Relay{ch: ch, returns: returns, batch: batch, wait: wait}, nil
+	return r, nil
+}
+
+func (r *Relay) open() error {
+	ch, err := r.conn.Channel()
+	if err != nil {
+		return fmt.Errorf("open an AMQP channel for the relay: %w", err)
+	}
+	if err := ch.Confirm(false); err != nil {
+		_ = ch.Close()
+		return fmt.Errorf("switch on publisher confirms: %w", err)
+	}
+	r.ch = ch
+	// The client hands over a returned message while it reads from the
+	// connection. With no room it waits five seconds and then drops the
+	// return, and the confirmation behind it would mark a row that no queue
+	// took. So there is room for every message of a round, and no return of
+	// an earlier round is ever left in here: see the end of Once.
+	r.returns = ch.NotifyReturn(make(chan amqp.Return, r.batch))
+	r.closed = ch.NotifyClose(make(chan *amqp.Error, 1))
+	return nil
 }
 
 // Round is what one round did.
@@ -72,6 +99,10 @@ type Round struct {
 	// Taken is how many rows the round read, Published how many of them the
 	// broker confirmed and has a queue for. Those are marked.
 	Taken, Published int
+	// More says that the round took a whole batch. The next round goes on
+	// behind these rows. Without it the relay has been through the outbox,
+	// and the next round starts at the oldest row again.
+	More bool
 }
 
 type letter struct {
@@ -82,15 +113,17 @@ type letter struct {
 	DeliverAt  *time.Time
 }
 
-// Once publishes the oldest rows that are not published yet, at most one
-// batch, and marks the ones the broker took. A row that another relay holds
-// at this moment is passed over.
+// Once publishes the next rows that are not published yet, at most one batch,
+// and marks the ones the broker took. A row that another relay holds at this
+// moment is passed over.
 //
-// A row stays unmarked, for a later round, when the broker refuses the
-// message (a full queue), when its confirmation does not come in time, and
-// when the message comes back because no queue is bound for it. Only the last
-// is an error, ErrUnroutable, and it is returned after the other rows of the
-// round were marked.
+// A row stays unmarked when the broker refuses the message (a full queue),
+// when its confirmation does not come in time, and when the message comes
+// back because no queue is bound for it. Only the last is an error,
+// ErrUnroutable, and it is returned after the other rows of the round were
+// marked. A row that stays is not taken again before the relay has been
+// through the rest of the outbox: a queue that is full must not hold up the
+// messages for the other queues.
 func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
 	tx, err := db.Begin(ctx)
 	if err != nil {
@@ -100,7 +133,7 @@ func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
 
 	rows, err := tx.Query(ctx,
 		`select id, exchange, routing_key, payload, deliver_at from outbox
-		 where published_at is null order by id limit $1 for update skip locked`, r.batch)
+		 where published_at is null and id > $1 order by id limit $2 for update skip locked`, r.after, r.batch)
 	if err != nil {
 		return Round{}, fmt.Errorf("read the outbox: %w", err)
 	}
@@ -108,8 +141,9 @@ func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
 	if err != nil {
 		return Round{}, fmt.Errorf("read the outbox: %w", err)
 	}
-	round := Round{Taken: len(letters)}
+	round := Round{Taken: len(letters), More: len(letters) == r.batch}
 	if len(letters) == 0 {
+		r.after = 0
 		return round, nil
 	}
 
@@ -142,16 +176,25 @@ func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
 	limit, cancel := context.WithTimeout(ctx, r.wait)
 	defer cancel()
 	confirmed := make([]bool, len(letters))
+	late := false
 	for i, confirmation := range confirmations {
-		acked, err := confirmation.WaitContext(limit)
-		if err != nil {
-			if ctx.Err() != nil {
-				return round, fmt.Errorf("wait for the broker to confirm outbox row %d: %w", letters[i].ID, ctx.Err())
+		select {
+		case <-confirmation.Done():
+		default:
+			select {
+			case <-confirmation.Done():
+			case <-limit.Done():
+				if ctx.Err() != nil {
+					return round, fmt.Errorf("wait for the broker to confirm outbox row %d: %w", letters[i].ID, ctx.Err())
+				}
+				// The time of this round is over, and this row stays. The
+				// rows behind it are still looked at, without waiting: one
+				// queue that is slow must not undo what the others confirmed.
+				late = true
+				continue
 			}
-			// The time of this round ran out. What is not confirmed stays.
-			break
 		}
-		confirmed[i] = acked
+		confirmed[i] = confirmation.Acked()
 	}
 	returned := r.returned()
 
@@ -170,7 +213,19 @@ func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
 		return round, fmt.Errorf("mark %d outbox rows as published: %w", len(took), err)
 	}
 	round.Published = len(took)
+	r.after = 0
+	if round.More {
+		r.after = letters[len(letters)-1].ID
+	}
 
+	if late {
+		// What this channel still owes, a confirmation or a return, must not
+		// turn up in a later round. A new channel owes nothing.
+		_ = r.ch.Close()
+		if err := r.open(); err != nil {
+			return round, err
+		}
+	}
 	if len(returned) > 0 {
 		var what []string
 		for id, back := range returned {
@@ -181,8 +236,8 @@ func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
 	return round, nil
 }
 
-// returned reads the messages that came back since the last round, by the id
-// of their row. It does not wait.
+// returned reads the messages that came back in this round, by the id of
+// their row. It does not wait.
 func (r *Relay) returned() map[string]amqp.Return {
 	back := map[string]amqp.Return{}
 	for {
@@ -203,9 +258,15 @@ func (r *Relay) returned() map[string]amqp.Return {
 // channel is closed: in both cases the process should stop and start again.
 // Any other error, such as a database that does not answer, is logged, and
 // the relay tries again after a second, because the rows wait where they are.
+// For that the database has to be a pool.
+//
+// idle is how long it waits after it has been through the outbox. When the
+// broker did not take every row on the way, it says so and waits a second.
 func (r *Relay) Run(ctx context.Context, db DB, idle time.Duration, log *slog.Logger) error {
+	left := 0 // rows the broker did not take since the relay last started at the oldest
 	for {
 		round, err := r.Once(ctx, db)
+		left += round.Taken - round.Published
 		pause := idle
 		switch {
 		case ctx.Err() != nil:
@@ -215,15 +276,19 @@ func (r *Relay) Run(ctx context.Context, db DB, idle time.Duration, log *slog.Lo
 		case r.ch.IsClosed():
 			// Also without a row to publish: a relay that waits on a closed
 			// channel would look alive and publish nothing.
-			return errors.Join(errors.New("the AMQP channel of the relay is closed"), err)
+			return errors.Join(r.gone(), err)
 		case err != nil:
 			log.Error("the relay will try again", "error", err)
 			pause = time.Second
-		case round.Taken == r.batch && round.Published == round.Taken:
-			// A full round that the broker took: more rows may wait.
+		case round.More:
+			// More rows may wait behind these.
 			pause = 0
-		case round.Published < round.Taken:
-			log.Warn("the broker did not take every message; they stay in the outbox", "taken", round.Taken, "published", round.Published)
+		case left > 0:
+			log.Warn("the broker did not take every message; they stay in the outbox", "rows", left)
+			pause = time.Second
+		}
+		if !round.More {
+			left = 0
 		}
 		select {
 		case <-ctx.Done():
@@ -231,6 +296,20 @@ func (r *Relay) Run(ctx context.Context, db DB, idle time.Duration, log *slog.Lo
 		case <-time.After(pause):
 		}
 	}
+}
+
+// gone says that the channel is closed, with the reason of the broker when it
+// gave one: a row that names an exchange that does not exist, for example,
+// is not returned, the broker closes the channel for it.
+func (r *Relay) gone() error {
+	select {
+	case reason := <-r.closed:
+		if reason != nil {
+			return fmt.Errorf("the AMQP channel of the relay is closed: %w", reason)
+		}
+	default:
+	}
+	return errors.New("the AMQP channel of the relay is closed")
 }
 
 // rollback undoes a round that was not committed. After a commit it does
