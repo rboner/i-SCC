@@ -76,14 +76,16 @@ type Reading struct {
 	Warnings []Warning       `json:"warnings"`
 }
 
-// Open returns the phrases about the audience that somebody still has to
-// decide about: the ones the model could not map and nobody dropped, and
-// the mapped ones that point to a condition the rule does not have any more.
+// Open returns the phrases that somebody still has to decide about: the ones
+// the model could not map and nobody dropped, and the mapped ones that point
+// to a condition the rule does not have any more. A phrase that could not be
+// mapped is open whatever its role is: only a phrase about the audience can
+// fail to be mapped, so with another role the role is the mistake.
 func Open(phrases []Phrase, s segment.Segment) []Phrase {
 	has := conditionIDs(s)
 	var open []Phrase
 	for _, p := range phrases {
-		if p.Role != RoleAudience || p.Resolution == Dropped {
+		if p.Resolution == Dropped || p.Role != RoleAudience && !notMapped(p) {
 			continue
 		}
 		gone := slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return !has[id] })
@@ -93,6 +95,10 @@ func Open(phrases []Phrase, s segment.Segment) []Phrase {
 	}
 	return open
 }
+
+// notMapped says whether the model said of a phrase that it cannot be used
+// as it is.
+func notMapped(p Phrase) bool { return p.Verdict == Unsupported || p.Verdict == Unclear }
 
 // conditionIDs returns the ids a phrase may point to.
 func conditionIDs(s segment.Segment) map[string]bool {
@@ -132,7 +138,31 @@ func decode(text string) (answer, error) {
 	for i := range a.Criteria {
 		a.Criteria[i].Resolution = "" // a decision of a person, and never the model's
 	}
-	return a, nil
+	return withoutGuesses(a), nil
+}
+
+// withoutGuesses takes out what an open phrase only would mean. A model that
+// is honest about a phrase may still point to the condition it has in mind.
+// That is no mistake to send back: a person decides about the phrase, and
+// until then nothing of it is used.
+func withoutGuesses(a answer) answer {
+	guessed, asked := map[string]bool{}, map[string]bool{}
+	a.Criteria = clonePhrases(a.Criteria)
+	for i, p := range a.Criteria {
+		ids := asked
+		if p.Role == RoleAudience && notMapped(p) {
+			ids, a.Criteria[i].ConditionIDs = guessed, []string{}
+		}
+		for _, id := range p.ConditionIDs {
+			ids[id] = true
+		}
+	}
+	only := func(id string) bool { return guessed[id] && !asked[id] }
+	if a.Scope == segment.Everyone && a.Rule == nil && only(EveryoneID) {
+		a.Scope = segment.Filtered
+	}
+	a.Rule = without(segment.Segment{Scope: a.Scope, Rule: a.Rule}, only).Rule
+	return a
 }
 
 // Fault is a mechanical mistake in an answer: one the model can correct when
@@ -247,13 +277,17 @@ func check(a answer, brief string) (Reading, []Fault) {
 		for i := range r.Phrases {
 			p := &r.Phrases[i]
 			var missing []string
+			note := "Katalogda böyle bir değer yok: "
 			for _, id := range p.ConditionIDs {
 				if unknown[id] != "" {
 					missing = append(missing, values(a.Rule, id)...)
 				}
+				if ofAVisit(a.Rule, id) {
+					note = "Ziyaretlerin kategorisi kayıtlı değil: "
+				}
 			}
 			if missing != nil {
-				p.Verdict, p.Note = Unclear, "Katalogda böyle bir değer yok: "+strings.Join(missing, ", ")+"."
+				p.Verdict, p.Note = Unclear, note+strings.Join(missing, ", ")+"."
 			}
 			p.ConditionIDs = slices.DeleteFunc(p.ConditionIDs, func(id string) bool { return unknown[id] != "" })
 		}
@@ -290,7 +324,16 @@ func without(s segment.Segment, drop func(id string) bool) segment.Segment {
 	return segment.Segment{Scope: s.Scope, Rule: &segment.Rule{Match: s.Rule.Match, Conditions: kept}}
 }
 
-// values returns the words of a condition that the catalogue does not have.
+// ofAVisit says whether a condition asks for the category of a visit, which
+// is not stored.
+func ofAVisit(r *segment.Rule, id string) bool {
+	return r != nil && slices.ContainsFunc(r.Conditions, func(c segment.Condition) bool {
+		return c.ID == id && c.Type == segment.Event && c.Event == segment.Visit && c.Category != ""
+	})
+}
+
+// values returns the words of a condition that the catalogue does not have,
+// or that nothing in the data has.
 func values(r *segment.Rule, id string) []string {
 	var out []string
 	for _, c := range r.Conditions {
@@ -302,7 +345,7 @@ func values(r *segment.Rule, id string) []string {
 				out = append(out, v)
 			}
 		}
-		if _, ok := catalog.Resolve(catalog.Category, c.Category); c.Category != "" && !ok {
+		if _, ok := catalog.Resolve(catalog.Category, c.Category); c.Category != "" && (!ok || ofAVisit(r, id)) {
 			out = append(out, c.Category)
 		}
 	}

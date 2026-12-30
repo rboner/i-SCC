@@ -337,6 +337,14 @@ func TestAnAnswerIsUsedAgain(t *testing.T) {
 		}
 		ask("another "+column, same, brief, false)
 	}
+	// What is stored was checked, so it is kept with the code that checked it.
+	var stored string
+	if err := conn.QueryRow(ctx, "select schema_version from segment_versions where origin = 'model' order by id desc limit 1").Scan(&stored); err != nil || stored != campaign.SchemaVersion+"-"+audience.ChecksVersion() || len(audience.ChecksVersion()) != 12 {
+		t.Errorf("stored as %q, %v", stored, err)
+	}
+	// The stand-in costs nothing, and what it understands changes with the code.
+	ask("the stand-in", func(a *campaign.Asker) { a.As, a.Free = "mock", true }, brief, false)
+	ask("the stand-in once more", func(a *campaign.Asker) { a.As, a.Free = "mock", true }, brief, false)
 }
 
 // No lock is held while the model answers. What happened in the meantime

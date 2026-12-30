@@ -129,6 +129,7 @@ var (
 	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
 	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = regexp.MustCompile(`(?i)` + manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
+	orWords       = regexp.MustCompile(`(?i)^\s*(?:ya da|veya)\s*$`)
 	signalWords   = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
 	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
@@ -295,6 +296,13 @@ func readBrief(brief string) string {
 		return found{role: "audience", verdict: "unsupported", note: "Mock bu ifadeyi tanımıyor."}, true
 	})
 	slices.SortFunc(all, func(a, b found) int { return a.from - b.from })
+	// The mock joins its conditions with "all". Two of them with an "or"
+	// between them mean more people than that, so the second one is asked about.
+	for i := 1; i < len(all); i++ {
+		if len(all[i-1].conditions) > 0 && len(all[i].conditions) > 0 && orWords.MatchString(brief[all[i-1].to:all[i].from]) {
+			all[i].conditions, all[i].verdict, all[i].note = nil, "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
+		}
+	}
 	if len(channels) == 0 {
 		channels = []string{"sms", "email"}
 	}

@@ -173,7 +173,10 @@ func TestWhatACorrectionMayChange(t *testing.T) {
 	misquoted := edit(func(a *answer) { a.Criteria[0].Text = "Konyalı" })
 	noIDs := edit(func(a *answer) { a.Criteria[1].ConditionIDs = nil; a.Rule.Conditions = a.Rule.Conditions[:1] })
 	nobody := edit(func(a *answer) { a.Criteria = slices.Delete(a.Criteria, 1, 2) })
-	openWithID := edit(func(a *answer) { a.Criteria[2].ConditionIDs = []string{"c2"} })
+	needless := edit(func(a *answer) {
+		a.Criteria = append(a.Criteria, Phrase{Text: "duyuralım", Role: RoleOther, Verdict: Mapped, ConditionIDs: []string{"c2"}})
+	})
+	openMisquoted := edit(func(a *answer) { a.Criteria[2].Text = "sadık müşterilerre" })
 	badWindow := edit(func(a *answer) {
 		a.Rule.Conditions[1] = written(t, "filtered", all(strings.Replace(bought, "20", "700", 1))).Rule.Conditions[0]
 		a.Criteria[1].ConditionIDs = []string{"c3"}
@@ -186,11 +189,14 @@ func TestWhatACorrectionMayChange(t *testing.T) {
 		first, second answer
 		taken         bool
 	}{
-		"the quotation is right now":     {misquoted, good(t), true},
-		"the phrase has its condition":   {noIDs, good(t), true},
-		"the condition has its phrase":   {nobody, good(t), true},
-		"the open phrase has no id":      {openWithID, good(t), true},
-		"the named condition is another": {badWindow, withWindow, true},
+		"the quotation is right now":   {misquoted, good(t), true},
+		"the phrase has its condition": {noIDs, good(t), true},
+		"the condition has its phrase": {nobody, good(t), true},
+		"the other phrase has no id": {needless, edit(func(a *answer) {
+			a.Criteria = append(a.Criteria, Phrase{Text: "duyuralım", Role: RoleOther, Verdict: Mapped, ConditionIDs: []string{}})
+		}), true},
+		"the open phrase is quoted right": {openMisquoted, good(t), true},
+		"the named condition is another":  {badWindow, withWindow, true},
 		"new ids for the same rule": {misquoted, edit(func(a *answer) {
 			a.Rule.Conditions[0].ID, a.Rule.Conditions[1].ID = "x", "y"
 			a.Criteria[0].ConditionIDs, a.Criteria[1].ConditionIDs = []string{"x"}, []string{"y"}
@@ -202,7 +208,7 @@ func TestWhatACorrectionMayChange(t *testing.T) {
 
 		"the open phrase is mapped now": {misquoted, edit(func(a *answer) { a.Criteria[2].Verdict = Mapped; a.Criteria[2].ConditionIDs = []string{"c2"} }), false},
 		"the open phrase is gone":       {misquoted, edit(func(a *answer) { a.Criteria = a.Criteria[:2] }), false},
-		"the named open phrase is mapped now": {openWithID, edit(func(a *answer) {
+		"the named open phrase is mapped now": {openMisquoted, edit(func(a *answer) {
 			a.Criteria[2].Verdict = Mapped
 			a.Criteria[2].ConditionIDs = []string{"c2"}
 		}), false},
@@ -420,6 +426,26 @@ func TestARefusedConditionWithoutAPhrase(t *testing.T) {
 	}
 }
 
+// The model made up a value and forgot whose it is. Its correction must not
+// turn the value into a real one without anybody being asked.
+func TestAMadeUpValueWithoutAPhraseStaysOne(t *testing.T) {
+	const about = "Konya'daki elmas üyelere yazalım."
+	diamond := strings.Replace(silver, "silver", "elmas", 1)
+	first := written(t, "filtered", all(konya, diamond), p("Konya'daki", "c1"), p("elmas üyelere"))
+	for what, c := range map[string]struct {
+		second answer
+		want   Outcome
+	}{
+		"it became a real one":  {written(t, "filtered", all(konya, strings.Replace(silver, "silver", "platinum", 1)), p("Konya'daki", "c1"), p("elmas üyelere", "c2")), Unusable},
+		"it has its phrase now": {written(t, "filtered", all(konya, diamond), p("Konya'daki", "c1"), p("elmas üyelere", "c2")), NeedsDecision},
+		"the phrase is open":    {written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "elmas üyelere", Role: RoleAudience, Verdict: Unclear}), NeedsDecision},
+	} {
+		if result, _, _, err := understand(t, about, text(t, first), text(t, c.second)); err != nil || result.Outcome != c.want {
+			t.Errorf("%s: %s, %q, %v; want %s", what, result.Outcome, result.Problems, err, c.want)
+		}
+	}
+}
+
 // An open phrase of one word, misquoted by a letter: the correction has no
 // word in common with it, and it is the same phrase.
 func TestAnOpenPhraseOfOneWord(t *testing.T) {
@@ -550,26 +576,20 @@ func TestACorrectionMayNotSwapWhatIsOpen(t *testing.T) {
 	}
 }
 
-// An open phrase that points to a condition nobody else asks for: the
-// condition may go with the pointer. It may not become another one.
+// An open phrase that points to a condition nobody else asks for: a person
+// is asked, and the model is not asked again. A condition that a mapped
+// phrase asks for too stays, also when that phrase was misquoted.
 func TestAConditionOnlyAnOpenPhraseAskedFor(t *testing.T) {
-	const about = "Sadık müşterilere yazalım."
 	first := written(t, "filtered", all(silver), Phrase{Text: "Sadık müşterilere", Verdict: Unclear, ConditionIDs: []string{"c2"}})
-	none := written(t, "filtered", "null", Phrase{Text: "Sadık müşterilere", Verdict: Unclear})
-	if result, _, _, err := understand(t, about, text(t, first), text(t, none)); err != nil || result.Outcome != NeedsDecision {
-		t.Errorf("the condition went: %s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
+	result, calls, _, err := understand(t, "Sadık müşterilere yazalım.", text(t, first))
+	if err != nil || result.Outcome != NeedsDecision || result.Reading.Segment.Rule != nil || len(calls) != 1 {
+		t.Errorf("%+v after %d calls, %v; want a decision of a person and no rule", result, len(calls), err)
 	}
-	// A mapped phrase asks for it too: then it stays, also when that phrase
-	// was misquoted and may change.
 	const both = "Konya'daki silver üyelere ve sadık müşterilere"
 	shared := written(t, "filtered", all(konya, silver), p("Konyalı", "c1"), p("silver üyelere", "c2"), Phrase{Text: "sadık müşterilere", Verdict: Unclear, ConditionIDs: []string{"c1"}})
 	lost := written(t, "filtered", all(silver), p("Konya'daki", "c2"), p("silver üyelere", "c2"), Phrase{Text: "sadık müşterilere", Verdict: Unclear})
 	if result, _, _, err := understand(t, both, text(t, shared), text(t, lost)); err != nil || result.Outcome != Unusable {
 		t.Errorf("the city is gone: %s, %v; want the correction refused", result.Outcome, err)
-	}
-	other := written(t, "filtered", all(konya), Phrase{Text: "Sadık müşterilere", Verdict: Mapped, ConditionIDs: []string{"c1"}})
-	if result, _, _, err := understand(t, about, text(t, first), text(t, other)); err != nil || result.Outcome != Unusable {
-		t.Errorf("the condition is another one: %s, %v; want the correction refused", result.Outcome, err)
 	}
 }
 

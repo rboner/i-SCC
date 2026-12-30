@@ -24,7 +24,6 @@ func overreach(first, second answer, faults []Fault) string {
 	mayGo := false
 	misread := map[int]bool{}       // phrases that a mistake names by themselves
 	several := map[int]bool{}       // phrases for everyone, when there are more than one
-	optional := map[string]bool{}   // conditions that may go, and may not change
 	impossible := map[string]bool{} // conditions the rule language refuses
 	before, after := contents(first.Rule), contents(second.Rule)
 	for _, f := range faults {
@@ -35,14 +34,6 @@ func overreach(first, second answer, faults []Fault) string {
 			namedPhrases[f.Phrase], misread[f.Phrase] = true, true
 		}
 		switch f.Code {
-		case needlessID:
-			// An open phrase that points to a condition: when it stops, the
-			// condition has nobody left who asks for it.
-			for _, id := range first.Criteria[f.Phrase].ConditionIDs {
-				optional[id] = !slices.ContainsFunc(first.Criteria, func(p Phrase) bool {
-					return p.Role == RoleAudience && p.Verdict == Mapped && slices.Contains(p.ConditionIDs, id)
-				})
-			}
 		case noCondition, unknownID:
 			newConditions++
 		case noPhrase:
@@ -103,7 +94,7 @@ func overreach(first, second answer, faults []Fault) string {
 		if at < 0 {
 			at = slices.IndexFunc(left, func(d content) bool { return d.says == c.says })
 		}
-		if at < 0 && (mayGo || optional[c.id]) {
+		if at < 0 && mayGo {
 			gone[c.id] = true
 			continue
 		}
@@ -210,15 +201,25 @@ func overreach(first, second answer, faults []Fault) string {
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
 		}
 	}
+	// The same for a made-up value that no phrase pointed to: the phrase that
+	// it has now, or that stands in its place, is for a person to decide about.
+	for _, c := range before {
+		if asked[c.id] || slices.ContainsFunc(rest, func(q Phrase) bool { return undecided(second, q) }) {
+			continue
+		}
+		if made := values(first.Rule, c.id); len(made) > 0 {
+			return fmt.Sprintf("the value %q was made up, and nobody is asked about it any more", made[0])
+		}
+	}
 	return ""
 }
 
-// undecided says whether a phrase is about the audience and for a person to
-// decide about: it is open, or it points to a value the catalogue does not
-// have.
+// undecided says whether a phrase is for a person to decide about: it is
+// open, or it is about the audience and points to a value the catalogue does
+// not have.
 func undecided(a answer, p Phrase) bool {
 	if p.Role != RoleAudience {
-		return false
+		return notMapped(p)
 	}
 	return p.Verdict != Mapped || a.Rule != nil && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return len(values(a.Rule, id)) > 0 })
 }

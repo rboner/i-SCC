@@ -381,8 +381,12 @@ func TestARun(t *testing.T) {
 	}
 
 	// A mark that was missed leaves nothing open, and there is no text for
-	// it all the same: a person would have had to decide first.
-	r, err = Run(context.Background(), mock(t), config(k), []eval.Brief{all["trap-two-levels"]}, nil, selects(1), func(string) {})
+	// it all the same: a person would have had to decide first. The brief is
+	// one that the mock reads without a question, and asks for a mark.
+	missed := all["plain-cities"]
+	missed.Table, missed.Customers, missed.Reference = "flag", nil, nil
+	missed.Flag = &eval.Flag{Core: "Ankara", Within: missed.Brief, Verdicts: []string{audience.Unclear}}
+	r, err = Run(context.Background(), mock(t), config(k), []eval.Brief{missed}, nil, selects(1), func(string) {})
 	if err != nil || len(r.Cases) != 1 || r.Cases[0].Scores[0].Class != Missed || r.Cases[0].Texts != nil {
 		t.Errorf("a brief whose mark was missed: %+v, %v", r, err)
 	}

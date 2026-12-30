@@ -284,7 +284,7 @@ func TestSentence(t *testing.T) {
 		Condition{ID: "c7", Type: Event, Event: Purchase, Operator: NotHappened, WithinDays: days(90), Category: "giyim"},
 		Condition{ID: "c8", Type: Event, Event: Visit, Operator: Happened, WithinDays: days(60), MinCount: count(3)},
 		Condition{ID: "c9", Type: Event, Event: CartAdd, Operator: NotHappened, WithinDays: days(5)},
-		Condition{ID: "c10", Type: Event, Event: Visit, Operator: NotHappened, WithinDays: days(5), Category: "spor"},
+		Condition{ID: "c10", Type: Event, Event: Visit, Operator: NotHappened, WithinDays: days(5)},
 		Condition{ID: "c11", Type: Event, Event: Purchase, Operator: Happened, WithinDays: days(5)},
 	))
 	if len(problems) > 0 {
@@ -302,7 +302,7 @@ func TestSentence(t *testing.T) {
 		"- son 90 günde (1 Ekim 2026 ve sonrası) giyim kategorisinde hiç satın alma yapmayanlar",
 		"- son 60 günde (31 Ekim 2026 ve sonrası) en az 3 kez ziyaret edenler",
 		"- son 5 günde (25 Aralık 2026 ve sonrası) sepete hiç ürün eklemeyenler",
-		"- son 5 günde (25 Aralık 2026 ve sonrası) spor kategorisinde hiç ziyaret etmeyenler",
+		"- son 5 günde (25 Aralık 2026 ve sonrası) hiç ziyaret etmeyenler",
 		"- son 5 günde (25 Aralık 2026 ve sonrası) en az 1 kez satın alma yapanlar",
 	}, "\n")
 	if got := Sentence(other, noon(t)); got != want {

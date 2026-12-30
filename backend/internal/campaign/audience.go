@@ -104,6 +104,9 @@ type Asker struct {
 	// real model, or "mock", so that an answer of the mock is never taken
 	// for one of Claude.
 	As string
+	// Free says that an answer costs nothing. It is then asked for every
+	// time: what the stand-in understands changes with its code.
+	Free bool
 }
 
 // SetBrief gives a draft another brief. What was worked out from the old one
@@ -232,13 +235,16 @@ func (e *NoAnswer) Unwrap() error { return e.err }
 // five versions have to be the same: an answer to another prompt, or from
 // another catalogue, says what an older system would have said.
 func storedReading(ctx context.Context, db Reader, ask Asker, brief string) (r audience.Reading, ok bool, err error) {
+	if ask.Free {
+		return r, false, nil
+	}
 	var rule, criteria, offer, warnings []byte
 	err = db.QueryRow(ctx,
 		`select rule, channels, criteria, offer, warnings from segment_versions
 		 where origin = 'model' and brief_hash = $1 and model = $2 and effort = $3 and prompt_version = $4
 		   and schema_version = $5 and catalog_version = $6
 		 order by id desc limit 1`,
-		hashOf(brief), ask.As, ask.Config.Effort, audience.PromptVersion(), SchemaVersion, catalog.Version).
+		hashOf(brief), ask.As, ask.Config.Effort, audience.PromptVersion(), storedAs(), catalog.Version).
 		Scan(&rule, &r.Channels, &criteria, &offer, &warnings)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, false, nil
@@ -249,6 +255,11 @@ func storedReading(ctx context.Context, db Reader, ask Asker, brief string) (r a
 	err = decodeVersion(&r, rule, criteria, offer, warnings)
 	return r, err == nil, err
 }
+
+// storedAs is what the column schema_version holds: the form in which a rule
+// is stored, and the code that checked it. What is stored has been checked,
+// so an answer that an older check let through is not used again.
+func storedAs() string { return SchemaVersion + "-" + audience.ChecksVersion() }
 
 // decodeVersion reads the parts of a stored version. No rule is a filter
 // that does not say yet what it filters by.
@@ -311,7 +322,7 @@ func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r 
 		`insert into segment_versions (campaign_id, brief_hash, rule, channels, criteria, offer, warnings, origin,
 		                               model, effort, prompt_version, schema_version, catalog_version)
 		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-		id, briefHash, rule, r.Channels, criteria, offer, warnings, origin, model, effort, prompt, SchemaVersion, catalog.Version).Scan(&version)
+		id, briefHash, rule, r.Channels, criteria, offer, warnings, origin, model, effort, prompt, storedAs(), catalog.Version).Scan(&version)
 	if err != nil {
 		return 0, fmt.Errorf("write the audience of campaign %d: %w", id, err)
 	}

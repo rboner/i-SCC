@@ -102,7 +102,7 @@ func TestTheMistakesOfAnAnswer(t *testing.T) {
 		"a condition behind an offer":       {written(t, "filtered", all(konya), Phrase{Text: "Konya'daki", Role: RoleOffer, ConditionIDs: []string{"c1"}}), []string{noPhrase, needlessID}},
 		"a mapped phrase without one":       {written(t, "filtered", all(konya), p("Konya'daki", "c1"), p("silver üyelere")), []string{noCondition}},
 		"a condition that does not exist":   {written(t, "filtered", all(konya), p("Konya'daki", "c1"), p("silver üyelere", "c9")), []string{unknownID}},
-		"an open phrase with a condition":   {written(t, "filtered", all(konya), Phrase{Text: "Konya'daki", Verdict: Unclear, ConditionIDs: []string{"c1"}}), []string{needlessID}},
+		"an open phrase with a condition":   {written(t, "filtered", all(konya), Phrase{Text: "Konya'daki", Verdict: Unclear, ConditionIDs: []string{"c1"}}), nil},
 		"mapped phrases and no rule":        {written(t, "filtered", "null", p("Konya'daki", "c1")), []string{unknownID}},
 		"everyone, and nobody said so":      {written(t, "everyone", "null", Phrase{Text: "duyuralım", Role: RoleOther}), []string{everyonePhrases}},
 		"everyone, said twice":              {written(t, "everyone", "null", p("herkese", EveryoneID), p("silver üyelere", EveryoneID)), []string{everyonePhrases}},
@@ -150,6 +150,18 @@ func TestAValueTheCatalogueDoesNotHave(t *testing.T) {
 	}
 }
 
+// A visit is stored without a category. A rule that asks for one would match
+// nobody, or with "never" everybody, so the phrase is for a person to decide
+// about, like a value the catalogue does not have.
+func TestAVisitHasNoCategory(t *testing.T) {
+	visit := `{"id":"c1","type":"event","event":"visit","operator":"not_happened","within_days":30,"min_count":null,"category":"elektronik"}`
+	const about = "Konya'daki, son 30 günde elektronik bakmayanlara"
+	r, faults := check(written(t, "filtered", all(visit, strings.Replace(konya, "c1", "c2", 1)), p("Konya'daki", "c2"), p("son 30 günde elektronik bakmayanlara", "c1")), about)
+	if len(faults) != 0 || outcome(r) != NeedsDecision || len(ids(r.Segment)) != 1 || r.Phrases[1].Verdict != Unclear || !strings.Contains(r.Phrases[1].Note, "elektronik") || strings.Contains(r.Phrases[1].Note, "Katalogda") {
+		t.Errorf("%+v, %v", r, faults)
+	}
+}
+
 // No rule is an answer when a phrase is open. When none is, the brief does
 // not say who it is for.
 func TestNoRule(t *testing.T) {
@@ -177,7 +189,9 @@ func TestWhatIsOpen(t *testing.T) {
 		{Text: "a", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1", "c2"}},
 		{Text: "b", Role: RoleAudience, Verdict: Unsupported},
 		{Text: "c", Role: RoleAudience, Verdict: Unclear, Resolution: Dropped},
-		{Text: "d", Role: RoleOther, Verdict: Unclear},
+		{Text: "d", Role: RoleOffer, Verdict: Unclear},
+		{Text: "e", Role: RoleOffer, Verdict: Mapped},
+		{Text: "f", Role: RoleOther, Verdict: Unsupported, Resolution: Dropped},
 	}
 	texts := func(s segment.Segment) string {
 		var out []string
@@ -186,14 +200,44 @@ func TestWhatIsOpen(t *testing.T) {
 		}
 		return strings.Join(out, "")
 	}
-	if got := texts(filtered("c1", "c2")); got != "b" {
-		t.Errorf("open: %q, want the phrase nobody decided about", got)
+	if got := texts(filtered("c1", "c2")); got != "bd" {
+		t.Errorf("open: %q, want the phrases nobody decided about, whatever they are called", got)
 	}
-	if got := texts(filtered("c1")); got != "ab" {
+	if got := texts(filtered("c1")); got != "abd" {
 		t.Errorf("open after a condition was taken out: %q, want its phrase too", got)
 	}
-	if got := texts(segment.Segment{Scope: segment.Everyone}); got != "ab" {
+	if got := texts(segment.Segment{Scope: segment.Everyone}); got != "abd" {
 		t.Errorf("open after the rule became everyone: %q, want the phrase of the rule too", got)
+	}
+}
+
+// An open phrase may show what the model would guess. A person decides about
+// the phrase, so the guess is not used: its condition goes, unless a mapped
+// phrase asks for it too.
+func TestAGuessIsNotUsed(t *testing.T) {
+	encoded := func(a answer) string { return text(t, a) }
+	guess := Phrase{Text: "silver üyelere", Verdict: Unclear, ConditionIDs: []string{"c2"}}
+	for what, c := range map[string]struct {
+		a     answer
+		left  []string
+		scope segment.Scope
+	}{
+		"next to another condition": {written(t, "filtered", all(konya, silver), p("Konya'daki", "c1"), guess), []string{"c1"}, segment.Filtered},
+		"the only condition":        {written(t, "filtered", all(silver), guess), nil, segment.Filtered},
+		"asked for by another one":  {written(t, "filtered", all(konya, silver), p("Konya'daki", "c1", "c2"), guess), []string{"c1", "c2"}, segment.Filtered},
+		"everyone":                  {written(t, "everyone", "null", Phrase{Text: "silver üyelere", Verdict: Unclear, ConditionIDs: []string{EveryoneID}}), nil, segment.Filtered},
+	} {
+		a, err := decode(encoded(c.a))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, faults := check(a, "Konya'daki silver üyelere")
+		if len(faults) != 0 || outcome(r) != NeedsDecision || !slices.Equal(ids(r.Segment), c.left) || r.Segment.Scope != c.scope {
+			t.Errorf("%s: %+v, %v", what, r, faults)
+		}
+		if last := r.Phrases[len(r.Phrases)-1]; last.Verdict != Unclear || len(last.ConditionIDs) != 0 {
+			t.Errorf("%s: the phrase is %+v", what, last)
+		}
 	}
 }
 

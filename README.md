@@ -150,7 +150,7 @@ Four briefs to try with it. The first is the one of the task, word for word:
 - "Son 14 günde sepetini doldurup almayan müşterilere SMS ile hatırlatma yapalım." is for people who left a cart, by one channel.
 - "İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10." needs a decision about the podcast.
 
-An answer is kept and used again for the same brief, the same model and the same prompt; `{"fresh": true}` asks anew. An answer of the mock is stored as the mock's and is never given out as one of Claude.
+An answer of Claude is kept and used again for the same brief, as long as the model, the prompt, the catalogue and the code that checks an answer are the same; `{"fresh": true}` asks anew. The mock is asked every time. What it answered is stored as the mock's and is never given out as an answer of Claude.
 
 ## What exists
 

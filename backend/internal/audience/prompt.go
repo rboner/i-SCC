@@ -103,7 +103,7 @@ offer: discount, code and ends in the words of the brief, each null when the bri
 
 - attribute: city, language or loyalty_tier is in or not_in a list of values. "İzmir ya da Bursa" is one condition with two values. Example: "Konya'da yaşayanlar". Not this: a district, a country, or where somebody shops.
 - number: age in whole years, or lifetime_spend_try, the lira spent in all time, at_least or at_most a value. Example: "25 yaş ve üzeri". Not this: what somebody spent in a period.
-- event: visit, cart_add or purchase happened or not_happened within the last within_days days; min_count is the least number of times, for happened only; category narrows it to one category. Example: "son 10 günde siteye girenler". Not this: a product or a brand.
+- event: visit, cart_add or purchase happened or not_happened within the last within_days days; min_count is the least number of times, for happened only; category narrows a cart_add or a purchase to one category. A visit has none, so a visit of a category is unsupported. Example: "son 10 günde siteye girenler". Not this: a product or a brand.
 - cart_abandoned: within the last within_days days something was put into the cart, and nothing was bought after the last time. Every phrase of the kind "put into the cart and did not buy" is this one condition, and not a cart_add with a purchase that did not happen. Example: "sepetini doldurup almayanlar". Not this: a cart with a category, which is unsupported, or a brief that names a window of its own for the buying, or says "hiç": then the two events are right.
 
 The values, with other names a brief may use:

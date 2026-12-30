@@ -121,13 +121,15 @@ type Condition struct {
 	WindowAssumed bool `json:"window_assumed,omitempty"`
 	// MinCount is the least number of events, for "happened" only. Nil means one.
 	MinCount *int `json:"min_count,omitempty"`
-	// Category narrows an event condition to one category of the catalogue.
+	// Category narrows a cart_add or a purchase to one category of the
+	// catalogue. A visit has none.
 	Category string `json:"category,omitempty"`
 }
 
 // The kinds of a problem.
 const (
-	// UnknownValue: a value that the catalogue does not have. Such a
+	// UnknownValue: a value that the catalogue does not have, or that the
+	// data does not have, such as the category of a visit. Such a
 	// condition is not repaired by asking the model again, which could turn
 	// an invented value into a real one without anyone noticing. The phrase
 	// that points to the condition becomes unclear instead.
@@ -279,7 +281,10 @@ func checkCondition(c Condition, bad func(id, kind, format string, args ...any))
 		default:
 			bad(c.ID, Invalid, "an event takes happened or not_happened, not %q", c.Operator)
 		}
-		if c.Category != "" {
+		if c.Event == Visit && c.Category != "" {
+			// "Never" with a category that no visit has would be everybody.
+			bad(c.ID, UnknownValue, "a visit is stored without a category, so there is none that is %q", c.Category)
+		} else if c.Category != "" {
 			category, ok := catalog.Resolve(catalog.Category, c.Category)
 			if !ok {
 				bad(c.ID, UnknownValue, "%q is not a category of the catalogue", c.Category)

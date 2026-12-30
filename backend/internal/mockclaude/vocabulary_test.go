@@ -30,6 +30,17 @@ func read(t *testing.T, brief string) (audience.Result, int, error) {
 	return result, calls, err
 }
 
+// Two groups with "ya da" between them are more people than the two together
+// are. The mock joins with "all" only, so it asks.
+func TestTheMockAsksAboutAnOr(t *testing.T) {
+	for _, brief := range []string{"Konya'daki ya da gold üyelere yazalım.", "Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere"} {
+		result, _, err := read(t, brief)
+		if err != nil || result.Outcome != audience.NeedsDecision {
+			t.Errorf("%q: %s, %+v, %v", brief, result.Outcome, result.Reading.Phrases, err)
+		}
+	}
+}
+
 // What the mock knows, each through the real client and all the checks. The
 // README lists these words.
 func TestTheVocabulary(t *testing.T) {

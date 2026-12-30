@@ -129,6 +129,7 @@ func models(getenv func(string) string, log *slog.Logger) (api.Models, error) {
 		return api.Models{}, err
 	}
 	mode := api.Mode{LLM: mockMode, KeySet: getenv("ANTHROPIC_API_KEY") != ""}
+	reader.Free = as != ""
 	if reader.As, author.As = as, as; as == "" {
 		reader.As, author.As, mode.LLM = reader.Config.Model, author.Config.Model, realMode
 	}

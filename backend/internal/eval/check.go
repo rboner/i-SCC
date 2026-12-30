@@ -245,7 +245,11 @@ func neighbours(s segment.Segment) []neighbour {
 			})
 			for _, event := range []string{segment.Visit, segment.CartAdd, segment.Purchase} {
 				if event != c.Event {
-					at(event+" for "+c.Event, func(c *segment.Condition) { c.Event = event })
+					at(event+" for "+c.Event, func(c *segment.Condition) {
+						if c.Event = event; event == segment.Visit {
+							c.Category = "" // a visit has none
+						}
+					})
 				}
 			}
 			if c.Operator == segment.Happened {
