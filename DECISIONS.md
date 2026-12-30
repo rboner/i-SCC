@@ -280,6 +280,25 @@ The two reviewers read the step before its pull request was opened. They found n
 
 The AI review of the pull request found two more, both confirmed by a run. No test made the caller give up in the middle of a step: without `context.WithoutCancel` the rollback gets a context that is over, and pgx then closes the connection without rolling back; a test now ends the caller's context right before the clean-up and fails for that reason. And a row whose address is no longer the customer's was skipped as "consent withdrawn", although nobody withdrew consent: the row now keeps the word of `channel_reach`, `no_consent`, or `address_changed` when the view has no row for the address.
 
+### 2026-12-30 The relay
+
+`internal/relay` publishes the rows of `outbox` to RabbitMQ, as section 11 of the plan describes it ("Outbox ve relay"). Nothing runs it yet; the worker is the next step. Choices, each open to change:
+
+- A round is one transaction that holds its rows locked (`for update skip locked`) while it publishes and waits for the confirmations, and marks them at its end. Alternative: mark first and publish afterwards, which loses a message when the relay stops in between. Publishing first can publish twice instead, and a second copy does nothing: a message only asks for an attempt, and one claim of it wins.
+- A row stays unmarked when the broker refuses the message, when no confirmation comes within five seconds, and when the message comes back. The first two are not errors. A confirmation that is late does not close the channel: the row is published again in a later round. Alternative: a new channel after every confirmation that is late, which is more code for the same result.
+- A message that comes back is recognised by its message id, the id of the row, and the returns are read after all confirmations of the round. The broker sends a return before the confirmation of the same message, and the client hands both over in that order; `channel.go` and `confirms.go` of amqp091-go 1.17.0 were read for this. The buffer for returns has the size of a batch, because the client waits while nobody takes a return.
+- `Run` ends with an error when a message came back and when its AMQP channel is closed, also while the outbox is empty. Any other error, such as a database that does not answer, is logged and tried again after a second. Alternative: end on every error, which makes a short fault of the database restart the worker and its consumers with it.
+- The relay asks the database again 200 ms after a round that found nothing. Alternative: `listen` and `notify`, which is faster and needs a connection of its own that has to be watched; 200 ms is little next to the time a message waits for its turn at the rate limit.
+- A repeat is published at once with its delivery time, and the broker holds it, as the first of the three proofs of step 1 allows. The relay does not look at `deliver_at` otherwise.
+- The first use of `log/slog`, from the standard library. A relay that could only return errors would have to end for every one of them.
+- Tests that need the broker get a virtual host of their own from `internal/testbroker`, made through the management API of the broker on port 15672. The names of the queues are fixed, and the tests of different packages run at the same time. Alternatives: other queue names for tests, which leaves the real topology untested outside of `internal/broker`; or one package at a time (`go test -p 1`), which makes every run slower as the packages grow. The tests of `internal/broker` stay in the default virtual host, which is theirs alone now.
+
+What a run showed about the broker: the length limit of a quorum queue is not exact. A queue with `x-max-length` 1 and `reject-publish` took four messages that were published in one go, and refused every message after that. The test of a full queue therefore fills the queue with one round and looks at the following ones.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: a row marked without a confirmation, after a refusal by the broker, or although its message came back; a message that comes back and is no error; the returns read before the confirmations; a message that is not mandatory, not persistent or has no id; a repeat without its delivery time, with the time as a Go `int`, or kept by the relay until it is due; a relay that waits for a row another one holds, takes the newest rows first or more than a batch; a closed channel that goes unnoticed while the outbox is empty; a database error or a returned message that does not end, or does end, the relay as it should; a stop that is reported as an error; and a relay without a batch. Two of the nineteen did not compile at first and were done again.
+
+Not in this step: the process that runs the relay, and a measurement of how many rows it publishes in a second.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
