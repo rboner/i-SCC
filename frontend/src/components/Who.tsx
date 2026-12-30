@@ -1,0 +1,142 @@
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Paper from '@mui/material/Paper';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import { useState } from 'react';
+
+import { api, type Audience, type Campaign, type Catalog, CHANNELS, type Reach } from '../api';
+import type { Loaded } from '../useLoaded';
+import { CHANNEL, count, messages, ruled } from '../words';
+import { Conditions } from './Conditions';
+import { Failure } from './Failure';
+import { Phrases } from './Phrases';
+
+/** Who gets the campaign: the phrases of the brief next to the rule. */
+export function Who({
+  campaign,
+  audience,
+  reach: { value: reach, error },
+  catalog,
+  busy,
+  typed,
+  onTyped,
+  onChange,
+}: {
+  campaign: Campaign;
+  audience: Audience;
+  reach: Loaded<Reach | undefined>;
+  catalog: Catalog | undefined;
+  busy: boolean;
+  /** The rule is changed and not saved. */
+  typed: boolean;
+  onTyped: (is: boolean) => void;
+  onChange: (what: () => Promise<unknown>) => void;
+}) {
+  const version = campaign.version ?? 0;
+  // The version somebody has saved over.
+  const [saved, setSaved] = useState<number>();
+  const hasRule = ruled(audience);
+  const open = audience.criteria.filter((p) => p.open).length;
+  // Those about a condition stand next to it.
+  const conditions = audience.segment.rule?.conditions ?? [];
+  const warnings = audience.warnings.filter((w) => !conditions.some((c) => c.id === w.condition_id));
+
+  return (
+    <Box component="section" aria-labelledby="audience">
+      <Stack direction="row" sx={{ alignItems: 'baseline', gap: 2, mb: 2, flexWrap: 'wrap' }}>
+        <Typography variant="h2" id="audience">
+          Kitle
+        </Typography>
+        {reach && (
+          <Typography>
+            {reach.matched === 0
+              ? 'Bu kurala uyan müşteri yok.'
+              : `${count(reach.matched)} müşteri. ${messages({ sms: reach.channels.sms?.sending, email: reach.channels.email?.sending }) || 'Hiç mesaj'} gidebilir.`}
+          </Typography>
+        )}
+      </Stack>
+      <Failure error={error} />
+      {campaign.rule_problem && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Bu kampanyanın kuralı artık geçerli değil. Brief&apos;i yeniden okutun.
+        </Alert>
+      )}
+      {!hasRule && open === 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          Brief kime gönderileceğini söylemiyor. Brief&apos;e kitleyi ekleyin, örneğin bir şehir ya da üyelik seviyesi.
+        </Alert>
+      )}
+      {open > 0 && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {open === 1 ? 'Bir ifade' : `${count(open)} ifade`} sizden karar bekliyor. Brief&apos;i değiştirin ya da o
+          ifade olmadan devam edin.
+          {/* Another version of the audience begins the form again, and what is in it would be gone. */}
+          {typed && ' Önce kuraldaki değişikliği kaydedin ya da vazgeçin.'}
+        </Alert>
+      )}
+      {reach && <Unreachable reach={reach} />}
+      <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
+        <Phrases
+          audience={audience}
+          busy={busy || typed}
+          onDrop={(index) => {
+            setSaved(undefined);
+            onChange(() => api.dropPhrase(campaign.id, index, version));
+          }}
+        />
+        <Paper sx={{ p: 2.5 }}>
+          {audience.segment.scope === 'everyone' && <Typography sx={{ mb: 2 }}>{audience.rule}</Typography>}
+          {hasRule ? (
+            <Conditions
+              // Begins again with every version of the audience.
+              key={version}
+              audience={audience}
+              reach={reach}
+              catalog={catalog}
+              focus={saved !== undefined && saved !== version}
+              busy={busy}
+              onTyped={onTyped}
+              onSave={(edit) => {
+                setSaved(version);
+                onChange(() => api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer));
+              }}
+            />
+          ) : (
+            <Typography>Henüz kural yok.</Typography>
+          )}
+          {warnings.length > 0 && (
+            <Box component="ul" sx={{ mb: 0, pl: 2.5 }} aria-label="Dikkat edilecekler">
+              {warnings.map((w, i) => (
+                <li key={i}>{w.text}</li>
+              ))}
+            </Box>
+          )}
+        </Paper>
+      </Box>
+    </Box>
+  );
+}
+
+/** Why some of the audience get no message. */
+function Unreachable({ reach }: { reach: NonNullable<Awaited<ReturnType<typeof api.reach>>> }) {
+  const lines = CHANNELS.flatMap((channel) => {
+    const n = reach.channels[channel];
+    if (!n || n.matched === n.sending) return [];
+    const why = [
+      n.no_consent > 0 && `${count(n.no_consent)} kişinin izni yok`,
+      n.no_address > 0 && `${count(n.no_address)} kişinin adresi yok`,
+      n.duplicate > 0 && `${count(n.duplicate)} kişi adresini başka biriyle paylaşıyor`,
+    ].filter(Boolean);
+    return [`${CHANNEL[channel]}: ${why.join(', ')}.`];
+  });
+  return lines.length === 0 ? null : (
+    <Box sx={{ mb: 2 }}>
+      {lines.map((l) => (
+        <Typography key={l} variant="body2" color="textSecondary">
+          {l}
+        </Typography>
+      ))}
+    </Box>
+  );
+}

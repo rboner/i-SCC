@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+
+import { type Campaign, readBrief, type Reading, readingOf } from './api';
+
+/**
+ * The reading of a brief: what came out of the last one, whether one is under
+ * way, and how to ask for another.
+ */
+export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
+  // The list opens this page and asks for the first reading. It is asked for
+  // once, also when the page is loaded again. One that is under way, from an
+  // earlier visit of this page, is waited for.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const wanted = (location.state as { read?: boolean } | null)?.read === true && !campaign.audience;
+  const [reading, setReading] = useState<Reading>();
+  const [asking, setAsking] = useState(() => wanted || readingOf(campaign.id) !== undefined);
+  const [error, setError] = useState<unknown>();
+
+  const finish = useCallback(
+    (answer: Promise<Reading>) =>
+      answer
+        .then(
+          (r) => setReading(r),
+          (e: unknown) => setError(e),
+        )
+        .then(onChange)
+        .then(() => setAsking(false)),
+    [onChange],
+  );
+  const read = (fresh: boolean) => {
+    setAsking(true);
+    setError(undefined);
+    setReading(undefined);
+    return finish(readBrief(campaign.id, fresh));
+  };
+
+  useEffect(() => {
+    const under = readingOf(campaign.id);
+    if (!wanted && !under) return;
+    if (wanted) void navigate('.', { replace: true, state: null });
+    void finish(under ?? readBrief(campaign.id, false));
+  }, [wanted, navigate, finish, campaign.id]);
+
+  return { reading, asking, read, error, setError };
+}
