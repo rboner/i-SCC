@@ -109,6 +109,9 @@ func saysWhich(w string) bool {
 // describing returns those of the words in front of people that say which
 // people they are.
 func describing(before []string) []string {
+	for len(before) > 0 && polite[before[len(before)-1]] {
+		before = before[:len(before)-1] // "SMS ile değerli müşterilerimize"
+	}
 	if len(before) == 0 {
 		return nil
 	}
@@ -149,10 +152,20 @@ func sameAsTheRule(group []string, r Reading) bool {
 		return true
 	}
 	either := r.Segment.Rule != nil && r.Segment.Rule.Match == segment.Any && len(r.Segment.Rule.Conditions) > 1
-	without := map[string]bool{}
+	without, oneOf := map[string]bool{}, map[string]int{}
 	if r.Segment.Rule != nil {
 		for _, c := range r.Segment.Rule.Conditions {
 			without[c.ID] = c.Operator == segment.NotIn
+			if c.Operator == segment.In && len(c.Values) > 1 {
+				oneOf[c.ID] = 0
+			}
+		}
+	}
+	for _, p := range r.Phrases {
+		for _, id := range p.ConditionIDs {
+			if n, list := oneOf[id]; list && p.Role == RoleAudience {
+				oneOf[id] = n + 1
+			}
 		}
 	}
 	named := map[string]bool{}
@@ -164,7 +177,8 @@ func sameAsTheRule(group []string, r Reading) bool {
 		all := strings.FieldsFunc(plain(p.Text), func(r rune) bool { return !partOfWord(r) })
 		words := naming(all)
 		switch {
-		case either:
+		// "Ankara'daki üyelere" and "İzmir'deki üyelere" can be one condition.
+		case either || slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return oneOf[id] > 1 }):
 			together = append(together, words...)
 		case strings.Contains(p.Text, ",") || slices.ContainsFunc(all, func(w string) bool { return joins[w] || leavesOut[w] }) ||
 			slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return without[id] }):

@@ -518,6 +518,8 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{"Konya'daki değerli müşterilerimize %20", []Phrase{as(RoleOffer, "değerli müşterilerimize %20")}, ""},
 		// Only addressed, behind a means, a time or an amount.
 		{"Konya'daki SMS ile müşterilerimize", []Phrase{as(RoleChannel, "SMS ile müşterilerimize")}, ""},
+		{"Konya'daki SMS ile değerli müşterilerimize", []Phrase{as(RoleChannel, "SMS ile değerli müşterilerimize")}, ""},
+		{"Konya'daki yılbaşında değerli müşterilerimize %20", []Phrase{as(RoleOffer, "yılbaşında değerli müşterilerimize %20")}, ""},
 		{"Konya'daki yılbaşında müşterilerimize %20", []Phrase{as(RoleOffer, "yılbaşında müşterilerimize %20")}, ""},
 		{"Konya'daki 31 Aralık'a kadar üyelerimize %20", []Phrase{as(RoleOffer, "31 Aralık'a kadar üyelerimize %20")}, ""},
 		{"Konya'daki montlarda %20 indirim müşterilerimizi bekliyor", []Phrase{as(RoleOffer, "montlarda %20 indirim müşterilerimizi bekliyor")}, ""},
@@ -547,8 +549,11 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		t.Errorf("a group that the rule has: %+v, %v", r, faults)
 	}
 	// A group that is a part of the audience is not the audience.
+	of := func(id, text string) Phrase {
+		return Phrase{Text: text, Role: RoleAudience, ConditionIDs: []string{id}}
+	}
 	either := func(match segment.Match, put ...Phrase) string {
-		r := Reading{Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: match, Conditions: []segment.Condition{{ID: "c1"}, {ID: "c2"}, {ID: "c3", Operator: segment.NotIn}}}}, Phrases: put}
+		r := Reading{Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: match, Conditions: []segment.Condition{{ID: "c1"}, {ID: "c2"}, {ID: "c3", Operator: segment.NotIn}, {ID: "c4", Operator: segment.In, Values: []string{"Ankara", "İzmir"}}}}}, Phrases: put}
 		var brief, out []string
 		for _, q := range put {
 			brief = append(brief, q.Text)
@@ -574,7 +579,10 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{segment.All, []Phrase{as(RoleAudience, "Silver ile gold üyelere"), as(RoleOffer, "gold üyelere kahve")}, "gold üyelere kahve"},
 		{segment.All, []Phrase{as(RoleAudience, "Gold hariç tüm üyelere"), as(RoleOffer, "gold üyelere %20 indirim")}, "gold üyelere %20 indirim"},
 		{segment.All, []Phrase{as(RoleAudience, "Gold hariç tüm üyelere"), as(RoleOffer, "gold hariç tüm üyelere kahve")}, ""},
-		{segment.All, []Phrase{{Text: "Gold üyelerden başka herkese", Role: RoleAudience, ConditionIDs: []string{"c3"}}, as(RoleOffer, "gold üyelere çay")}, "gold üyelere çay"},
+		{segment.All, []Phrase{of("c3", "Gold üyelerden başka herkese"), as(RoleOffer, "gold üyelere çay")}, "gold üyelere çay"},
+		{segment.All, []Phrase{of("c4", "Ankara'daki üyelere"), of("c4", "İzmir'deki üyelere"), as(RoleOffer, "Ankara'dakilere kahve")}, "Ankara'dakilere kahve"},
+		{segment.All, []Phrase{of("c4", "Ankara'daki üyelere"), of("c4", "İzmir'deki üyelere"), as(RoleOffer, "Ankara'daki ve İzmir'deki üyelere kahve")}, ""},
+		{segment.All, []Phrase{of("c1", "son 30 günde"), of("c1", "alışveriş yapan üyelere"), as(RoleOffer, "alışveriş yapan üyelere kahve")}, ""},
 		{segment.All, []Phrase{as(RoleAudience, "Eskişehir'deki müşterilere"), as(RoleOffer, "eski müşterilere kahve")}, "eski müşterilere kahve"},
 	} {
 		if got := either(c.match, c.put...); got != c.open {
