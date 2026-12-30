@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -67,6 +68,13 @@ type Phrase struct {
 
 func view(r audience.Reading, now time.Time) View {
 	v := View{Segment: r.Segment, Channels: r.Channels, Offer: r.Offer, Warnings: r.Warnings, Phrases: []Phrase{}}
+	// An empty list is one, and not null, also when there was no answer.
+	if v.Channels == nil {
+		v.Channels = []string{}
+	}
+	if v.Warnings == nil {
+		v.Warnings = []audience.Warning{}
+	}
 	for _, p := range r.Phrases {
 		v.Phrases = append(v.Phrases, Phrase{Phrase: p, Open: len(audience.Open([]audience.Phrase{p}, r.Segment)) > 0})
 	}
@@ -80,10 +88,20 @@ func view(r audience.Reading, now time.Time) View {
 type Asker struct {
 	Model  llm.Model
 	Config audience.Config
+	// Log gets what is no error of a request, and may be nil.
+	Log *slog.Logger
 	// As is the name of the model in the database. It is the name of the
 	// real model, or "mock", so that an answer of the mock is never taken
 	// for one of Claude.
 	As string
+}
+
+// Mode says who answers: "mock", or "real" for Claude.
+func (a Asker) Mode() string {
+	if a.As == "mock" {
+		return "mock"
+	}
+	return "real"
 }
 
 // SetBrief gives a draft another brief. What was worked out from the old one
@@ -135,13 +153,14 @@ const MaxReading = 3 * time.Minute
 // unless fresh is set.
 //
 // No lock is held while Claude answers. When it has, the campaign is looked
-// at again: with another brief, or an audience that somebody wrote in the
-// meantime, the answer is kept and does not become the campaign's. A late
+// at again: with another brief, or an audience or a text that somebody wrote
+// in the meantime, the answer is kept and does not become the campaign's. A late
 // answer never takes the place of what a person wrote after it was asked for.
 func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, now time.Time) (Reading, error) {
 	var brief, status string
-	var before *int64
-	err := db.QueryRow(ctx, "select brief, status, current_segment_version_id from campaigns where id = $1", id).Scan(&brief, &status, &before)
+	var before current
+	err := db.QueryRow(ctx, "select brief, status, "+currentColumns+" from campaigns where id = $1", id).
+		Scan(&brief, &status, &before.segment, &before.sms, &before.email)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return Reading{}, ErrNotFound
@@ -179,15 +198,26 @@ func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, no
 		if err != nil {
 			return err
 		}
-		var current *int64
-		if err := tx.QueryRow(ctx, "select current_segment_version_id from campaigns where id = $1", id).Scan(&current); err != nil {
+		var now current
+		if err := tx.QueryRow(ctx, "select "+currentColumns+" from campaigns where id = $1", id).Scan(&now.segment, &now.sms, &now.email); err != nil {
 			return fmt.Errorf("read the audience of campaign %d: %w", id, err)
 		}
-		out.Current = nowBrief == brief && (current == nil) == (before == nil) && (current == nil || *current == *before)
+		out.Current = nowBrief == brief && now.same(before)
 		out.Version, err = writeVersion(ctx, tx, id, hashOf(brief), result.Reading, &ask, out.Current)
 		return err
 	})
 	return out, err
+}
+
+// current is what a campaign has at one moment: its audience and its texts,
+// each by the id of its version.
+type current struct{ segment, sms, email *int64 }
+
+const currentColumns = "current_segment_version_id, current_sms_content_version_id, current_email_content_version_id"
+
+func (c current) same(d current) bool {
+	equal := func(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+	return equal(c.segment, d.segment) && equal(c.sms, d.sms) && equal(c.email, d.email)
 }
 
 // NoAnswer is a question to Claude that got no answer.
@@ -383,8 +413,11 @@ func writeCall(ctx context.Context, db Pool, ask Asker, c audience.Call) {
 	if c.Codes == nil {
 		c.Codes = []string{}
 	}
-	_, _ = db.Exec(ctx,
+	_, err := db.Exec(ctx,
 		`insert into llm_calls (step, model, prompt_version, attempt, stop_reason, error_codes, input_tokens, output_tokens, latency_ms)
 		 values ('audience', $1, $2, $3, $4, $5, $6, $7, $8)`,
 		ask.As, audience.PromptVersion(), c.Attempt, stop, c.Codes, c.InputTokens, c.OutputTokens, c.Took.Milliseconds())
+	if err != nil && ask.Log != nil {
+		ask.Log.Warn("a call to the model was not written down", "error", err)
+	}
 }

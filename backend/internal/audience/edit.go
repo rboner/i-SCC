@@ -9,9 +9,43 @@ import (
 // OutcomeOf says what follows from a reading that was checked before.
 func OutcomeOf(r Reading) Outcome { return outcome(r) }
 
+// Edited returns the rule a person wrote in the place of another one, with a
+// new id for every condition that took over an id and is another condition:
+// of another type, about another field or event, or with another operator.
+// The phrase that pointed to the old one has lost its condition then. With
+// another value the condition is the same one, corrected.
+func Edited(before, after segment.Segment) segment.Segment {
+	if before.Rule == nil || after.Rule == nil {
+		return after
+	}
+	old, taken := map[string]segment.Condition{}, map[string]bool{}
+	for _, c := range before.Rule.Conditions {
+		old[c.ID], taken[c.ID] = c, true
+	}
+	for _, c := range after.Rule.Conditions {
+		taken[c.ID] = true
+	}
+	out := segment.Rule{Match: after.Rule.Match, Conditions: slices.Clone(after.Rule.Conditions)}
+	for i, c := range out.Conditions {
+		// Two types have never the same field, event and operator.
+		was, known := old[c.ID]
+		if !known || was.Field == c.Field && was.Event == c.Event && was.Operator == c.Operator {
+			continue
+		}
+		id := c.ID
+		for taken[id] {
+			id += "'"
+		}
+		taken[id] = true
+		out.Conditions[i].ID = id
+	}
+	return segment.Segment{Scope: after.Scope, Rule: &out}
+}
+
 // Drop returns a reading without one of its open phrases, or false when the
 // phrase waits for no decision. The conditions that only this phrase points
-// to go with it.
+// to go with it, unless it is open because a person took one of them out:
+// what they left standing, they kept.
 func Drop(r Reading, index int) (Reading, bool) {
 	p := r.Phrases[index]
 	if len(Open([]Phrase{p}, r.Segment)) == 0 {
@@ -21,7 +55,7 @@ func Drop(r Reading, index int) (Reading, bool) {
 	after.Phrases = clonePhrases(r.Phrases)
 	after.Phrases[index].Resolution = Dropped
 	only := func(id string) bool {
-		if !slices.Contains(p.ConditionIDs, id) {
+		if p.Verdict == Mapped || !slices.Contains(p.ConditionIDs, id) {
 			return false
 		}
 		return !slices.ContainsFunc(after.Phrases, func(q Phrase) bool {

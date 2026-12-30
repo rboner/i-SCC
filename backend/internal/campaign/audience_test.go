@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/segment"
+	"github.com/rboner/i-SCC/backend/internal/store"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
 )
 
@@ -260,17 +262,27 @@ func TestAnEditKeepsWhatTheBriefSaid(t *testing.T) {
 	if look().Audience.Offer.Discount != "%20" || hasTexts() {
 		t.Errorf("after another offer: %+v, texts %v", look().Audience.Offer, hasTexts())
 	}
-	// Another condition in the place of the one the phrase asked for.
-	other := in(elsewhere)
-	other.Rule.Conditions[0].ID = "mine"
+	// Another city is the same condition, corrected.
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(elsewhere), both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := openOnes(); !slices.Equal(got, []string{"podcast dinleyen müşterilere"}) {
+		t.Errorf("after another city: open %q", got)
+	}
+	// Another condition in the place of the one the phrase asked for, also
+	// when it was given the same id.
+	age := int64(30)
+	other := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+		{ID: "c1", Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age},
+	}}}
 	if _, _, err := campaign.SetSegment(ctx, conn, id, other, both, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if got := openOnes(); !slices.Equal(got, []string{"Oradaki", "podcast dinleyen müşterilere"}) {
 		t.Errorf("after the condition of a phrase was taken out: open %q", got)
 	}
-	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1 and origin = 'human' and model is null", id); n != 3 {
-		t.Errorf("%d versions are a person's, want 3", n)
+	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1 and origin = 'human' and model is null", id); n != 4 {
+		t.Errorf("%d versions are a person's, want 4", n)
 	}
 }
 
@@ -328,14 +340,29 @@ func TestALateAnswerDoesNotTakeThePlaceOfAPerson(t *testing.T) {
 	for what, c := range map[string]struct {
 		meanwhile func(id int64) error
 		want      string // the version that is the campaign's, by its origin
+		had       bool   // the campaign had an audience and texts when the model was asked
 	}{
-		"another brief": {func(id int64) error { return campaign.SetBrief(ctx, other, id, "another brief") }, ""},
+		"another rule in the place of one": {func(id int64) error {
+			_, _, err := campaign.SetSegment(ctx, other, id, in(elsewhere), both, nil, now)
+			return err
+		}, "human", true},
+		"another text": {func(id int64) error {
+			_, err := campaign.SetContent(ctx, other, id, broker.SMS, "", "a new text")
+			return err
+		}, "human", true},
+		"another brief": {func(id int64) error { return campaign.SetBrief(ctx, other, id, "another brief") }, "", false},
 		"a rule of a person": {func(id int64) error {
 			_, _, err := campaign.SetSegment(ctx, other, id, in(elsewhere), both, nil, now)
 			return err
-		}, "human"},
+		}, "human", false},
 	} {
 		id := draftWith(t, conn, brief)
+		if c.had {
+			if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
+				t.Fatal(err)
+			}
+			texts(t, conn, id)
+		}
 		r := halfKnown(t)
 		r.first = func() {
 			if err := c.meanwhile(id); err != nil {
@@ -352,6 +379,9 @@ func TestALateAnswerDoesNotTakeThePlaceOfAPerson(t *testing.T) {
 		}
 		if origin != c.want {
 			t.Errorf("%s: the audience of the campaign is of %q, want %q", what, origin, c.want)
+		}
+		if n := count(t, conn, "select count(*) from campaigns c join content_versions t on t.id = c.current_sms_content_version_id where c.id = $1 and t.body = 'a new text'", id); what == "another text" && n != 1 {
+			t.Errorf("%s: the text somebody wrote meanwhile is not the campaign's any more", what)
 		}
 	}
 	// Approved in the meantime.
@@ -438,8 +468,14 @@ func TestEveryCallIsWrittenDown(t *testing.T) {
 	before := count(t, conn, "select current_segment_version_id::int from campaigns where id = $1", id)
 
 	refused := &reader{answer: llm.Answer{StopReason: llm.Refusal, Refused: "cyber"}}
-	if r, err := campaign.ReadBrief(ctx, conn, refused.asker(), id, true, now); err != nil || r.Outcome != audience.Refused || r.Refused != "cyber" || r.Version != 0 {
+	if r, err := campaign.ReadBrief(ctx, conn, refused.asker(), id, true, now); err != nil || r.Outcome != audience.Refused || r.Refused != "cyber" || r.Version != 0 || r.Warnings == nil || r.Channels == nil || r.Phrases == nil {
 		t.Errorf("a refusal: %+v, %v", r, err)
+	}
+	// An answer with a mistake whose correction has it too is shown, and is
+	// not the campaign's.
+	made := answering(t, "filtered", in(here).Rule, phrase("not in the brief", "audience", "mapped", "c1"))
+	if r, err := campaign.ReadBrief(ctx, conn, made.asker(), id, true, now); err != nil || r.Outcome != audience.Unusable || len(r.Problems) == 0 || r.Version != 0 || len(r.Phrases) != 1 {
+		t.Errorf("an answer that cannot be used: %+v, %v", r, err)
 	}
 	cut := &reader{answer: llm.Answer{StopReason: llm.MaxTokens}}
 	if r, err := campaign.ReadBrief(ctx, conn, cut.asker(), id, true, now); err != nil || r.Outcome != audience.Failed || len(r.Problems) == 0 || r.Version != 0 {
@@ -462,7 +498,7 @@ func TestEveryCallIsWrittenDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"1 end_turn  50", "1 refusal refused 0", "1 max_tokens cut_off 0", "2 max_tokens cut_off 0", "1 - no_answer 0", "2 - no_answer 0"}
+	want := []string{"1 end_turn  50", "1 refusal refused 0", "1 end_turn phrase_not_in_brief 50", "2 end_turn phrase_not_in_brief 50", "1 max_tokens cut_off 0", "2 max_tokens cut_off 0", "1 - no_answer 0", "2 - no_answer 0"}
 	if !slices.Equal(calls, want) {
 		t.Errorf("the calls: %q, want %q", calls, want)
 	}
@@ -486,5 +522,89 @@ func TestACallIsWrittenDownWhenItsCallerHasGone(t *testing.T) {
 	}
 	if n := count(t, conn, "select count(*) from llm_calls"); n != 1 {
 		t.Errorf("%d calls are written down, want 1", n)
+	}
+}
+
+// The warnings of a reading are stored with it, and an edit by hand takes the
+// ones along that are still true.
+func TestTheWarningsGoAlong(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief+", pazartesi sabahı")
+	rule := in(here)
+	rule.Rule.Conditions = append(rule.Rule.Conditions, segment.Condition{ID: "c2", Type: segment.Event, Event: segment.Visit, Operator: segment.Happened})
+	reading := readBrief(t, conn, answering(t, "filtered", rule.Rule, phrase("Oradaki", "audience", "mapped", "c1", "c2"),
+		phrase("podcast dinleyen müşterilere", "audience", "unsupported"), phrase("%10 indirim", "offer", "mapped")), id)
+	kinds := func(warnings []audience.Warning) string {
+		var out []string
+		for _, w := range warnings {
+			out = append(out, w.Kind+" "+w.Value)
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+	if got := kinds(reading.Warnings); got != "assumed_window 30, unused_text pazartesi sabahı" {
+		t.Fatalf("the warnings of the reading: %s", got)
+	}
+	look := func() string {
+		t.Helper()
+		status, err := campaign.Read(ctx, conn, id, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kinds(status.Audience.Warnings)
+	}
+	if got := look(); got != "assumed_window 30, unused_text pazartesi sabahı" {
+		t.Errorf("the warnings of the campaign: %s", got)
+	}
+	// The condition with the assumed window goes, and its warning with it.
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := look(); got != "unused_text pazartesi sabahı" {
+		t.Errorf("the warnings after the edit: %s", got)
+	}
+}
+
+// A call that cannot be written down is no reason to throw its answer away,
+// which was paid for. The log says so.
+func TestAnAnswerIsKeptWhenItsCallCannotBeWrittenDown(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief)
+	if _, err := conn.Exec(ctx, "drop table llm_calls"); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	ask := halfKnown(t).asker()
+	ask.Log = slog.New(slog.NewTextHandler(&log, nil))
+	if reading, err := campaign.ReadBrief(ctx, conn, ask, id, false, now); err != nil || reading.Version == 0 {
+		t.Errorf("%+v, %v; want the answer", reading, err)
+	}
+	if !strings.Contains(log.String(), "llm_calls") {
+		t.Errorf("the log: %q", log.String())
+	}
+}
+
+// A draft from before has an offer without fields. The migration writes them,
+// so the same offer is the same one afterwards.
+func TestAnOfferFromBeforeIsTheSameOffer(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	if _, err := conn.Exec(ctx, "update segment_versions set offer = '{}'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "delete from schema_migrations where name like '0004%'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+		t.Errorf("the texts of a draft from before: %v", err)
 	}
 }

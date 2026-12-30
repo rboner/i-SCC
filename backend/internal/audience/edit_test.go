@@ -105,3 +105,53 @@ func TestCarry(t *testing.T) {
 		}
 	}
 }
+
+// A condition that a person wrote under the id of another one is not the one
+// the phrase of the brief asked for. With another value it is.
+func TestEdited(t *testing.T) {
+	number := int64(30)
+	before := rule("c1", "c2", "c3")
+	after := rule("c1", "c2", "c4")
+	after.Rule.Conditions[0].Values = []string{"another"}
+	after.Rule.Conditions[1] = segment.Condition{ID: "c2", Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &number}
+	if got := ids(Edited(before, after)); !slices.Equal(got, []string{"c1", "c2'", "c4"}) {
+		t.Errorf("the ids: %q, want a new one for the condition that is another", got)
+	}
+	if after.Rule.Conditions[1].ID != "c2" {
+		t.Error("the rule it was given was changed")
+	}
+	turned := rule("c1")
+	turned.Rule.Conditions[0].Operator = segment.NotIn
+	if got := ids(Edited(rule("c1"), turned)); !slices.Equal(got, []string{"c1'"}) {
+		t.Errorf("a condition that was turned around: %q", got)
+	}
+	language := rule("c1")
+	language.Rule.Conditions[0].Field = "language"
+	if got := ids(Edited(rule("c1"), language)); !slices.Equal(got, []string{"c1'"}) {
+		t.Errorf("another field: %q", got)
+	}
+	event := func(e string) segment.Segment {
+		s := rule("c1")
+		s.Rule.Conditions[0] = segment.Condition{ID: "c1", Type: segment.Event, Event: e, Operator: segment.Happened}
+		return s
+	}
+	if got := ids(Edited(event(segment.Visit), event(segment.Purchase))); !slices.Equal(got, []string{"c1'"}) {
+		t.Errorf("another event: %q", got)
+	}
+	if got := ids(Edited(rule("c1", "c1'"), turned)); !slices.Equal(got, []string{"c1''"}) {
+		t.Errorf("an id that is taken: %q", got)
+	}
+	if got := Edited(segment.Segment{Scope: segment.Everyone}, after); !slices.Equal(ids(got), ids(after)) {
+		t.Errorf("a rule in the place of none: %q", ids(got))
+	}
+}
+
+// A phrase of two conditions, one of which a person took out: going on
+// without it leaves the other one, which they kept.
+func TestDropKeepsWhatAPersonKept(t *testing.T) {
+	p := Phrase{Text: "25-40 yaş arası", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1", "c2"}}
+	after, ok := Drop(Reading{Phrases: []Phrase{p}, Segment: rule("c1")}, 0)
+	if !ok || !slices.Equal(ids(after.Segment), []string{"c1"}) || outcome(after) != Ready {
+		t.Errorf("%+v, %v; want the condition that was kept", after, ok)
+	}
+}

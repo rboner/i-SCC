@@ -187,7 +187,7 @@ func numbers(phrase string) map[int64]bool {
 			before = w
 			continue
 		}
-		if w == plain("altı") && strings.HasPrefix(before, plain("yaş")) {
+		if w == plain("altı") && (before == plain("yaş") || before == plain("yaşın")) {
 			moved, last, lastWasTens, before = true, 0, false, w // "31 yaş altı" is under 31, and no six
 			continue
 		}
