@@ -54,6 +54,54 @@ func TestAnOutageComesBeforeARequestThatCannotBeRead(t *testing.T) {
 	}
 	// Without a channel nobody knows which outage it would be.
 	h.expectStatus("a message without a channel", "k2", message{Address: "905321110001", Text: "hello"}, http.StatusBadRequest)
+	// The name of a channel with a NUL in it is not the name of a channel,
+	// although the record has it without the NUL.
+	h.expectStatus("a channel with a NUL", "k4", message{Channel: "sms\x00", Address: "905321110001", Text: "hello"}, http.StatusBadRequest)
+}
+
+// A throttle that a command ends while a request is looked at is on for that
+// request or it is not. A look that finds it on and a second look that finds
+// it gone would tell the sender to wait for the longest time there is.
+func TestAThrottleThatEndsWhileARequestIsLookedAt(t *testing.T) {
+	h := start(t, quiet())
+	const left = 5 * time.Second
+	req := request{arrived: h.clock.Now(), key: "k", message: sms("hello"), hasChannel: true, readable: true}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for on := true; ; on = !on {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			until := time.Time{}
+			if on {
+				until = req.arrived.Add(left)
+			}
+			h.server.mu.Lock()
+			h.server.throttle[SMS] = until
+			h.server.mu.Unlock()
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+	seen := 0
+	for range 3000 {
+		v, _, err := h.server.settle(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.result != Throttled {
+			continue
+		}
+		seen++
+		if v.wait != left {
+			t.Fatalf("a throttle with %v left asks for a wait of %v", left, v.wait)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no request met the throttle, so the test shows nothing")
+	}
 }
 
 // An outage that a command switched on is still on after the provider was

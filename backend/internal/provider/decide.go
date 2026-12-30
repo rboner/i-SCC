@@ -65,7 +65,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settle(ctx context.Context, req request) (v verdict, settled bool, err error) {
 	// 1. In an outage the provider looks at nothing but the channel, not at
 	// the key and not at whether the rest can be read.
-	if req.hasChannel() && s.isOn(s.outage, req) {
+	if req.hasChannel && s.left(s.outage, req) > 0 {
 		return outage, true, nil
 	}
 	if !req.isComplete() {
@@ -78,8 +78,8 @@ func (s *Server) settle(ctx context.Context, req request) (v verdict, settled bo
 	}
 	// 3. A throttle, the injected faults and the limit. None of them leaves a
 	// key behind.
-	if s.isOn(s.throttle, req) {
-		return throttled(s.until(s.throttle, req).Sub(req.arrived)), true, nil
+	if left := s.left(s.throttle, req); left > 0 {
+		return throttled(left), true, nil
 	}
 	if v, injected := s.injectFault(); injected {
 		return v, true, nil
