@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -157,6 +158,8 @@ func BriefsIn(files fs.FS) ([]Brief, error) {
 		}
 		all = append(all, b)
 	}
+	// The files come in another order: a hyphen is before a point.
+	slices.SortFunc(all, func(a, b Brief) int { return strings.Compare(a.Name, b.Name) })
 	return all, nil
 }
 
