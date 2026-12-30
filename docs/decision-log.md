@@ -593,7 +593,7 @@ Not in this step: a run with Claude, the three briefs that are kept apart, and a
 - `withdraw-consent` finds the channel by the form of the address, and also takes back a consent for an address that no customer has. The answer does not repeat the address.
 - The commands run in the container of the API and not of a worker: there are two workers, and either may be starting again.
 
-Broken on purpose, each once, and a test failed for that reason: 45 guards, 8 of them after the review. One more, a look at the time before each message, made no difference, because the question to the database ends with it anyway; it is taken out.
+Broken on purpose, each once, and a test failed for that reason: 45 guards, 8 of them after the review. One more, a look at the time before each message, made no difference, because the question to the database ends with it anyway; it is taken out. (2026-12-31: that was wrong. A letter that cannot be read asks the database nothing, so a clearing of such letters went on after it was stopped. The AI review of the pull request found it. The look is back, with a test that puts such a letter in.)
 
 The two reviewers found six blocking faults, one of them the same. What was wrong and is changed:
 
