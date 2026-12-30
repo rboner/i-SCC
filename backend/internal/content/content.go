@@ -1,0 +1,271 @@
+// Package content holds the rules of a text, and the one place where a text
+// becomes the message a customer gets. A text the model wrote, one a person
+// edited and one that is about to be sent pass the same function.
+package content
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/rboner/i-SCC/backend/internal/audience"
+	"github.com/rboner/i-SCC/backend/internal/broker"
+)
+
+// FirstName is the one variable a text may hold. A city is not one, on
+// purpose: the endings of Turkish would be wrong for many of them.
+const FirstName = "{{first_name}}"
+
+// Neutral is what stands for the first name when there is none to use: the
+// customer has none, or the address is one that several customers have.
+const Neutral = "Değerli müşterimiz"
+
+// What the system adds to every message. The number and the shop are made up.
+const (
+	// OptOut ends every SMS, on a line of its own.
+	OptOut = "\nRET için RET yazın 0000"
+	// Store ends every e-mail: the one link there is.
+	Store = "\n\nhttps://magaza.example"
+)
+
+// The longest a message may be, in letters, counted as the customer gets it.
+const (
+	MaxSMS     = 160
+	MaxSubject = 80
+	// MaxBody keeps a body to what an e-mail of this kind needs.
+	MaxBody = 5000
+)
+
+// Text is a text for one channel, as it is written: with its variable and
+// without what the system adds.
+type Text struct {
+	Channel string
+	// Subject is empty for an SMS.
+	Subject string
+	Body    string
+}
+
+// Tidy brings a text to the form in which it is stored and counted: one
+// Unicode form, so that a letter is one letter however it was typed, plain
+// line ends, and no space around it. Nothing else is changed. A Turkish
+// letter is never replaced to save room.
+func Tidy(t Text) Text {
+	clean := func(s string) string {
+		return strings.TrimSpace(strings.ReplaceAll(norm.NFC.String(s), "\r\n", "\n"))
+	}
+	return Text{Channel: t.Channel, Subject: clean(t.Subject), Body: clean(t.Body)}
+}
+
+// Render returns the subject and the body as one customer gets them. name is
+// the first name to use, or empty for the neutral one.
+func Render(t Text, name string) (subject, body string) {
+	if name = strings.TrimSpace(norm.NFC.String(name)); name == "" {
+		name = Neutral
+	}
+	subject, body = strings.ReplaceAll(t.Subject, FirstName, name), strings.ReplaceAll(t.Body, FirstName, name)
+	if t.Channel == broker.SMS {
+		return "", body + OptOut
+	}
+	return subject, body + Store
+}
+
+// Budget is how many letters a writer has for the body of an SMS, or for the
+// subject of an e-mail: what is left after the line the system adds. The
+// variable counts as the longest name that will stand in its place.
+func Budget(channel string) int {
+	if channel == broker.SMS {
+		return MaxSMS - utf8.RuneCountInString(OptOut)
+	}
+	return MaxSubject
+}
+
+// Longest returns the number of letters of the longest name that will stand
+// in a text: one of these, or the neutral one.
+func Longest(names []string) int {
+	longest := utf8.RuneCountInString(Neutral)
+	for _, name := range names {
+		longest = max(longest, utf8.RuneCountInString(strings.TrimSpace(norm.NFC.String(name))))
+	}
+	return longest
+}
+
+// Problem is a reason why a text cannot be sent.
+type Problem struct {
+	Code string `json:"code"`
+	// Text says it in Turkish, for a person.
+	Text string `json:"text"`
+	// Affected is how many recipients the problem is about, and Example the
+	// longest message among theirs. Both are for a length only.
+	Affected int    `json:"affected,omitempty"`
+	Example  string `json:"example,omitempty"`
+}
+
+// The codes of the problems.
+const (
+	Empty         = "empty"
+	NoSubject     = "no_subject"
+	NeedlessSubj  = "sms_with_subject"
+	SubjectBreak  = "line_break_in_subject"
+	OtherVariable = "unknown_variable"
+	Markup        = "html"
+	Link          = "link"
+	Unstorable    = "unstorable"
+	TooLong       = "too_long"
+)
+
+var (
+	// Whatever looks like a variable: a pair of braces, or a single one that
+	// was meant to be one. A brace has no other use in such a text.
+	variable = regexp.MustCompile(`\{+[^{}]*\}*|\}+`)
+	// A tag, a comment or an entity. "3 < 5" and "Siz & biz" are neither.
+	markup = regexp.MustCompile(`</?[a-zA-Z][^>]*>?|<!|&[a-zA-Z]+;|&#`)
+	// An address with a scheme, one that begins with www, or a name with one
+	// of the endings an address here would have. "1.500 TL" and "vb." are none.
+	link = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|info|biz|io|co|app|dev|me|ly|gl|tr|shop|store|online|site|xyz|link|example)\b`)
+)
+
+// Check returns what is wrong with a text for the people it goes to. names
+// has the name each recipient is greeted with, empty for the neutral one;
+// with no recipients the text is measured with the neutral name.
+func Check(t Text, names []string) []Problem {
+	var out []Problem
+	add := func(code, format string, args ...any) {
+		out = append(out, Problem{Code: code, Text: fmt.Sprintf(format, args...)})
+	}
+	if t.Body == "" {
+		add(Empty, "Metin boş.")
+	}
+	switch {
+	case t.Channel == broker.SMS && t.Subject != "":
+		add(NeedlessSubj, "SMS'in konusu olmaz.")
+	case t.Channel == broker.Email && t.Subject == "":
+		add(NoSubject, "E-postanın konusu boş.")
+	}
+	if strings.ContainsFunc(t.Subject, func(r rune) bool { return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029' }) {
+		add(SubjectBreak, "Konuda satır sonu olamaz.")
+	}
+	both := t.Subject + "\n" + t.Body
+	if !utf8.ValidString(both) || strings.ContainsFunc(both, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+		add(Unstorable, "Metin kullanılamayan bir karakter içeriyor.")
+	}
+	var others []string
+	for _, v := range variable.FindAllString(strings.ReplaceAll(both, FirstName, ""), -1) {
+		if !slices.Contains(others, v) {
+			others = append(others, v)
+		}
+	}
+	if len(others) > 0 {
+		add(OtherVariable, "Yalnızca %s kullanılabilir; metinde şu da var: %s", FirstName, strings.Join(others, ", "))
+	}
+	if found := markup.FindString(both); found != "" {
+		add(Markup, "Metin HTML içeremez: %s", found)
+	}
+	if found := link.FindString(both); found != "" {
+		add(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", found)
+	}
+
+	// The length, for every recipient as they get it.
+	if len(names) == 0 {
+		names = []string{""}
+	}
+	limit, what := MaxSMS, "SMS"
+	if t.Channel == broker.Email {
+		limit, what = MaxSubject, "Konu"
+	}
+	tooLong, longest, example := 0, 0, ""
+	for _, name := range names {
+		subject, body := Render(t, name)
+		measured := body
+		if t.Channel == broker.Email {
+			measured = subject
+		}
+		n := utf8.RuneCountInString(measured)
+		if n > limit {
+			tooLong++
+		}
+		if n > longest {
+			longest, example = n, measured
+		}
+	}
+	if tooLong > 0 {
+		out = append(out, Problem{Code: TooLong, Affected: tooLong, Example: example,
+			Text: fmt.Sprintf("%s %d alıcıda %d karakteri aşıyor; en uzunu %d karakter.", what, tooLong, limit, longest)})
+	}
+	if utf8.RuneCountInString(t.Body) > MaxBody {
+		add(TooLong, "Metin %d karakteri aşıyor.", MaxBody)
+	}
+	return out
+}
+
+// Warning is something a person has to have seen. "%100 pamuk" is a right
+// text, so it stops nothing.
+type Warning struct {
+	Code  string `json:"code"`
+	Value string `json:"value"`
+	Text  string `json:"text"`
+}
+
+// The codes of the warnings.
+const (
+	NotOffered = "not_in_offer"
+	OfferLeft  = "offer_not_in_text"
+)
+
+// Compare holds a text against the offer: a percentage, an amount or a code
+// that stands in one of them only.
+func Compare(t Text, offer audience.Offer) []Warning {
+	out := []Warning{}
+	said, offered := audience.OfferValues(audience.Offer{Discount: t.Subject + " . " + t.Body}), audience.OfferValues(offer)
+	for _, v := range said {
+		if !audience.Holds(offered, v) {
+			out = append(out, Warning{NotOffered, v, fmt.Sprintf("Metinde var ama teklifte yok: %s", v)})
+		}
+	}
+	for _, v := range offered {
+		if !audience.Holds(said, v) && !audience.StandsIn(t.Subject+" . "+t.Body, v) {
+			out = append(out, Warning{OfferLeft, v, fmt.Sprintf("Teklifte var ama metinde yok: %s", v)})
+		}
+	}
+	return out
+}
+
+// Parts returns how many messages an SMS is charged as. A text that fits the
+// basic alphabet of GSM has 160 letters in one part and 153 in each of
+// several; any other letter, and ş, ğ and ı are others, makes it 70 and 67.
+func Parts(body string) int {
+	units, basic := 0, true
+	for _, r := range body {
+		switch {
+		case strings.ContainsRune(gsm, r):
+			units++
+		case strings.ContainsRune(gsmExtended, r):
+			units += 2
+		default:
+			basic = false
+		}
+	}
+	one, more := 160, 153
+	if !basic {
+		one, more = 70, 67
+		units = 0
+		for _, r := range body {
+			units += len(string([]rune{r})) / 4 // a letter outside of the first plane counts twice
+			units++
+		}
+	}
+	if units <= one {
+		return 1
+	}
+	return (units + more - 1) / more
+}
+
+const (
+	gsm = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
+	// These take the place of two.
+	gsmExtended = "\f^{}\\[~]|€"
+)
