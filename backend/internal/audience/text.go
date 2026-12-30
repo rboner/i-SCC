@@ -133,30 +133,7 @@ func plain(word string) string {
 // two of them does not cut a stretch; a word that is taken does.
 func unused(brief string, phrases []string) []string {
 	text := spell(brief)
-	taken := cover(text, phrases)
-	type word struct {
-		from, to int
-		free     bool
-	}
-	var all []word
-	for i := 0; i < len(text.letters); {
-		if !partOfWord(text.letters[i]) {
-			i++
-			continue
-		}
-		w, says := word{from: i, free: true}, false
-		for i < len(text.letters) && partOfWord(text.letters[i]) {
-			if taken[i] {
-				w.free = false
-			}
-			says = says || unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i])
-			i++
-		}
-		w.to = i
-		if says { // a dash that stands alone is punctuation
-			all = append(all, w)
-		}
-	}
+	all := text.words(cover(text, phrases))
 	small := func(w word) bool {
 		return smallWords[strings.ToLower(string(text.letters[w.from:w.to]))]
 	}
@@ -183,6 +160,37 @@ func unused(brief string, phrases []string) []string {
 		i = j
 	}
 	return out
+}
+
+// word is a word of a text, from one letter to before another one. It is free
+// when no phrase takes a letter of it.
+type word struct {
+	from, to int
+	free     bool
+}
+
+// words returns the words of a text. A dash that stands alone is punctuation.
+func (text spelled) words(taken []bool) []word {
+	var all []word
+	for i := 0; i < len(text.letters); {
+		if !partOfWord(text.letters[i]) {
+			i++
+			continue
+		}
+		w, says := word{from: i, free: true}, false
+		for i < len(text.letters) && partOfWord(text.letters[i]) {
+			if taken[i] {
+				w.free = false
+			}
+			says = says || unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i])
+			i++
+		}
+		w.to = i
+		if says {
+			all = append(all, w)
+		}
+	}
+	return all
 }
 
 // partOfWord says whether a letter belongs to a word: "%20", "İstanbul'da"
