@@ -2,7 +2,7 @@
 
 A marketer writes a campaign request in plain language. The system is meant to turn it into an audience and into SMS and e-mail texts with Claude, wait for a person to approve them, send the messages through a queue to a mock provider, and show the state of every message.
 
-**State on 2026-12-30.** The way from a brief to the last message works with the HTTP API: Claude, or a small stand-in for it, reads the brief and writes the texts; a person reviews and approves; two workers send through RabbitMQ to a mock provider; numbers and a comparison with the provider's own record say what became of it. The page for it is the next step. The model has been measured with the stand-in only, which says nothing about Claude.
+**State on 2026-12-30.** The way from a brief to the last message works with the HTTP API: Claude, or a small stand-in for it, reads the brief and writes the texts; a person reviews and approves; two workers send through RabbitMQ to a mock provider; numbers and a comparison with the provider's own record say what became of it. A page in Turkish does all of it. The model has been measured with the stand-in only, which says nothing about Claude.
 
 ## Run
 
@@ -12,7 +12,7 @@ Needs Docker with Compose, GNU Make and git. No `.env` file is needed. It was ru
 docker compose up
 ```
 
-Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Four more commands keep running: `api`, the HTTP API at http://localhost:8080 (`API_PORT=8081 docker compose up` when that port is taken); `llm-mock`, which answers the API in the place of Claude, see "Who reads the brief and writes the texts"; `provider`, the mock of the SMS and e-mail provider; and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. A campaign is started through the API, see "A campaign by hand" below.
+Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the application (on every start, from cached layers; the first time it downloads the Go modules and the npm packages), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Four more commands keep running: `api`, with the page at http://localhost:8080 and the HTTP API under `/api` (`API_PORT=8081 docker compose up` when that port is taken); `llm-mock`, which answers the API in the place of Claude, see "Who reads the brief and writes the texts"; `provider`, the mock of the SMS and e-mail provider; and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. A campaign is started on the page, or through the API, see "A campaign by hand" below.
 
 ```bash
 make hooks
@@ -26,13 +26,25 @@ make test
 make check
 ```
 
-`make hooks` installs the commit hook and is needed once per clone. `make test` runs the checks of `backend/` and needs only Docker: it starts a RabbitMQ and a PostgreSQL of its own for the Go tests, without a port on the host, and removes them afterwards. Several runs can go at the same time. `make check` adds hygiene and the secret scan, and fails until `make hooks` has been run.
+`make hooks` installs the commit hook and is needed once per clone. `make test` runs the checks of `backend/` and `frontend/` and needs only Docker: it installs the npm packages inside a container, and starts a RabbitMQ and a PostgreSQL of its own for the Go tests, without a port on the host, and removes them afterwards. Several runs can go at the same time. `make check` adds hygiene and the secret scan, and fails until `make hooks` has been run.
+
+## The page
+
+Open http://localhost:8080. The language is Turkish.
+
+1. Write a brief, or take one of the examples: one for each thing that can happen to a brief. "Terk edilen sepet" is the brief of the task.
+2. The brief is shown with what each part of it became. A part that waits for a decision is red. Next to it is the rule, in the words that are written from the rule itself, with how many customers each condition leaves out. Values, channels and the offer can be changed; a condition can be taken out and none can be added.
+3. The two texts are written while you watch. Each can be edited. What an edited text says otherwise than the offer is told.
+4. "Önizle ve onayla" shows who gets what, and everything that has to have been seen. When a customer takes their consent back in the meantime (`make withdraw-consent ADDRESS=...`), the approval is refused, with the name, and nothing is sent.
+5. After the approval the page tells every second how far the sending is. It can be closed: the sending does not depend on it.
+
+To work on the page with changes that show at once, start the stack and then Vite in `frontend/`, with Node 22 on your machine: `npm ci`, `npm run dev`. It passes the calls on to the API on port 8080.
 
 ## A campaign by hand
 
 The commands follow one another, on a stack without campaigns: each names a campaign by its number.
 
-There is no page yet. A campaign is a brief, the audience that is read from it, a text for each channel, and an approval:
+The same way without the page. A campaign is a brief, the audience that is read from it, a text for each channel, and an approval:
 
 ```bash
 curl -X POST localhost:8080/api/campaigns -d '{"brief": "Bursa'"'"'daki gold üyelerimize %20 indirim yapalım. Kod BURSA20, son gün 10 Ocak."}'
@@ -166,6 +178,8 @@ An answer of Claude is kept and used again for the same brief, as long as the mo
 - `backend/internal/relay`: moves the rows of the outbox into RabbitMQ. A round takes the oldest rows that are not published yet, at most 100, publishes them as messages that survive a restart of the broker, waits for the broker to confirm each one, and marks the ones it took. A row stays when the broker refuses the message, when no confirmation comes within five seconds, and when the message comes back because no queue is bound for it. A round has fifteen seconds in all, also for the database. Only the last ends the relay, with an error: a queue or a binding is missing then. A row that stays is not taken again before the relay has been through the rest of the outbox, so a queue that is full does not hold up the messages for the others. A repeat is published at once, with the time it is due, and the broker holds it. The worker runs it.
 - `backend/internal/testdb` and `backend/internal/testbroker`: a database and a RabbitMQ virtual host of its own for each test, because the tests of different packages run at the same time.
 - `backend/internal/provider`: the mock of the SMS and e-mail provider, see "The mock provider". It is written against `docs/provider-contract.md`.
+- `frontend/`: the page, in React with TypeScript and Material UI. No store: each page asks the API for what it shows, and asks again after a change. `src/api.ts` has the names of the API's JSON and reads the stream of a text; `src/words.ts` has the words. `backend/Dockerfile` builds it into the image.
+- `backend/internal/web`: serves the files of the page next to the API, with a policy that lets the page load nothing from another place.
 - `backend/internal/campaign`: what happens to a campaign before it is sent. A draft has its brief read, or gets a rule by hand, and a text for each channel, each as a new version. No lock is held while the model answers, and a late answer does not take the place of what a person wrote in the meantime. A review works out who would get which message at one moment and keeps it, with a hash in the place of each text; a phrase about the audience that waits for a decision, a channel without a text and an empty audience stop it. The approval is one transaction: it works the same out again, compares, and writes a row and its first message for everybody, or nothing. An address that several of the customers have gets one message; the first name is put into the text, or "Değerli müşterimiz" when the customer has none or shares the address with somebody. A second approval changes nothing, and an approved campaign cannot be changed. A rule or a text that arrives while the approval is under way waits for it and is then refused.
 - `backend/internal/llm`: one question to Claude and its answer, through the official Go SDK. It says how an answer ended, and an answer that stopped before its end is an error.
 - `backend/internal/mockclaude`: stands in for the Claude API in the tests. It speaks its HTTP and its stream, and refuses what the real one refuses.

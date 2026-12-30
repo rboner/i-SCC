@@ -776,6 +776,27 @@ Eight guards of these were broken on purpose, and each was caught.
 
 Whether a reply may be longer than 16,000 tokens is the developer's to say: it is one of the three limits on what a run of that job costs.
 
+### 2026-12-30 The page
+
+`frontend/`, `backend/internal/web` and the stage `page` of `backend/Dockerfile`: the React part of day 5 of the plan, section 13. Choices, each open to change:
+
+- One image and one address for the page and the API. A web server of its own would be one more container, and the browser would talk to two addresses, which the guard against pages of other sites would have to be told about. `WEB_DIR` names the folder; the image sets it, and without it the API is alone.
+- The folder of the page comes into the build as a second context with a name, so the context of the image stays `backend/`. It needs Docker Compose with BuildKit, which every version since 2023 has.
+- The page may load only its own files, and no other page may hold it in a frame. The library writes its styles into the page while it runs, so styles inside the page are allowed.
+- No store and no library for asking the API: one hook of forty lines, `useLoaded`, which throws an answer away that comes too late. The numbers of one rule are never shown under another.
+- The stream of a text comes by `fetch`, because it is a POST and `EventSource` can only ask.
+- The page decides nothing. It counts the letters of a text along while somebody types, with the numbers of `GET /api/catalog`, and what the server says counts.
+- The one place with colour is the brief: it is marked like with felt pens, one for each thing a phrase can be about, and red where a decision waits. The fonts are those of the system, so nothing is loaded for them.
+- What a refused approval says stands outside of the part that scrolls. In the first version it was below the edge of the window.
+
+- A campaign that has ended is asked about every five seconds as long as some of its messages were given up, because `make dlq-redrive` can start it again. Without such messages nothing is asked after the end.
+
+The page was gone through in a browser against the whole stack, with the mock in the place of Claude: the brief of the task, a phrase that waits, a brief without an audience, everybody, a text that stays too long, each way in which Claude can fail, a consent taken back between the review and the approval, an outage of the provider until every message was given up, and the redrive. What that found, and no test had: texts could be asked for while a phrase waited or when there was no audience, and the API then refused; a brief without an audience said so only until the page was opened again; the page stopped looking at a campaign that had ended, so a redrive was not seen; and on a phone the column with the number of messages lay outside of the dialog. Each but the last has a test now. The page was looked at with a width of 375.
+
+The packages were confirmed by the five points of `docs/dependencies.md` on 2026-12-30, in the npm registry: name, repository, licence (MIT, and Apache-2.0 for TypeScript), a release within the last months or a project that is done, and a use for each. They were chosen as of 2026-12-23, a week back, so that a bad release has had time to be noticed (`npm install --before`). Two are older than the newest: TypeScript is 6.0.3 because `typescript-eslint` takes nothing from 6.1 on, and `typescript-eslint` is 8.77.0. `eslint-plugin-jsx-a11y` is not used: it does not take ESLint 10. The tests ask for elements by role and name instead, which fails for a field without a label.
+
+Broken on purpose, each once: 40 guards of the page and 10 of what serves it, and each was caught. Three rounds of this said "caught" and meant nothing. In the first the copies of the page could not be written, so every test failed. In the second two tests of the serving failed without any break; both had found a real fault, a redirect of `/index.html` and a list of the files under `/assets/`. In the third the machine was so busy that the first page of a file took longer than the second a test waits, and in seven of the breaks that was the only failure that was printed. The runner now tests the untouched code first and prints more than one failure, a test waits ten seconds, and the seven were broken again.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

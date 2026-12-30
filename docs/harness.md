@@ -50,5 +50,4 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 ## Not run yet
 
 - The CI workflow first ran on 2026-12-29, on the push of `main` and on pull request #1, and passed. The run with the broker step showed three of the four things that were to be confirmed: the job has Docker with Compose, the scan line said 68 commits, and the job took 2 minutes 18 seconds with nothing cached, inside its ten-minute limit. `make audit` ran there too. Not tried yet: that a pull request with a fake key fails.
-- `make frontend` has only run on a sample npm project: there is no frontend yet.
 - The AI review workflow first ran to the end on pull request #7, on 2026-12-29 UTC, and posted one comment in the format of the contract. Every run before that failed before the model answered. Not confirmed since the job became one API request: that a draft and a fork are skipped (a draft was skipped by the job as it was before), and what one run costs; the job prints the token counts of each run in its log. The trial of a leaked key that this line asked for no longer applies: the job has no stored key, and the model has no tools.
