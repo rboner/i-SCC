@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/rboner/i-SCC/backend/internal/api"
 	"github.com/rboner/i-SCC/backend/internal/eval"
 	"github.com/rboner/i-SCC/backend/internal/evalrun"
 	"github.com/rboner/i-SCC/backend/internal/segment"
@@ -83,11 +84,8 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 	encoder := json.NewEncoder(raw)
 	encoder.SetEscapeHTML(false)
 
-	cfg := evalrun.Config{
-		Real: by.Mode.LLM == realMode, Reader: by.Reader.Config, Writer: by.Author.Config,
-		Runs: 3, MaxUSD: limit, Parallel: 3, Pause: evalPause, Limit: 3 * time.Minute,
-		Keep: func(r evalrun.Raw) error { return encoder.Encode(r) },
-	}
+	cfg := evalConfig(by, limit)
+	cfg.Keep = func(r evalrun.Raw) error { return encoder.Encode(r) }
 	people := func(ctx context.Context, s segment.Segment) ([]int64, error) {
 		return segment.Audience(ctx, pool, s, eval.AsOf)
 	}
@@ -104,6 +102,15 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 		return fmt.Errorf("the run is not whole: %s", report.Unfinished)
 	}
 	return nil
+}
+
+// evalConfig is a run of this command: each brief is read three times. Only a
+// real run is counted in money and ends at the limit.
+func evalConfig(by api.Models, limit float64) evalrun.Config {
+	return evalrun.Config{
+		Real: by.Mode.LLM == realMode, Reader: by.Reader.Config, Writer: by.Author.Config,
+		Runs: 3, MaxUSD: limit, Parallel: 3, Pause: evalPause, Limit: 3 * time.Minute,
+	}
 }
 
 // briefsApart reads the briefs that are kept out of the repository. Without a
