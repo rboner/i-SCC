@@ -617,7 +617,15 @@ The review job runs at every push, on each pull request by itself. Its last comm
 
 And six tests that were missing: the provider started twice, on a database that does not exist yet; controls with a wrong channel or a time below zero; a message that goes stale between the look and the claim; a caller who leaves while a repeat waits; and a filter in the tests of the relay that could take away a confirmation the broker had sent, when the broker confirms two messages at once.
 
-Broken on purpose, each once, and a test failed for that reason: 23 guards, two of them only after a test was added. The filter was tried with a broker that confirms two messages at once: the old one fails, the new one passes.
+The two reviewers of this change found that it had let more through than it should, and the AI review of the eval one more fault of a fix before it:
+
+- A misquoted open phrase was looked for among all phrases of the correction, by its letters. The endings of Turkish are alike, so it found another open phrase, and an open phrase was settled without a word. One phrase stands for one phrase now.
+- When a phrase was given up, its condition still left room for a new one that no phrase asked for; and of two phrases for everyone one could become a third that had not been there.
+- An edit under an id that a phrase names got another id every time it was sent, so the rule was another one and the texts were gone. The condition keeps the id it got.
+- A last day with one more ending than in the offer counted as made up.
+- A run of the eval that reached its limit with the last call of a brief said that it was whole.
+
+Broken on purpose, each once, and a test failed for that reason: 34 guards, three of them only after a test was added. The filter was tried with a broker that confirms two messages at once: the old one fails, the new one passes.
 
 ## Agent mistakes
 
