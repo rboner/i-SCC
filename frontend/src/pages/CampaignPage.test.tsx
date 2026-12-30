@@ -772,6 +772,30 @@ describe('the approval', () => {
     expect(screen.getByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
   });
 
+  it('that was refused is not told about under a reading that has begun since', async () => {
+    let arrive: (response: Response) => void = () => undefined;
+    let end: (response: Response) => void = () => undefined;
+    answers['POST /api/campaigns/1/review'] = () => {
+      const others = fetch;
+      vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+        if (path === '/api/campaigns/1') return new Promise<Response>((r) => (arrive = r));
+        if (path === '/api/campaigns/1/audience') return new Promise<Response>((r) => (end = r));
+        return others(path, init);
+      });
+      return Response.json({ error: 'x', code: 'moved' }, { status: 409 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Yeniden okut' }));
+    anotherBrief();
+    arrive(Response.json(campaign));
+    expect(await screen.findByRole('button', { name: 'Kitleyi bul' })).toBeInTheDocument();
+    expect(screen.queryByText(/Kampanya bu arada değişti/)).not.toBeInTheDocument();
+    end(Response.json({ error: 'x', code: 'no_answer' }, { status: 502 }));
+    arrive(Response.json(campaign));
+  });
+
   it('of what was saved over shows what is there now, and says when it is not everyone any more', async () => {
     const difference = { left: [], left_count: 0, joined: [], joined_count: 0, texts: 0 };
     answers['POST /api/campaigns/1/approve'] = () => {

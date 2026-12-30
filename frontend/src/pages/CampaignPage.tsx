@@ -165,11 +165,11 @@ function DraftCampaign({
   const [error, setError] = useState<unknown>();
   // Why nothing was sent. The campaign can come back with another brief and
   // without an audience, and then the part that asked is gone with its message.
-  const [refused, setRefused] = useState<unknown>();
+  const [refused, setRefused] = useState<{ why: unknown; campaign: Campaign }>();
   const audience = campaign.audience;
   // The part of the page that sends. While it is there it says such things itself.
   const sends = audience !== undefined && !asking && ruled(audience);
-  if (sends && refused !== undefined) setRefused(undefined);
+  if (sends && refused && refused.campaign !== campaign) setRefused(undefined);
   // The numbers are those of one version of the rule. With no rule there is nobody to count.
   const reach = useLoaded(
     (signal) =>
@@ -255,7 +255,7 @@ function DraftCampaign({
           </Box>
         )}
         <Failure error={error} onClose={() => setError(undefined)} />
-        <Failure error={refused} onClose={() => setRefused(undefined)} />
+        <Failure error={sends ? undefined : refused?.why} onClose={() => setRefused(undefined)} />
         {reading && !asking && <WhatCameOut reading={reading} />}
       </Box>
       {audience && !asking && (
@@ -289,7 +289,10 @@ function DraftCampaign({
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
                 reach={reach.value}
                 onRefused={() => void reach.reload()}
-                onChanged={(why) => onChange().then(() => setRefused(why))}
+                onChanged={(why) => {
+                  setRefused({ why, campaign });
+                  return onChange();
+                }}
                 onApproved={onApproved}
                 onElsewhere={onElsewhere}
               />
