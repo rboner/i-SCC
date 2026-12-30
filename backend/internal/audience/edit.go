@@ -124,7 +124,11 @@ func Carry(warnings []Warning, before, after segment.Segment, offer Offer) []War
 		case w.ConditionID != "" && (says(after, w.ConditionID) == "" || says(after, w.ConditionID) != says(before, w.ConditionID)):
 		case w.Kind == OfferMissing && Holds(offered, w.Value):
 		case w.Kind == OfferInvented && !Holds(offered, w.Value) && w.Value != offer.Ends && w.Value != offer.Discount:
-		case w.Kind == CartPair && !segment.HasCartPair(after.Rule):
+		case w.Kind == CartPair:
+			// It names the window, which may be another one now.
+			if days := segment.CartPairDays(after.Rule); days > 0 {
+				out = append(out, cartPair(days))
+			}
 		default:
 			out = append(out, w)
 		}

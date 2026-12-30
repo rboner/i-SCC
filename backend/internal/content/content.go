@@ -245,6 +245,9 @@ const (
 	PhoneInIt  = "phone_number"
 )
 
+// wordOrCode is a word, also one that ends in digits as a code does.
+var wordOrCode = regexp.MustCompile(`\p{L}[\p{L}\p{N}-]*`)
+
 // phone is a number that somebody could call: ten digits or more, in groups
 // or in one piece. An amount and a code are shorter.
 var phone = regexp.MustCompile(`\+?\(?\d(?:[ ()./-]{0,2}\d){9,}`)
@@ -256,11 +259,12 @@ var phone = regexp.MustCompile(`\+?\(?\d(?:[ ()./-]{0,2}\d){9,}`)
 // that is not the shop's.
 func Compare(t Text, offer audience.Offer) []Warning {
 	out := []Warning{}
-	text := t.Subject + " . " + t.Body
-	for _, number := range phone.FindAllString(text, -1) {
+	text := norm.NFC.String(t.Subject + " . " + t.Body)
+	// Neither a day with its hour nor the digits of a code are a number to call.
+	for _, number := range phone.FindAllString(wordOrCode.ReplaceAllString(audience.WithoutDays(text), "#"), -1) {
 		out = append(out, Warning{PhoneInIt, number, fmt.Sprintf("Metinde telefon numarası var: %s", number)})
+		text = strings.ReplaceAll(text, number, "#")
 	}
-	text = phone.ReplaceAllString(text, " ")
 	said, offered := audience.OfferValues(audience.Offer{Discount: text}), audience.OfferValues(offer)
 	for _, v := range said {
 		if !audience.Holds(offered, v) {

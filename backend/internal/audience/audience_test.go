@@ -384,6 +384,7 @@ func TestTheWarningsOfAReading(t *testing.T) {
 	other := Phrase{Text: "acele edelim", Role: RoleOther}
 	saying := map[string]string{
 		"no window": "Brief süre belirtmiyor, sistem 30 gün", "a window that was lost": "Brief'teki süre kurala geçmedi, sistem 30 gün",
+		"a window that was lost, in words": "Brief'teki süre kurala geçmedi", "shoes are no month": "Brief süre belirtmiyor",
 		"a cart and no buying": "Son 20 günde alışveriş yapıp",
 	}
 	cart := `{"id":"c5","type":"event","event":"cart_add","operator":"happened","within_days":20,"min_count":null,"category":null}`
@@ -436,9 +437,12 @@ func TestTheWarningsOfAReading(t *testing.T) {
 		"numbers the model made up": {"çok alışveriş yapanlara", written(t, "filtered", all(bought), p("çok alışveriş yapanlara", "c3")), []string{AssumedNumber, AssumedNumber}},
 		"a number of another phrase": {"Konya'daki 20 yıllık, son günlerde 3 kez alanlara",
 			written(t, "filtered", all(konya, bought), p("Konya'daki 20 yıllık", "c1"), p("son günlerde 3 kez alanlara", "c3")), []string{AssumedNumber}},
-		"an age":                 {"25 yaş ve üzeri", written(t, "filtered", all(`{"id":"c1","type":"number","field":"age","operator":"at_least","value":26}`), p("25 yaş ve üzeri", "c1")), []string{AssumedNumber}},
-		"no window":              {"alışveriş yapmayanlara", written(t, "filtered", all(notSoon), p("alışveriş yapmayanlara", "c4")), []string{AssumedWindow}},
-		"a window that was lost": {"son 14 günde alışveriş yapmayanlara", written(t, "filtered", all(notSoon), p("son 14 günde alışveriş yapmayanlara", "c4")), []string{AssumedWindow}},
+		"an age":                           {"25 yaş ve üzeri", written(t, "filtered", all(`{"id":"c1","type":"number","field":"age","operator":"at_least","value":26}`), p("25 yaş ve üzeri", "c1")), []string{AssumedNumber}},
+		"no window":                        {"alışveriş yapmayanlara", written(t, "filtered", all(notSoon), p("alışveriş yapmayanlara", "c4")), []string{AssumedWindow}},
+		"a window that was lost":           {"son 14 günde alışveriş yapmayanlara", written(t, "filtered", all(notSoon), p("son 14 günde alışveriş yapmayanlara", "c4")), []string{AssumedWindow}},
+		"a window that was lost, in words": {"son iki haftada alışveriş yapmayanlara", written(t, "filtered", all(notSoon), p("son iki haftada alışveriş yapmayanlara", "c4")), []string{AssumedWindow}},
+		"shoes are no month": {"en az 2 ayakkabı alanlara",
+			written(t, "filtered", all(`{"id":"c1","type":"event","event":"purchase","operator":"happened","within_days":null,"min_count":2,"category":"ayakkabı"}`), p("en az 2 ayakkabı alanlara", "c1")), []string{AssumedWindow}},
 		"a cart and no buying": {"son 20 günde sepete ekleyip almayanlara",
 			written(t, "filtered", all(cart, strings.Replace(notSoon, "null", "20", 1)), p("son 20 günde sepete ekleyip almayanlara", "c5", "c4")), []string{CartPair}},
 	} {

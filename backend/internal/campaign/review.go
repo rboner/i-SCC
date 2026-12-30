@@ -46,6 +46,9 @@ type Changed struct {
 	Texts int
 	// Edited says that somebody changed the audience, the offer or a text.
 	Edited bool
+	// Everyone says that the audience is every customer now and was not, or
+	// was and is not any more.
+	Everyone bool
 }
 
 func (e *Changed) Error() string {
@@ -163,9 +166,9 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 			return fmt.Errorf("encode what is to be accepted: %w", err)
 		}
 		err = tx.QueryRow(ctx,
-			`insert into reviews (campaign_id, segment_version_id, sms_content_version_id, email_content_version_id, as_of, fingerprint, recipients, counts, to_accept, expires_at, created_at)
-			 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5) returning id`,
-			id, c.segment, c.used(p, broker.SMS), c.used(p, broker.Email), r.AsOf, p.fingerprint(c), recipients, numbers, items, r.ExpiresAt).Scan(&r.ID)
+			`insert into reviews (campaign_id, segment_version_id, sms_content_version_id, email_content_version_id, as_of, fingerprint, recipients, counts, to_accept, expires_at, everyone, created_at)
+			 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $5) returning id`,
+			id, c.segment, c.used(p, broker.SMS), c.used(p, broker.Email), r.AsOf, p.fingerprint(c), recipients, numbers, items, r.ExpiresAt, p.everyone).Scan(&r.ID)
 		if err != nil {
 			return fmt.Errorf("write the review of campaign %d: %w", id, err)
 		}
@@ -202,10 +205,11 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 		var fingerprint string
 		var shown, items []byte
 		var versions campaignRow
+		var wasEveryone bool
 		err = tx.QueryRow(ctx,
-			`select id, as_of, expires_at, fingerprint, recipients, to_accept, segment_version_id, sms_content_version_id, email_content_version_id
+			`select id, as_of, expires_at, fingerprint, recipients, to_accept, segment_version_id, sms_content_version_id, email_content_version_id, everyone
 			 from reviews where campaign_id = $1 order by id desc limit 1`, id).
-			Scan(&newest, &asOf, &expires, &fingerprint, &shown, &items, &versions.segment, &versions.sms, &versions.email)
+			Scan(&newest, &asOf, &expires, &fingerprint, &shown, &items, &versions.segment, &versions.sms, &versions.email, &wasEveryone)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return ErrReviewOver
@@ -234,8 +238,8 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 		}
 		// Nobody is left, or a text has become too long for somebody. That is
 		// a difference like any other one, and is told like one.
-		if err != nil || p.fingerprint(c) != fingerprint {
-			return changed(ctx, tx, before, p.who(), edited)
+		if err != nil || p.fingerprint(c) != fingerprint || p.everyone != wasEveryone {
+			return changed(ctx, tx, before, p.who(), edited, p.everyone != wasEveryone)
 		}
 
 		for _, channel := range p.reading.Channels {
@@ -373,7 +377,10 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 			p.items = append(p.items, Item{Kind: StaleText, Channel: channel, Text: channelName(channel) + " metni başka bir kitle ya da teklif için yazıldı."})
 		}
 		var failed bool
-		if err := tx.QueryRow(ctx, "select exists (select 1 from content_versions where campaign_id = $1 and channel = $2 and id > $3 and status = 'failed')", c.id, channel, *version).Scan(&failed); err != nil {
+		if err := tx.QueryRow(ctx,
+			// One that was never closed has failed too, once its time is over.
+			`select exists (select 1 from content_versions where campaign_id = $1 and channel = $2 and id > $3
+			                and (status = 'failed' or status = 'generating' and created_at <= $4))`, c.id, channel, *version, asOf.Add(-Abandoned)).Scan(&failed); err != nil {
 			return p, fmt.Errorf("look for a newer %s text of campaign %d: %w", channel, c.id, err)
 		}
 		if failed {
@@ -506,8 +513,8 @@ func (p prepared) show(channel string) ChannelReview {
 const namesInAnError = 20
 
 // changed says how two lists of recipients differ.
-func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) error {
-	out := &Changed{Edited: edited}
+func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited, everyone bool) error {
+	out := &Changed{Edited: edited, Everyone: everyone}
 	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
 	was, is := map[string]who{}, map[string]who{}
 	for _, w := range before {

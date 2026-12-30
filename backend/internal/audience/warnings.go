@@ -2,7 +2,6 @@ package audience
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -11,9 +10,6 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
-
-// period is a length of time in a brief: "son 14 gün", "2 haftada".
-var period = regexp.MustCompile(`(?i)\d+ (?:gün|hafta|ay|yıl)`)
 
 // warnings are the checks 6 to 9: what a person should have seen, and what
 // is no reason to stop.
@@ -86,7 +82,7 @@ func warnings(r Reading, brief string) []Warning {
 		switch {
 		case c.WindowAssumed:
 			why := "Brief süre belirtmiyor"
-			if slices.ContainsFunc(r.Phrases, func(p Phrase) bool { return slices.Contains(p.ConditionIDs, c.ID) && period.MatchString(p.Text) }) {
+			if slices.ContainsFunc(r.Phrases, func(p Phrase) bool { return slices.Contains(p.ConditionIDs, c.ID) && namesAPeriod(p.Text) }) {
 				why = "Brief'teki süre kurala geçmedi"
 			}
 			out = append(out, Warning{Kind: AssumedWindow, ConditionID: c.ID, Value: fmt.Sprint(*c.WithinDays),
@@ -104,10 +100,14 @@ func warnings(r Reading, brief string) []Warning {
 
 	// 9. Two events that look like an abandoned cart and are not one.
 	if days := segment.CartPairDays(r.Segment.Rule); days > 0 {
-		out = append(out, Warning{Kind: CartPair, Text: "“Sepete ekledi” ile “satın almadı” birlikte: sepeti terk edenlerden farklı kişileri seçer. " +
-			fmt.Sprintf("Son %d günde alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok.", days)})
+		out = append(out, cartPair(days))
 	}
 	return out
+}
+
+func cartPair(days int) Warning {
+	return Warning{Kind: CartPair, Text: "“Sepete ekledi” ile “satın almadı” birlikte: sepeti terk edenlerden farklı kişileri seçer. " +
+		fmt.Sprintf("Son %d günde alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok.", days)}
 }
 
 // OfferValues returns the values an offer holds: the percentages and the

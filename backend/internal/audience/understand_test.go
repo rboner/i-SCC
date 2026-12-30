@@ -444,6 +444,24 @@ func TestAMadeUpValueWithoutAPhraseStaysOne(t *testing.T) {
 			t.Errorf("%s: %s, %q, %v; want %s", what, result.Outcome, result.Problems, err, c.want)
 		}
 	}
+	// A phrase of another role pointed to it. That is nobody to ask.
+	platinum := strings.Replace(silver, "silver", "platinum", 1)
+	offered := written(t, "filtered", all(konya, diamond), p("Konya'daki", "c1"), Phrase{Text: "elmas üyelere", Role: RoleOffer, ConditionIDs: []string{"c2"}})
+	mapped := written(t, "filtered", all(konya, platinum), p("Konya'daki", "c1"), p("elmas üyelere", "c2"))
+	if result, _, _, err := understand(t, about, text(t, offered), text(t, mapped)); err != nil || result.Outcome != Unusable {
+		t.Errorf("behind an offer: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	// Two of them: one that is asked about does not stand for the other.
+	atlantis := strings.Replace(konya, "Konya", "Atlantis", 1)
+	two := written(t, "filtered", all(atlantis, diamond), p("Atlantis'teki"), p("elmas üyelere"))
+	one := written(t, "filtered", all(strings.Replace(konya, "Konya", "Bursa", 1), diamond), p("Atlantis'teki", "c1"), p("elmas üyelere", "c2"))
+	if result, _, _, err := understand(t, "Atlantis'teki elmas üyelere yazalım.", text(t, two), text(t, one)); err != nil || result.Outcome != Unusable {
+		t.Errorf("one of two: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	both := written(t, "filtered", all(atlantis, diamond), p("Atlantis'teki", "c1"), p("elmas üyelere", "c2"))
+	if result, _, _, err := understand(t, "Atlantis'teki elmas üyelere yazalım.", text(t, two), text(t, both)); err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("both are asked about: %s, %q, %v", result.Outcome, result.Problems, err)
+	}
 }
 
 // An open phrase of one word, misquoted by a letter: the correction has no

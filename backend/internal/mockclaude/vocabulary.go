@@ -116,7 +116,7 @@ const (
 )
 
 var (
-	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*(?: \p{L}+){0,3}? (?:almayan|yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
+	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*(?: \p{L}+){0,3}? (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
 	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
@@ -299,8 +299,12 @@ func readBrief(brief string) string {
 	slices.SortFunc(all, func(a, b found) int { return a.from - b.from })
 	// The mock joins its conditions with "all". Two of them with an "or"
 	// between them mean more people than that, so the second one is asked about.
+	has := make([]bool, len(all))
+	for i, f := range all {
+		has[i] = len(f.conditions) > 0
+	}
 	for i := 1; i < len(all); i++ {
-		if len(all[i-1].conditions) > 0 && len(all[i].conditions) > 0 && orWords.MatchString(brief[all[i-1].to:all[i].from]) {
+		if has[i-1] && has[i] && orWords.MatchString(brief[all[i-1].to:all[i].from]) {
 			all[i].conditions, all[i].verdict, all[i].note = nil, "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
 		}
 	}

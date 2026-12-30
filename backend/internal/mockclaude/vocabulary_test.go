@@ -33,10 +33,13 @@ func read(t *testing.T, brief string) (audience.Result, int, error) {
 // Two groups with "ya da" between them are more people than the two together
 // are. The mock joins with "all" only, so it asks.
 func TestTheMockAsksAboutAnOr(t *testing.T) {
-	for _, brief := range []string{"Konya'daki ya da gold üyelere yazalım.", "Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere"} {
+	for brief, want := range map[string]int{
+		"Konya'daki ya da gold üyelere yazalım.": 1, "Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere": 1,
+		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": 2,
+	} {
 		result, _, err := read(t, brief)
-		if err != nil || result.Outcome != audience.NeedsDecision {
-			t.Errorf("%q: %s, %+v, %v", brief, result.Outcome, result.Reading.Phrases, err)
+		if open := audience.Open(result.Reading.Phrases, result.Reading.Segment); err != nil || result.Outcome != audience.NeedsDecision || len(open) != want {
+			t.Errorf("%q: %s, %+v, %v; want %d open", brief, result.Outcome, result.Reading.Phrases, err, want)
 		}
 	}
 }
@@ -109,15 +112,16 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 	// "Hiç" without a window, everyone, and nobody.
 	for brief, want := range map[string]audience.Outcome{
-		"Hiç alışveriş yapmayan müşterilere":                  audience.NeedsDecision,
-		"İzmir'deki podcast dinleyenlere %10 indirim":         audience.NeedsDecision,
-		"Podcast dinleyen gold üyelere":                       audience.NeedsDecision,
-		"Podcast dinleyen bütün müşterilere":                  audience.NeedsDecision,
-		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere": audience.NeedsDecision,
-		"Son 14 günde sepetinde ayakkabı bırakan müşterilere": audience.NeedsDecision,
-		"Bütün müşterilerimize %20 indirim.":                  audience.Ready,
-		"Yeni sezon geldi, samimi bir dille anlatalım":        audience.NoAudience,
-		"Altınordu'daki müşterilere":                          audience.NeedsDecision,
+		"Hiç alışveriş yapmayan müşterilere":                            audience.NeedsDecision,
+		"İzmir'deki podcast dinleyenlere %10 indirim":                   audience.NeedsDecision,
+		"Podcast dinleyen gold üyelere":                                 audience.NeedsDecision,
+		"Podcast dinleyen bütün müşterilere":                            audience.NeedsDecision,
+		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere":           audience.NeedsDecision,
+		"Son 14 günde sepetinde ayakkabı bırakan müşterilere":           audience.NeedsDecision,
+		"Bütün müşterilerimize %20 indirim.":                            audience.Ready,
+		"Son 30 günde sepetine ürün ekleyip yorum yapmayan müşterilere": audience.NeedsDecision,
+		"Yeni sezon geldi, samimi bir dille anlatalım":                  audience.NoAudience,
+		"Altınordu'daki müşterilere":                                    audience.NeedsDecision,
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != want {

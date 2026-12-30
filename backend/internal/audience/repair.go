@@ -201,15 +201,19 @@ func overreach(first, second answer, faults []Fault) string {
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
 		}
 	}
-	// The same for a made-up value that no phrase pointed to: the phrase that
-	// it has now, or that stands in its place, is for a person to decide about.
+	// The same for a made-up value that no phrase about the audience pointed
+	// to: the phrase that it has now, or that stands in its place, is for a
+	// person to decide about. Each such phrase stands for one condition.
 	for _, c := range before {
-		if asked[c.id] || slices.ContainsFunc(rest, func(q Phrase) bool { return undecided(second, q) }) {
+		made := values(first.Rule, c.id)
+		if len(made) == 0 || slices.ContainsFunc(first.Criteria, func(p Phrase) bool { return p.Role == RoleAudience && slices.Contains(p.ConditionIDs, c.id) }) {
 			continue
 		}
-		if made := values(first.Rule, c.id); len(made) > 0 {
+		at := slices.IndexFunc(rest, func(q Phrase) bool { return undecided(second, q) })
+		if at < 0 {
 			return fmt.Sprintf("the value %q was made up, and nobody is asked about it any more", made[0])
 		}
+		rest = slices.Delete(rest, at, at+1)
 	}
 	return ""
 }

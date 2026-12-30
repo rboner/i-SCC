@@ -1845,11 +1845,11 @@ func TestWhoAnswers(t *testing.T) {
 		}
 	}
 	by, err := models(env(map[string]string{"LLM_MOCK_URL": mock}), nil)
-	if err != nil || by.Reader.As != "mock" || by.Author.As != "mock" || by.Mode != (api.Mode{LLM: "mock"}) || by.Reader.Model == nil || by.Author.Model == nil {
+	if err != nil || by.Reader.As != "mock" || by.Author.As != "mock" || !by.Reader.Free || by.Mode != (api.Mode{LLM: "mock"}) || by.Reader.Model == nil || by.Author.Model == nil {
 		t.Errorf("the mock: %+v, %v", by, err)
 	}
 	by, err = models(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key"}), nil)
-	if err != nil || by.Reader.As != "claude-opus-5-6" || by.Reader.Config.Effort != "medium" || by.Author.As != "claude-sonnet-5-6" || by.Author.Config.Effort != "medium" || by.Mode != (api.Mode{LLM: "real", KeySet: true}) {
+	if err != nil || by.Reader.As != "claude-opus-5-6" || by.Reader.Free || by.Reader.Config.Effort != "medium" || by.Author.As != "claude-sonnet-5-6" || by.Author.Config.Effort != "medium" || by.Mode != (api.Mode{LLM: "real", KeySet: true}) {
 		t.Errorf("Claude: %+v, %v", by, err)
 	}
 	by, err = models(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high", "CLAUDE_TEXT_MODEL": "a-third", "CLAUDE_TEXT_EFFORT": "low"}), nil)

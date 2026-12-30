@@ -70,37 +70,65 @@ func amount(whole, decimals string) string {
 	return whole
 }
 
-// months are the names of the months, spelled as a text is looked at here.
-var months = strings.Fields(plain("ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık"))
+// months are the names of the months as a text can write them: with either i,
+// and with the ğ that the k of two of them becomes before an ending.
+var months = []string{"oca[kğ]", "şubat", "mart", "n[iıİ]san", "may[iıİ]s", "haz[iıİ]ran", "temmuz", "ağustos", "eylül", "ek[iıİ]m", "kas[iıİ]m", "aral[iıİ][kğ]"}
 
 // A day of a month: "10 Ocak", "10 Ocak'a kadar", "10.01.2027", "10.01" and
 // "10/1". "3.5" is a number: with a point and without a year the month has two
-// digits.
+// digits. What stands around a day is looked at by the code. In the pattern
+// it would be used up, and the second day of "01.01-10.01" not seen.
 var (
-	namedDay    = regexp.MustCompile(`(?i)(?:^|[^\d.,])(\d{1,2}) (` + strings.Join(months, "|") + `)`)
-	numberedDay = regexp.MustCompile(`(?:^|[^\d.,/])(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.\d{2,4}|\.(0[1-9]|1[0-2]))(?:$|[^\d])`)
+	namedDay    = regexp.MustCompile(`(?i)(\d{1,2})[\s\p{Zs}]+(?:(` + strings.Join(months, ")|(") + `))`)
+	numberedDay = regexp.MustCompile(`(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.\d{2,4}|\.(0[1-9]|1[0-2]))`)
 )
 
 // Days returns the days of a month that a text names, each once and in one
 // form: the number of the day and of the month, "10.1".
 func Days(text string) []string {
-	var out []string
-	add := func(day, month int) {
-		if value := fmt.Sprintf("%d.%d", day, month); day >= 1 && day <= 31 && month >= 1 && month <= 12 && !slices.Contains(out, value) {
-			out = append(out, value)
+	days, _ := splitDays(text)
+	return days
+}
+
+// WithoutDays returns a text with "#" in the place of its days, percentages
+// and amounts, for whoever looks for other numbers in it.
+func WithoutDays(text string) string {
+	_, rest := splitDays(text)
+	return rest
+}
+
+func splitDays(text string) (days []string, rest string) {
+	// "%20 Ocak indirimi" is an offer of January, and no 20th.
+	none := func(int, string, string) {}
+	rest = take(take(norm.NFC.String(text), percents, none), liras, none)
+	for _, form := range []*regexp.Regexp{namedDay, numberedDay} {
+		for _, m := range form.FindAllStringSubmatchIndex(rest, -1) {
+			before, _ := utf8.DecodeLastRuneInString(rest[:m[0]])
+			after, _ := utf8.DecodeRuneInString(rest[m[1]:])
+			whole := rest[m[0]:m[1]]
+			if unicode.IsDigit(before) || unicode.IsLetter(before) || strings.ContainsRune(".,/", before) || unicode.IsDigit(after) || whole == "24/7" {
+				continue
+			}
+			day, _ := strconv.Atoi(rest[m[2]:m[3]])
+			month := 0
+			for group := 2; 2*group < len(m); group++ {
+				if m[2*group] < 0 {
+					continue
+				}
+				if month = group - 1; form == numberedDay {
+					month, _ = strconv.Atoi(rest[m[2*group]:m[2*group+1]])
+				}
+			}
+			if day < 1 || day > 31 || month < 1 || month > 12 {
+				continue
+			}
+			if value := fmt.Sprintf("%d.%d", day, month); !slices.Contains(days, value) {
+				days = append(days, value)
+			}
+			rest = rest[:m[0]] + strings.Repeat("#", m[1]-m[0]) + rest[m[1]:]
 		}
 	}
-	looked := plain(text)
-	for _, m := range namedDay.FindAllStringSubmatch(looked, -1) {
-		day, _ := strconv.Atoi(m[1])
-		add(day, slices.Index(months, strings.ToLower(m[2]))+1)
-	}
-	for _, m := range numberedDay.FindAllStringSubmatch(looked, -1) {
-		day, _ := strconv.Atoi(m[1])
-		month, _ := strconv.Atoi(m[2] + m[3] + m[4]) // only one of the three forms is there
-		add(day, month)
-	}
-	return out
+	return days, rest
 }
 
 // Day writes a day that Days returned for a person.
@@ -286,6 +314,27 @@ func lookup(list map[string]int64, word string) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// namesAPeriod says whether a phrase names a length of time: "14 gün", "iki
+// haftada", "son ayda". It goes by whole words, so "3 ayakkabı" is none.
+func namesAPeriod(phrase string) bool {
+	counted := false
+	for _, raw := range strings.FieldsFunc(tidy(phrase), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		w := plain(raw)
+		_, long := span(w)
+		if rest, ok := strings.CutPrefix(w, plain("gün")); ok && !long {
+			long = slices.Contains([]string{"", "de", "dür", "den", "lük", "ün", "ler", "lerde"}, rest)
+		}
+		if long && counted {
+			return true
+		}
+		_, digits := strconv.ParseInt(w, 10, 64)
+		_, isUnit := lookup(units, w)
+		_, isTen := lookup(tens, w)
+		counted = digits == nil || isUnit || isTen || w == plain("son") || w == plain("geçen") || w == plain("bu")
+	}
+	return false
 }
 
 func span(word string) (int64, bool) {

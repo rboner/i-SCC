@@ -7,8 +7,10 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
-//go:embed audience.go repair.go text.go values.go warnings.go
+//go:embed audience.go edit.go repair.go text.go understand.go values.go warnings.go
 var checks embed.FS
+
+var checkFiles = []string{"audience.go", "edit.go", "repair.go", "text.go", "understand.go", "values.go", "warnings.go"}
 
 // ChecksVersion changes whenever the code does that decides what of an answer
 // is used. It is made from the source itself, for the reason that
@@ -17,10 +19,10 @@ var checks embed.FS
 // once more.
 func ChecksVersion() string {
 	parts := []string{segment.CheckSource}
-	for _, name := range []string{"audience.go", "repair.go", "text.go", "values.go", "warnings.go"} {
+	for _, name := range checkFiles {
 		source, err := checks.ReadFile(name)
 		if err != nil {
-			panic(err) // the names are those of the line above
+			panic(err) // the names are those of the line at the top
 		}
 		parts = append(parts, string(source))
 	}

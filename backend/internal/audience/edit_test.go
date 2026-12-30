@@ -2,6 +2,7 @@ package audience
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rboner/i-SCC/backend/internal/segment"
@@ -200,5 +201,22 @@ func TestDropKeepsWhatAPersonKept(t *testing.T) {
 	after, ok := Drop(Reading{Phrases: []Phrase{p}, Segment: rule("c1")}, 0)
 	if !ok || !slices.Equal(ids(after.Segment), []string{"c1"}) || outcome(after) != Ready {
 		t.Errorf("%+v, %v; want the condition that was kept", after, ok)
+	}
+}
+
+// The warning about a cart and no buying names the window. With another one
+// it says so, and without the pair it is gone.
+func TestTheWarningOfACartFollowsItsWindow(t *testing.T) {
+	pair := func(days int) segment.Segment {
+		return segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+			{ID: "c1", Type: segment.Event, Event: segment.CartAdd, Operator: segment.Happened, WithinDays: &days},
+			{ID: "c2", Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: &days}}}}
+	}
+	told := []Warning{cartPair(20)}
+	if got := Carry(told, pair(20), pair(90), Offer{}); len(got) != 1 || !strings.Contains(got[0].Text, "Son 90 günde") {
+		t.Errorf("another window: %+v", got)
+	}
+	if got := Carry(told, pair(20), rule("c1"), Offer{}); len(got) != 0 {
+		t.Errorf("no pair: %+v", got)
 	}
 }

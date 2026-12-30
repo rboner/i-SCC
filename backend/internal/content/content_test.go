@@ -188,6 +188,17 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Bizi arayın: 0850 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67"}},
 		{"+90 (532) 111-22-33 ya da 05321112233", audience.Offer{}, []string{PhoneInIt + " +90 (532) 111-22-33", PhoneInIt + " 05321112233"}},
 		{"Kodunuz 12345678", audience.Offer{}, nil},
+		{"Son gün 10.01.2027 23:59", until, nil},
+		{"01.01.2027-10.01.2027 arası", until, []string{NotOffered + " 1 Ocak"}},
+		{"01.01-10.01 arası", until, []string{NotOffered + " 1 Ocak"}},
+		{"1/1-10/1 arası", until, []string{NotOffered + " 1 Ocak"}},
+		{"%20 Ocak indirimi", audience.Offer{Discount: "%20 indirim"}, nil},
+		{"7/24 ve 24/7 destek", audience.Offer{}, nil},
+		{"Sürüm 10.0123 çıktı", audience.Offer{}, nil},
+		{"KIS20 10.01.2027'ye kadar", audience.Offer{Code: "KIS20", Ends: "10 Ocak"}, nil},
+		{"KIS20 0850 123 45 67", audience.Offer{Code: "KIS20"}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"31 Aralığa kadar", audience.Offer{Ends: "31 Aralık"}, nil},
+		{"10 KASIM'da", audience.Offer{Ends: "10 kasım"}, nil},
 	} {
 		var got []string
 		for _, w := range Compare(sms(c.text), c.offer) {

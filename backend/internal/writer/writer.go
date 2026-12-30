@@ -53,6 +53,9 @@ type Order struct {
 func OrderFor(channel string, r audience.Reading, sentence string, names []string) Order {
 	o := Order{Channel: channel, Audience: sentence, Offer: r.Offer, Longest: content.Longest(names)}
 	for _, p := range r.Phrases {
+		if p.Resolution == audience.Dropped {
+			continue // a person went on without it
+		}
 		switch p.Role {
 		case audience.RoleOffer:
 			o.About = append(o.About, p.Text)

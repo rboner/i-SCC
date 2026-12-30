@@ -531,8 +531,18 @@ func TestARuleThatSelectsEverybody(t *testing.T) {
 		t.Fatal(err)
 	}
 	texts(t, conn, other)
-	if _, err := campaign.OpenReview(ctx, conn, other, false, now); err != nil {
-		t.Errorf("seven of eight: %v", err)
+	seven, err := campaign.OpenReview(ctx, conn, other, false, now)
+	if err != nil {
+		t.Fatalf("seven of eight: %v", err)
+	}
+	// Nobody can reach the eighth, so the messages stay the same when the rule
+	// has them too. It is everyone all the same, and nobody has said the word.
+	if _, err := conn.Exec(ctx, "update customers set language = 'en' where id = 8"); err != nil {
+		t.Fatal(err)
+	}
+	var changed *campaign.Changed
+	if _, err := campaign.Approve(ctx, conn, other, seven.ID, true, now); !errors.As(err, &changed) || !changed.Everyone || changed.LeftCount != 0 || changed.JoinedCount != 0 || changed.Texts != 0 || changed.Edited {
+		t.Errorf("all eight at the approval: %+v, %v", changed, err)
 	}
 }
 
@@ -547,8 +557,8 @@ func TestAReviewWhileATextIsWritten(t *testing.T) {
 		t.Errorf("while the SMS is written: %v", err)
 	}
 	// One that a process left behind stops nothing.
-	if _, err := campaign.OpenReview(ctx, conn, id, false, now.Add(campaign.Abandoned+time.Second)); err != nil {
-		t.Errorf("long after: %v", err)
+	if r, err := campaign.OpenReview(ctx, conn, id, false, now.Add(campaign.Abandoned+time.Second)); err != nil || kindsOf(r.ToAccept) != "sms "+campaign.NewerFailed {
+		t.Errorf("long after: %q, %v; want to be told that the text before it goes out", kindsOf(r.ToAccept), err)
 	}
 	if written, err := asked.Finish(ctx, conn, author(&reader{answer: llm.Answer{StopReason: llm.Refusal, Refused: "cyber"}}), quietly); err != nil || written.Outcome != writer.Refused {
 		t.Fatalf("%+v, %v", written, err)
