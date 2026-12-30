@@ -265,6 +265,33 @@ A seventh found one fault and three behaviours without a test. `make outage SECO
 
 Not tested: the limit against a real clock and real load. The tests use a clock that stands still; a hundred requests a second arrive only with the test of two workers in the sending step. Nor that the time in the record is the moment of arrival when the database is slow: in the tests nothing passes between the arrival and the record.
 
+### 2026-12-30 The tables of the sending path and the steps of a message
+
+The third migration has `deliveries`, `outbox` and `channel_state`, and `internal/delivery` has the steps of `docs/delivery-states.md` as functions on PostgreSQL. That document is the agent's draft and the developer has not read it yet. No broker is involved here; the relay and the consumers are the next step. Choices, each open to change:
+
+- The id of a delivery is a random UUID, and it is the idempotency key. Alternative: a counter, which is shorter to read and repeats when a database is made again while the provider keeps its keys.
+- `Enqueue` runs in the transaction of its caller, the approval, and refuses a campaign that is not a draft or has no recipient.
+- A claim decides in this order: stale, consent gone, channel paused, row not due, claimed. The plan names the four outcomes and does not say whether a withdrawn consent or a pause comes first. Consent first means that a customer who withdrew is skipped now, not when the channel opens again.
+- A message whose id cannot be a UUID is stale, like one whose row does not exist: neither may become an error, because an error keeps a message in its queue.
+- The next attempt is a whole millisecond, as the plan says, because the header for the broker carries no more. It is rounded up, so that a row is never due before the moment a `Retry-After` named.
+- A claim says when a message has no row at all, which the plan wants in the log, apart from the other stale messages.
+- Every step undoes its transaction, when it was not committed, with a limit of five seconds that does not depend on the caller's context: a database that has stopped answering must not hold a worker there.
+- The wait before a repeat takes its unit and its random half from the caller, so a test can make it short and exact.
+- The sweeper ends at most a hundred attempts in one transaction and passes over rows that another sweeper has locked; its caller runs it until it finds none. A lease has run out after the moment it names, not at it.
+- The table says what one line of SQL can say: one row for an address on a channel in a campaign, at most six calls, a final state exactly when there is a time of the end, a lease exactly in the state `sending`.
+
+Not in this step: the relay, the consumers, the rate limiter, taking rows out of the dead letter queue, publishing overdue rows again, and the approval itself, of which only its last step, writing the rows, is here. A claim that came too early reports that; counting it is for the worker.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: a claim that does not read consent, takes a message for another attempt, ignores a pause or the time a row is due; a result without the lease; a permanent error that goes to the dead letter queue; a dead row that forgets that it may have arrived; a seventh call; a next attempt that is not a whole millisecond; a `Retry-After` that is ignored; a pause that gets shorter; a lease that ran out counted as an ordinary failure, or a moment early; a campaign completed with a row that waits for a repeat, or kept open by a dead row; a campaign enqueued twice; and four of the checks of the table removed. A lease of 19 seconds first passed, because the tests use the constant; a test pins the two numbers of the plan now.
+
+The two reviewers read the step before its pull request was opened. They found no wrong change of state. What they found is fixed in the same pull request: nothing tested the locks that keep two workers apart, because every test made its calls one after the other on one connection; tests with two connections now make two claims, a late result and a sweeper, two sweepers, and a completion check and a row that is put back meet, and each fails without its lock. A mark that a message may have arrived had no test for a later, certain failure. A result without a kind was only tested for a claim that was over. An error text that PostgreSQL cannot store kept the result from being written. The rollback of a step had no time limit. And the skip of a row wrote the time of its end apart from the one function that is meant to.
+
+The AI review of the pull request found two more, both confirmed by a run. No test made the caller give up in the middle of a step: without `context.WithoutCancel` the rollback gets a context that is over, and pgx then closes the connection without rolling back; a test now ends the caller's context right before the clean-up and fails for that reason. And a row whose address is no longer the customer's was skipped as "consent withdrawn", although nobody withdrew consent: the row now keeps the word of `channel_reach`, `no_consent`, or `address_changed` when the view has no row for the address.
+
+A second AI review found one line of the table of transitions that was only half tested: every test that reached a skip claimed a row that had never been called. A row that waits for its repeat and loses its consent has a test now. With the skip limited to rows that were never called, or with the count of calls set to nothing at the skip, that test fails.
+
+A third, advisory: a message that came before its row was due, on a channel that was paused at that moment, was told to wait for the end of the pause and was not called early, although it was. The claim now names the later of the two moments and says that the message was early, so that a pause does not hide a broker that holds nothing.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -316,3 +343,5 @@ The agent ran `make check 2>&1 | grep ... && git add ... && git commit`. `make c
 ### 2026-12-30 The mock provider was only tested one request at a time
 
 The agent wrote the provider, which answers many requests at once, and tested it with requests that came one after the other and a clock that stood still. All tests passed, twelve deliberate faults were each caught, and the stack ran. The two reviewers then found four faults that only show when requests overlap: more than the limit in one second when an earlier arrival reached the limit later, room in the limit that a repeat never gave back, a request missing from the record when its sender gave up, and a lost answer that Go's client hid by sending again on a used connection. Rule: for code that serves at the same time, at least one test has two requests overlap, and a limiter gets a case that is out of order. "Each fault I thought of is caught" says nothing about the faults nobody thought of; that is what the second reader is for.
+
+The agent then did it again the same night. It wrote the steps of a message, whose whole point is that two workers do not both take a row, tested them on one connection, and wrote "no test makes two transactions meet" under "not tested" in the description of the pull request. Both reviewers asked for those tests, and one wrote them. Naming a gap is not closing it: a rule that was written down an hour earlier is applied to the next piece of code, before the review and not after it.

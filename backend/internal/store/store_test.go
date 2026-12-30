@@ -96,8 +96,8 @@ func TestMigrateCreatesTheSchemaAndCanRunAgain(t *testing.T) {
 	}
 	got := names(t, conn, "select table_name from information_schema.tables where table_schema = 'public'")
 	want := []string{
-		"campaigns", "channel_consents", "channel_reach", "content_versions", "customer_events",
-		"customers", "llm_calls", "reviews", "schema_migrations", "segment_versions",
+		"campaigns", "channel_consents", "channel_reach", "channel_state", "content_versions", "customer_events",
+		"customers", "deliveries", "llm_calls", "outbox", "reviews", "schema_migrations", "segment_versions",
 	}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("tables and views after Migrate:\n got %v\nwant %v", got, want)
