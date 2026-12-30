@@ -534,7 +534,20 @@ Not in this step: the two texts, the checks of a text, and the review.
 
 The test that puts the examples of the prompt through the rules found that the agent's own example of an SMS had 173 letters with the neutral greeting and the line for opting out.
 
-Broken on purpose, each once, and a test failed for that reason: 64 guards. Three of them were not shown at first, because the test counted with the same constants as the code: 161 letters would have been right. The numbers of the brief are written out in the test now.
+Broken on purpose, each once, and a test failed for that reason: 82 guards, 18 of them after the review. Three of them were not shown at first, because the test counted with the same constants as the code: 161 letters would have been right. The numbers of the brief are written out in the test now.
+
+The two reviewers found ten blocking faults, four of them the same. What was wrong and is changed:
+
+- A text written for the old brief became current when the new brief had the same rule and offer. Its words about the product and the tone came from the old one. The briefs are compared too.
+- When the API could not be asked for the correction, the first text was thrown away. It is kept with its problems, as it was already when the correction was declined.
+- A failed text lost its reason when the campaign was read later: it was measured again, without the names. The problems are stored with it (migration 0005).
+- "ayakkabı.com" was no link and "indirim.Coşkuyla" was one: the letters of Go's `\b` and `[a-z]` are those of ASCII.
+- A NUL in a text of the model left its row open for two minutes. It is taken out and the rest is kept.
+- "Kodunuz: BAHAR" announced no code, which are the words of the prompt's own example.
+- When the database was lost at the commit, the last event still said that the text was ready.
+- Three things had no test: a text that comes after the approval, the limit for a write to a page that does not read, and the warnings and parts in the two answers that have them.
+
+Of what was only advised: a text that is being written is shown next to a newer one of a person; a refusal names the longest message; the line for opting out has only letters of the GSM alphabet, so that an SMS without a Turkish letter of its own is one part; the version of the prompt counts every word around the values.
 
 Not in this step: the recorded answers of the real Claude, the page, and a text that is stale and may be sent all the same, which belongs to the list of the review.
 
