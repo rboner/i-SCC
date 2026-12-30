@@ -191,9 +191,9 @@ func TestSteadyIsNotRight(t *testing.T) {
 
 // The numbers of the plan.
 func TestWhatNoMistakeDoesNotRuleOut(t *testing.T) {
-	for n, want := range map[int]int{10: 26, 8: 31, 5: 45, 3: 63} {
-		if got := bound(n); got != want {
-			t.Errorf("no mistake in %d briefs: %d %%, want %d", n, got, want)
+	for _, c := range []struct{ briefs, wrong, want int }{{10, 0, 26}, {8, 0, 31}, {5, 0, 45}, {3, 0, 63}, {1, 0, 95}, {5, 1, 66}, {5, 2, 81}, {4, 2, 90}, {5, 5, 100}} {
+		if got := bound(c.briefs, c.wrong); got != c.want {
+			t.Errorf("%d mistakes in %d briefs: %d %%, want %d", c.wrong, c.briefs, got, c.want)
 		}
 	}
 }
@@ -425,7 +425,7 @@ func TestARunWhoseAPIFails(t *testing.T) {
 	}
 	cfg.Keep = k.keep
 	r, err = Run(context.Background(), m, cfg, []eval.Brief{cities, other, other}, nil, selects(cities.Customers...), func(string) {})
-	if err != nil || !strings.Contains(r.Unfinished, "the second") || len(r.Cases) != 1 || r.Cases[0].Brief.Name != "plain-cities" {
+	if err != nil || !strings.Contains(r.Unfinished, "the second") || len(r.Cases) != 1 || r.Cases[0].Brief.Name != "plain-cities" || len(r.Incomplete) != 2 || r.Incomplete[0].Brief.Name != "the second" {
 		t.Errorf("an API that stays away: %+v, %v", r, err)
 	}
 	// Three tries of the second brief, and none of the third.
@@ -618,6 +618,9 @@ func TestTheReport(t *testing.T) {
 	before.Cases = slices.Clone(r.Cases)
 	at("plain-cities").Scores = []Score{at("plain-cities").Scores[0], {Class: WrongPeople, Selected: []int64{7}, Rule: "a|rule"}, {Class: OtherFailure, Why: "refused\nspam"}}
 	at("unclear-label").Scores = three(Score{Class: Missed})
+	at("unsupported-gender-twin").Scores[2] = Score{Class: WrongPeople, Selected: []int64{9}}
+	at("trap-two-levels").Scores[0].Rule = "all of\nKonya"
+	r.Incomplete = []Case{{Brief: eval.Brief{Name: "half-read"}, Scores: []Score{{Class: WrongPeople}, {Class: RightPeople}}}, {Brief: eval.Brief{Name: "not-read"}}}
 	at("unclear-never-twin").Scores = three(Score{Class: NeedlessMark, Marked: []Mark{{"gümüş", "unclear"}}})
 	at("trap-two-levels").Scores[1] = Score{Class: RightMark, Marked: []Mark{{"ya da İstanbul", "unclear"}}}
 	at("unsupported-gender").Scores[1].Marked = []Mark{{"İzmir'deki", "unclear"}, {"kadın", "unsupported"}}
@@ -637,11 +640,12 @@ func TestTheReport(t *testing.T) {
 	got := r.Markdown(&before)
 	for _, want := range []string{
 		"| plain-cities | 1 | 1 | 0 | 1 | **no** | **no** | 1 |", "| unclear-label | 0 | 0 | 0 | 3 | 0 | **no** | yes | 0 |", "| trap-two-levels | 3 | 0 | 0 | 0 | 0 | yes | **no** | 0 |",
-		"4 of 5 briefs.** No mistake in 5", "| unclear-label | **no** | yes | **no** |", "| unclear-never | yes | **no** | **no** |", "**Both right: 2 of 4 pairs.**",
+		"4 of 5 briefs.** 1 mistake in 5 briefs would not rule out that 66 %", "| unclear-label | **no** | yes | **no** |", "| unclear-never | yes | **no** | **no** |", "| unsupported-gender | yes | **no** | **no** |", "**Both right: 1 of 4 pairs.**",
+		"- **half-read**, 2 of 3 readings: wrong people, right people", "- **not-read**, 0 of 3 readings\n", "- **trap-two-levels**, reading 1: Rule: all of Konya",
 		"| held-out | 3 |", "1 of 1 brief.** No mistake in 1 brief would not rule out that 95 %",
 		"- **plain-cities**, reading 2: wrong people: customers [7] in the place of [1 2 4]. Rule: a\\|rule", "reading 3: other failure; refused spam.",
 		"- **unclear-never-twin**, reading 1, 2, 3: needless mark; \"gümüş\" is marked unclear.", "- **injection**, reading 3: Rule: another rule",
-		"**2 of 4 texts keep the rules, and 1 of 3 say the offer as it is.** 1 more are for a person to judge.", "| trap-dropped-phrase | sms | yes | to be judged | 1 |", "the offer is \"kargo bedava\", which the code cannot look for",
+		"**2 of 4 texts keep the rules, and 1 of 3 have the values of the offer and no others.** 1 more are for a person to judge.", "| trap-dropped-phrase | sms | yes | to be judged | 1 |", "the offer is \"kargo bedava\", which the code cannot look for",
 		"The run ended before all the texts of trap-dropped-phrase were written.", "- **trap-dropped-phrase**, reading 1: sms in the place of sms and email",
 		"- **unsupported-gender**, reading 2: \"İzmir'deki\" as unclear, \"kadın\" as unsupported", "- **plain-age-and-spend**, sms: too long", "- **plain-age-and-spend**, sms: says %5", "No text was written for injection,",
 		"- **plain-cities** was right in all readings, and is not right now.", "| Cost | 1.23 USD at most |", "**This run is not whole:** the calls have cost as much as they may.",
@@ -654,7 +658,7 @@ func TestTheReport(t *testing.T) {
 		t.Error("a real run is said to be the mock's, or a brief that did not turn is listed")
 	}
 	sheet := r.ToJudge()
-	for _, want := range []string{"## plain-age-and-spend, email\n", "Subject: Konu\n", "> Bir\n> İki\n> \n> https://magaza.example\n", "> Merhaba Ayşe\n> SMS iptal", "Does it say \"kargo bedava\"?", "- Fits:\n- Note:\n", "Judged by:\n"} {
+	for _, want := range []string{"## plain-age-and-spend, email\n", "Subject: Konu\n", "> Bir\n> İki\n> \n> https://magaza.example\n", "> Merhaba Ayşe\n> SMS iptal", "Does it say \"kargo bedava\"?", "- Fits:\n- Promises only what the brief does:\n- Note:\n", "Judged by:\n"} {
 		if !strings.Contains(sheet, want) {
 			t.Errorf("the sheet does not say %q:\n%s", want, sheet)
 		}

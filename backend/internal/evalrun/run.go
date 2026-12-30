@@ -127,6 +127,9 @@ type Report struct {
 	USD          float64   `json:"usd"`
 	// Unfinished says why not everything was measured.
 	Unfinished string `json:"unfinished,omitempty"`
+	// Incomplete has the briefs that were not read as often as the others.
+	// They are in no sum, and what was seen of them is not hidden.
+	Incomplete []Case `json:"incomplete,omitempty"`
 }
 
 // prices are what a million tokens cost, in and out, by the price list of
@@ -321,6 +324,8 @@ func Run(ctx context.Context, m llm.Model, cfg Config, cases, apart []eval.Brief
 		// A brief that was not read as often as the others is not scored.
 		if len(c.Scores) == cfg.Runs {
 			report.Cases = append(report.Cases, c)
+		} else {
+			report.Incomplete = append(report.Incomplete, c)
 		}
 	}
 	return report, nil
