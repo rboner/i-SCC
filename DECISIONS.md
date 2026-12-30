@@ -282,6 +282,8 @@ The two reviewers read the step before its pull request was opened. They found n
 
 The AI review of the pull request found two more, both confirmed by a run. No test made the caller give up in the middle of a step: without `context.WithoutCancel` the rollback gets a context that is over, and pgx then closes the connection without rolling back; a test now ends the caller's context right before the clean-up and fails for that reason. And a row whose address is no longer the customer's was skipped as "consent withdrawn", although nobody withdrew consent: the row now keeps the word of `channel_reach`, `no_consent`, or `address_changed` when the view has no row for the address.
 
+A second AI review found one line of the table of transitions that was only half tested: every test that reached a skip claimed a row that had never been called. A row that waits for its repeat and loses its consent has a test now. With the skip limited to rows that were never called, or with the count of calls set to nothing at the skip, that test fails.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
