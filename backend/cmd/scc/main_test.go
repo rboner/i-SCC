@@ -20,7 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
+	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 	"github.com/rboner/i-SCC/backend/internal/provider"
 	"github.com/rboner/i-SCC/backend/internal/seed"
 	"github.com/rboner/i-SCC/backend/internal/store"
@@ -34,7 +36,7 @@ func env(values map[string]string) func(string) string {
 
 func TestACallItCannotMakeSenseOfIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{
-		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"}, {"api", "now"}, {"api-health", "now"},
+		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"}, {"api", "now"}, {"api-health", "now"}, {"claude-mock", "now"},
 		{"outage"}, {"outage", "sms"}, {"outage", "sms", "soon"}, {"outage", "sms", "-1"},
 		{"outage", "push", "10"}, {"throttle", "sms", "10", "20"},
 	} {
@@ -454,7 +456,9 @@ func newStage(t *testing.T) *stage {
 	}
 	web := httptest.NewServer(provider.New(s.record, provider.Config{Limit: 100, RetryAfter: provider.RetryAfterSeconds}))
 	t.Cleanup(web.Close)
-	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL}
+	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
+	t.Cleanup(claude.Close)
+	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "CLAUDE_MOCK_URL": claude.URL}
 	return s
 }
 
@@ -776,8 +780,8 @@ func TestFromTheAPIToTheProvider(t *testing.T) {
 	s.work()
 
 	for _, step := range []struct{ method, path, body string }{
-		{"POST", "/api/campaigns", `{"brief": "everybody, by both channels"}`},
-		{"PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms", "email"]}`},
+		{"POST", "/api/campaigns", `{"brief": "Bütün müşterilerimize %20 indirim, kod BAHAR20."}`},
+		{"POST", "/api/campaigns/1/audience", `{}`},
 		{"PUT", "/api/campaigns/1/content/sms", `{"body": "Merhaba {{first_name}}"}`},
 		{"PUT", "/api/campaigns/1/content/email", `{"subject": "Size özel", "body": "Merhaba {{first_name}}"}`},
 		{"POST", "/api/campaigns/1/approve", `{"everyone": true}`},
@@ -912,6 +916,7 @@ func TestAnAPIThatCannotStart(t *testing.T) {
 	}{
 		"no database":                    {with("DATABASE_URL", ""), "DATABASE_URL is not set"},
 		"no broker":                      {with("AMQP_URL", ""), "AMQP_URL is not set"},
+		"nobody to read a brief":         {with("CLAUDE_MOCK_URL", ""), "neither ANTHROPIC_API_KEY nor CLAUDE_MOCK_URL is set"},
 		"a database without the schema":  {with("DATABASE_URL", testdb.New(t)), "the database: "},
 		"a broker that is not there":     {with("AMQP_URL", "amqp://guest:guest@127.0.0.1:1/"), "the broker: connect"},
 		"an address it cannot listen on": {with("API_ADDR", "256.0.0.1:0"), "listen on"},
@@ -1091,5 +1096,59 @@ func TestTheAPIAnswersUnderTheNamesItIsGiven(t *testing.T) {
 		if response.StatusCode != want {
 			t.Errorf("a campaign that does not exist, asked for under the name %s: status %d, want %d", host, response.StatusCode, want)
 		}
+	}
+}
+
+// With a key the real Claude reads the briefs, and its answers are stored
+// under its name. Without one it is the mock, and its answers are stored as
+// the mock's, so that nobody takes them for Claude's afterwards. No request
+// is made here.
+func TestWhoReadsABrief(t *testing.T) {
+	ask, err := asker(env(map[string]string{"CLAUDE_MOCK_URL": "http://127.0.0.1:1"}))
+	if err != nil || ask.As != "mock" || ask.Model == nil {
+		t.Errorf("without a key: %+v, %v", ask, err)
+	}
+	ask, err = asker(env(map[string]string{"CLAUDE_MOCK_URL": "http://127.0.0.1:1", "ANTHROPIC_API_KEY": "a-key"}))
+	if err != nil || ask.As != "claude-opus-5-6" || ask.Config.Effort != "medium" {
+		t.Errorf("with a key: %+v, %v", ask, err)
+	}
+	ask, err = asker(env(map[string]string{"ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high"}))
+	if err != nil || ask.As != "another-model" || ask.Config.Model != "another-model" || ask.Config.Effort != "high" {
+		t.Errorf("with another model: %+v, %v", ask, err)
+	}
+}
+
+// The stand-in for Claude runs as a command of its own and answers the real
+// client.
+func TestTheClaudeMockServes(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	out := &lines{}
+	served := make(chan error, 1)
+	go func() {
+		served <- run(ctx, []string{"claude-mock"}, env(map[string]string{"CLAUDE_MOCK_ADDR": "127.0.0.1:0"}), out)
+	}()
+	var address string
+	for deadline := time.Now().Add(10 * time.Second); address == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if line, _, found := strings.Cut(out.String(), "\n"); found {
+			address = strings.TrimPrefix(line, "claude-mock: listening on ")
+		}
+	}
+	ask, err := asker(env(map[string]string{"CLAUDE_MOCK_URL": "http://" + address}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := audience.Understand(ctx, ask.Model, ask.Config, "Bursa'daki gold üyelerimize yazalım.", func(audience.Call) {})
+	if err != nil || result.Outcome != audience.Ready {
+		t.Errorf("a brief read by the mock at %q: %+v, %v", address, result, err)
+	}
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the mock ended with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the mock did not stop when its context ended")
 	}
 }

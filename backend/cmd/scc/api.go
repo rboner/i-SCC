@@ -13,7 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rboner/i-SCC/backend/internal/api"
+	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/campaign"
+	"github.com/rboner/i-SCC/backend/internal/llm"
+	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 	"github.com/rboner/i-SCC/backend/internal/store"
 )
 
@@ -30,6 +34,10 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	amqpURL := getenv("AMQP_URL")
 	if amqpURL == "" {
 		return errors.New("AMQP_URL is not set")
+	}
+	ask, err := asker(getenv)
+	if err != nil {
+		return err
 	}
 	addr := getenv("API_ADDR")
 	if addr == "" {
@@ -67,7 +75,46 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	if names := getenv("API_HOSTS"); names != "" {
 		hosts = strings.Split(names, ",")
 	}
-	return serve(ctx, out, "api", addr, api.New(pool, ready, log, hosts...))
+	return serve(ctx, out, "api", addr, api.New(pool, ask, ready, log, hosts...))
+}
+
+// asker returns the model that reads a brief: Claude when there is a key,
+// and the mock when there is only its address. Without either the API does
+// not start: a brief that nobody can read is found out about too late.
+//
+// With a key the address of the mock is not used, and without one the real
+// API is not either. The mock gets a key that says what it is.
+func asker(getenv func(string) string) (campaign.Asker, error) {
+	ask := campaign.Asker{Config: audience.DefaultConfig()}
+	if model := getenv("CLAUDE_AUDIENCE_MODEL"); model != "" {
+		ask.Config.Model = model
+	}
+	if effort := getenv("CLAUDE_AUDIENCE_EFFORT"); effort != "" {
+		ask.Config.Effort = effort
+	}
+	ask.As = ask.Config.Model
+	key, address := getenv("ANTHROPIC_API_KEY"), ""
+	if key == "" {
+		if address = getenv("CLAUDE_MOCK_URL"); address == "" {
+			return ask, errors.New("neither ANTHROPIC_API_KEY nor CLAUDE_MOCK_URL is set")
+		}
+		key, ask.As = "the-mock-needs-no-key", "mock"
+	}
+	claude, err := llm.New(key, address)
+	if err != nil {
+		return ask, err
+	}
+	ask.Model = claude
+	return ask, nil
+}
+
+// serveClaudeMock runs the stand-in for the Claude API until ctx ends.
+func serveClaudeMock(ctx context.Context, getenv func(string) string, out io.Writer) error {
+	addr := getenv("CLAUDE_MOCK_ADDR")
+	if addr == "" {
+		addr = ":8090"
+	}
+	return serve(ctx, out, "claude-mock", addr, mockclaude.Handler(mockclaude.Marketing))
 }
 
 // declareQueues declares the exchanges and queues on a connection of its
