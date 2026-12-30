@@ -249,8 +249,10 @@ const (
 var wordOrCode = regexp.MustCompile(`\p{L}[\p{L}\p{N}-]*`)
 
 // phone is a number that somebody could call: ten digits or more, in groups
-// or in one piece. An amount and a code are shorter.
-var phone = regexp.MustCompile(`\+?\(?\d(?:[ ()./-]{0,2}\d){9,}`)
+// or in one piece, or the seven of a company's number that begins with 444. An
+// amount and a code are shorter. " - " joins groups only behind a bracket:
+// between two amounts it is a range.
+var phone = regexp.MustCompile(`\+?\(?\d(?:(?:[ ()./-]{0,2}|\) - )\d){9,}|\b444(?:[ .-]?\d){4}\b`)
 
 // Compare holds a text against the offer: a percentage, an amount, a code or
 // a day that stands in one of them only, and an offer without a number that

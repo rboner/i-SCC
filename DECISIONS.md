@@ -766,6 +766,16 @@ Twenty-four guards of these were broken on purpose, and the two checks, and each
 
 The check of this branch failed in CI and not on the developer's machine: the test of the gate wanted eight claims at the same time, and a pool of connections has four on a machine with four processors. The test makes its pool as large as it needs now.
 
+The AI review of these fixes was cut off at the 16,000 tokens a reply may have: its first finding came whole, and of two more only half a sentence each. The other two were looked for in the code. All three failed in a test first:
+
+- "Sepetine ürün ekleyip hiç alışveriş yapmayan" was a cart that was left, although "hiç" asks for people who bought nothing at all. The three free words between the cart and the verb took it.
+- "Sepetine ürün eklemeyen ve alışveriş yapmayan" was one too, for people who have no cart. And "alışveriş yapmaya çağıralım" was somebody who had bought: every form of the verb that the mock did not know counted as "it happened". It knows two forms for yes and two for no now, and asks about any other.
+- "444 1 234", the seven digits of a company's number, was no number to call. "0 (532) - 123 45 67" was none either. " - " joins two groups only behind a bracket, because "12.500 - 15.000" is a range of prices.
+
+Eight guards of these were broken on purpose, and each was caught.
+
+Whether a reply may be longer than 16,000 tokens is the developer's to say: it is one of the three limits on what a run of that job costs.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

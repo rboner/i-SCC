@@ -197,6 +197,10 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Sürüm 10.0123 çıktı", audience.Offer{}, nil},
 		{"KIS20 10.01.2027'ye kadar", audience.Offer{Code: "KIS20", Ends: "10 Ocak"}, nil},
 		{"KIS20 0850 123 45 67", audience.Offer{Code: "KIS20"}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"Bizi arayın: 444 1 234", audience.Offer{}, []string{PhoneInIt + " 444 1 234"}},
+		{"Soru için 4440500 ya da 444 05 00.", audience.Offer{}, []string{PhoneInIt + " 4440500", PhoneInIt + " 444 05 00"}},
+		{"0 (532) - 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0 (532) - 123 45 67"}},
+		{"12.500 - 15.000 beden, 444.500 adet, 14440500 parça", audience.Offer{}, nil},
 		{"31 Aralığa kadar", audience.Offer{Ends: "31 Aralık"}, nil},
 		{"10 KASIM'da", audience.Offer{Ends: "10 kasım"}, nil},
 	} {
