@@ -157,7 +157,8 @@ export function ReviewDialog({
       </DialogContent>
       {/* Outside of what scrolls, so that nobody has to look for the reason. */}
       {error !== undefined && (
-        <Box sx={{ px: 3, pt: 2, maxHeight: '40vh', overflowY: 'auto' }}>
+        // It keeps its height: the list above gives way, and not the names in here.
+        <Box sx={{ px: 3, pt: 2, maxHeight: '40vh', overflowY: 'auto', flexShrink: 0 }}>
           {changed && <Difference changed={changed} />}
           {over && (
             <Alert severity="warning">
