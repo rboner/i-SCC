@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -258,6 +259,72 @@ func TestTheProviderServesAndTakesItsCommands(t *testing.T) {
 	// Nobody answers now, and the health command says so.
 	if err := command("provider-health"); err == nil {
 		t.Error("provider-health is content with a provider that has stopped")
+	}
+}
+
+// The command brings its database, also when the server has none under that
+// name, and an outage that was switched on outlives a restart of the
+// process.
+func TestTheProviderIsStartedTwice(t *testing.T) {
+	stopGrace = 200 * time.Millisecond
+	t.Cleanup(func() { stopGrace = 5 * time.Second })
+	ctx := context.Background()
+	there := testdb.New(t)
+	address, err := url.Parse(there)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(address.Path, "/") + "_provider"
+	address.Path = "/" + name
+	admin := testdb.Connect(t, there)
+	t.Cleanup(func() {
+		if _, err := admin.Exec(ctx, "drop database if exists "+name+" with (force)"); err != nil {
+			t.Error(err)
+		}
+	})
+	start := func() (at string, stop func()) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(ctx)
+		out, served := &lines{}, make(chan error, 1)
+		go func() {
+			served <- run(ctx, []string{"provider"}, env(map[string]string{"PROVIDER_DATABASE_URL": address.String(), "PROVIDER_ADDR": "127.0.0.1:0", "PROVIDER_FAULTS": "off"}), out)
+		}()
+		for deadline := time.Now().Add(10 * time.Second); at == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if line, _, found := strings.Cut(out.String(), "\n"); found {
+				at = "http://" + strings.TrimPrefix(line, "provider: listening on ")
+			}
+			select {
+			case err := <-served:
+				t.Fatalf("the provider stopped before it served: %v", err)
+			default:
+			}
+		}
+		return at, func() {
+			cancel()
+			if err := <-served; err != nil {
+				t.Errorf("the provider stopped with %v", err)
+			}
+		}
+	}
+	at, stop := start()
+	if err := run(ctx, []string{"outage", "sms", "60"}, env(map[string]string{"PROVIDER_URL": at}), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	at, stop = start()
+	defer stop()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, at+"/v1/messages", strings.NewReader(`{"channel": "sms", "address": "905321110001", "text": "hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Idempotency-Key", "k")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("a message in the outage, after a restart: status %d, want 503", response.StatusCode)
 	}
 }
 

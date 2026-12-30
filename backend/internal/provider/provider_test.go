@@ -833,6 +833,23 @@ func TestAnOutageLongerThanADayIsRefused(t *testing.T) {
 	if status, _ := h.send("k", sms("hello")); status != http.StatusServiceUnavailable {
 		t.Errorf("a message in an outage of a day: status %d, want 503", status)
 	}
+	// A time below zero does not end it, and a channel that does not exist
+	// is not closed without a word.
+	for _, body := range []string{`{"channel": "sms", "seconds": -1}`, `{"channel": "push", "seconds": 60}`} {
+		for _, control := range []string{"outage", "throttle"} {
+			response, err := http.Post(h.url+"/control/"+control, "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = response.Body.Close()
+			if response.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s with %s: status %d, want 400", control, body, response.StatusCode)
+			}
+		}
+	}
+	if status, _ := h.send("k2", sms("hello")); status != http.StatusServiceUnavailable {
+		t.Errorf("a message after controls that were refused: status %d, want still 503", status)
+	}
 }
 
 // An outage comes before everything else, also before the question whether

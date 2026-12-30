@@ -473,6 +473,34 @@ func TestAStaleMessageTakesNoTurn(t *testing.T) {
 	}
 }
 
+// The row is taken between the look at it and the claim, as when a message is
+// in the queue twice and another handler has the other one. The claim finds
+// it stale: no call, and the message is acknowledged.
+func TestAMessageThatIsStaleAtItsClaim(t *testing.T) {
+	b := start(t)
+	sms, email := b.approve()
+	b.exec("update outbox set published_at = now() where delivery_id = $1", email)
+	b.flush()
+	db := &shaky{DB: b.db}
+	cfg := quick()
+	cfg.Hold = time.Second // between the look and the claim
+	w := b.run(cfg, db)
+	eventually(t, 5*time.Second, "the worker has looked at the row", func() bool { return db.looks.Load() == 1 })
+	if c, err := delivery.ClaimDelivery(context.Background(), b.db, delivery.Message{DeliveryID: sms, Channel: broker.SMS, AttemptNo: 1}, time.Now()); err != nil || c.Outcome != delivery.Claimed {
+		t.Fatal(c.Outcome, err)
+	}
+	eventually(t, 5*time.Second, "the worker has tried to claim it", func() bool { return db.begins.Load() == 1 })
+	if err := w.stop(); err != nil {
+		t.Error(err)
+	}
+	if n := b.provider.count(); n != 0 {
+		t.Errorf("the provider got %d calls for a row that somebody else has", n)
+	}
+	if !b.empty(broker.SendQueue(broker.SMS)) {
+		t.Error("the message is back in its queue: it was not acknowledged")
+	}
+}
+
 // A message that no worker can read is rejected, and the broker puts it into
 // the dead letter queue of its channel. The messages behind it are handled.
 func TestAMessageThatCannotBeReadGoesToTheDeadLetterQueue(t *testing.T) {

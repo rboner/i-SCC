@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -558,8 +559,9 @@ func (l lossy) Read(p []byte) (int, error) { return l.r.Read(p) }
 
 // withoutTheFirstConfirmation connects to the virtual host of the bench
 // through a filter that drops the broker's confirmation of the first message
-// that is published, once. Every other confirmation is made to confirm only
-// its own message: the broker may confirm several with one frame. It also
+// that is published, once. The broker may confirm several messages with one
+// frame; the filter makes one frame for each of them, so that the message
+// whose confirmation is dropped is not confirmed by the next one. It also
 // counts the AMQP channels that are opened on the connection.
 func (b *bench) withoutTheFirstConfirmation() (*amqp.Connection, *atomic.Int32) {
 	b.t.Helper()
@@ -572,6 +574,7 @@ func (b *bench) withoutTheFirstConfirmation() (*amqp.Connection, *atomic.Int32) 
 		}
 		r, w := io.Pipe()
 		go func() {
+			confirmed := map[uint16]map[uint64]bool{} // the tags of each AMQP channel
 			for {
 				// A frame: its kind, its channel, the length of what follows,
 				// and one byte that ends it.
@@ -586,16 +589,34 @@ func (b *bench) withoutTheFirstConfirmation() (*amqp.Connection, *atomic.Int32) 
 					return
 				}
 				// channel.open-ok is class 20, method 11.
+				on := binary.BigEndian.Uint16(frame[1:])
 				if frame[0] == 1 && len(rest) >= 4 && binary.BigEndian.Uint32(rest) == 20<<16|11 {
 					opened.Add(1)
+					confirmed[on] = map[uint64]bool{} // its tags begin at 1 again
 				}
 				// basic.ack is class 60, method 80, then the delivery tag
 				// and the bit "and all before it".
 				if frame[0] == 1 && len(rest) == 14 && binary.BigEndian.Uint32(rest) == 60<<16|80 {
-					if binary.BigEndian.Uint64(rest[4:]) == 1 && dropped.CompareAndSwap(false, true) {
-						continue
+					last := binary.BigEndian.Uint64(rest[4:])
+					first := last
+					if rest[12]&1 == 1 {
+						first = 1
 					}
 					rest[12] = 0
+					for tag := first; tag <= last; tag++ {
+						if confirmed[on][tag] {
+							continue
+						}
+						confirmed[on][tag] = true
+						if tag == 1 && dropped.CompareAndSwap(false, true) {
+							continue
+						}
+						binary.BigEndian.PutUint64(rest[4:], tag)
+						if _, err := w.Write(append(slices.Clone(frame), rest...)); err != nil {
+							return
+						}
+					}
+					continue
 				}
 				if _, err := w.Write(append(frame, rest...)); err != nil {
 					return
