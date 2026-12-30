@@ -96,8 +96,10 @@ func Drop(r Reading, index int) (Reading, bool) {
 		})
 	}
 	after.Segment = without(r.Segment, only)
-	if after.Segment.Scope == segment.Filtered && after.Segment.Rule == nil && len(Open(after.Phrases, after.Segment)) == 0 {
-		// Nothing is left to filter by, and nobody is asked any more.
+	if after.Segment.Scope == segment.Filtered && after.Segment.Rule == nil && len(Open(after.Phrases, after.Segment)) == 0 &&
+		slices.ContainsFunc(after.Phrases, func(q Phrase) bool { return q.Role == RoleAudience }) {
+		// Nothing is left to filter by, and nobody is asked any more. A brief
+		// that never named an audience still has to be given one.
 		after.Segment = segment.Segment{Scope: segment.Everyone}
 	}
 	after.Warnings = Carry(r.Warnings, r.Segment, after.Segment, r.Offer)

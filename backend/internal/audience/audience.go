@@ -80,7 +80,9 @@ type Reading struct {
 // the model could not map and nobody dropped, and the mapped ones that point
 // to a condition the rule does not have any more. A phrase that could not be
 // mapped is open whatever its role is: only a phrase about the audience can
-// fail to be mapped, so with another role the role is the mistake.
+// fail to be mapped, so with another role the role is the mistake. A mapped
+// one that names people as a part of the offer, of the tone or of the channels has
+// been made unclear by check.
 func Open(phrases []Phrase, s segment.Segment) []Phrase {
 	has := conditionIDs(s)
 	var open []Phrase
@@ -290,6 +292,18 @@ func check(a answer, brief string) (Reading, []Fault) {
 				p.Verdict, p.Note = Unclear, note+strings.Join(missing, ", ")+"."
 			}
 			p.ConditionIDs = slices.DeleteFunc(p.ConditionIDs, func(id string) bool { return unknown[id] != "" })
+		}
+	}
+	// Who gets the message, called a part of the offer, of the tone or of the
+	// channels: the rule goes without it, to more people than were meant. The
+	// model says of such a phrase that it is mapped, so nothing else asks.
+	for i, elsewhere := range peopleElsewhere(r, brief) {
+		if elsewhere {
+			p := &r.Phrases[i]
+			p.Verdict, p.Note = Unclear, map[string]string{RoleOffer: "Teklif", RoleTone: "Dil", RoleChannel: "Kanal"}[p.Role]+" sayılmıştı, ama kime gideceğini söylüyor."
+			if p.Role == RoleOffer && r.Offer.Discount != "" {
+				p.Note += " Bu ifade olmadan devam ederseniz teklifteki indirim kalır ve kitledeki herkese yazılır."
+			}
 		}
 	}
 	r.Warnings = append(r.Warnings, warnings(r, brief)...)

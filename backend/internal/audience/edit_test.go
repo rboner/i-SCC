@@ -70,6 +70,11 @@ func TestDrop(t *testing.T) {
 	if both.Segment.Scope != segment.Everyone || both.Segment.Rule != nil || outcome(both) != Ready {
 		t.Errorf("with every phrase dropped: %+v", both.Segment)
 	}
+	// The brief never said who should get it, and that is still to be said.
+	r = Reading{Phrases: []Phrase{{Text: "VIP üyelere", Role: RoleOffer, Verdict: Unclear}}, Segment: segment.Segment{Scope: segment.Filtered}}
+	if nobody, ok := Drop(r, 0); !ok || nobody.Segment.Scope != segment.Filtered || outcome(nobody) != NoAudience {
+		t.Errorf("without an audience: %+v, %v", nobody.Segment, ok)
+	}
 }
 
 // A warning goes when a person has changed what it is about, and stays when

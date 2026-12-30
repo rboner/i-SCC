@@ -163,3 +163,22 @@ func TestTheSignals(t *testing.T) {
 		}
 	}
 }
+
+// The examples of the page (frontend/src/words.ts) end the way their names
+// promise. Whoever tries the system begins with them.
+func TestTheExamplesOfThePage(t *testing.T) {
+	for brief, want := range map[string]audience.Outcome{
+		"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.": audience.Ready,
+		"Bursa'daki gold üyelerimize %20 indirim yapalım. Kod BURSA20, son gün 10 Ocak. Samimi bir dille.":                                          audience.Ready,
+		"Son 14 günde sepetini doldurup almayan müşterilere SMS ile hatırlatma yapalım.":                                                            audience.Ready,
+		"İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10.":                                                                           audience.NeedsDecision,
+		"Sitemizi hiç ziyaret etmemiş gümüş üyelere 100 TL indirim, kod GERIGEL100.":                                                                audience.NeedsDecision,
+		"Bütün müşterilere %10 indirim, kod HERKES10.":                                                                                              audience.Ready,
+		"Eskişehir'deki platin üyelere 250 TL indirim, kod ESK250.":                                                                                 audience.Ready,
+	} {
+		result, _, err := read(t, brief)
+		if err != nil || result.Outcome != want {
+			t.Errorf("%q: %s, %+v, %v; want %s", brief, result.Outcome, result.Reading.Phrases, err, want)
+		}
+	}
+}
