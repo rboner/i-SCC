@@ -64,6 +64,8 @@ const (
 	OfferMissing  = "offer_missing"  // the brief has it, the offer does not
 	OfferInvented = "offer_invented" // the offer has it, the brief does not
 	CartPair      = "cart_pair"      // two events that look like an abandoned cart
+	// PeopleElsewhere: a phrase of the offer, the tone or the channels that may name people.
+	PeopleElsewhere = "people_elsewhere"
 )
 
 // Reading is what a brief says, once it has been checked.
@@ -81,8 +83,8 @@ type Reading struct {
 // to a condition the rule does not have any more. A phrase that could not be
 // mapped is open whatever its role is: only a phrase about the audience can
 // fail to be mapped, so with another role the role is the mistake. A mapped
-// one that names people as a part of the offer, of the tone or of the channels has
-// been made unclear by check.
+// one that names a city, a tier or "VIP" as a part of the offer, of the tone or of
+// the channels has been made unclear by check, unless the rule selects them.
 func Open(phrases []Phrase, s segment.Segment) []Phrase {
 	has := conditionIDs(s)
 	var open []Phrase
@@ -297,13 +299,18 @@ func check(a answer, brief string) (Reading, []Fault) {
 	// Who gets the message, called a part of the offer, of the tone or of the
 	// channels: the rule goes without it, to more people than were meant. The
 	// model says of such a phrase that it is mapped, so nothing else asks.
-	for i, elsewhere := range peopleElsewhere(r, brief) {
-		if elsewhere {
-			p := &r.Phrases[i]
-			p.Verdict, p.Note = Unclear, map[string]string{RoleOffer: "Teklif", RoleTone: "Dil", RoleChannel: "Kanal"}[p.Role]+" sayılmıştı, ama kime gideceğini söylüyor."
+	for i := range r.Phrases {
+		p := &r.Phrases[i]
+		what := map[string]string{RoleOffer: "teklif", RoleTone: "dil", RoleChannel: "kanal"}[p.Role]
+		switch peopleIn(r, *p) {
+		case certainly:
+			p.Verdict, p.Note = Unclear, fmt.Sprintf("Bu ifade %s sayılmıştı, ama kime gideceğini söylüyor.", what)
 			if p.Role == RoleOffer && r.Offer.Discount != "" {
-				p.Note += " Bu ifade olmadan devam ederseniz teklifteki indirim kalır ve kitledeki herkese yazılır."
+				p.Note += " Onsuz devam ederseniz sözleri metne girmez; teklifteki indirim kalır ve kitledeki herkese yazılır."
 			}
+		case perhaps:
+			r.Warnings = append(r.Warnings, Warning{Kind: PeopleElsewhere, Value: p.Text,
+				Text: fmt.Sprintf("“%s” %s sayıldı ve kurala girmedi. Kime gideceğini söylüyorsa brief'i değiştirin.", p.Text, what)})
 		}
 	}
 	r.Warnings = append(r.Warnings, warnings(r, brief)...)

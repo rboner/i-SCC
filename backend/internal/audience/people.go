@@ -9,256 +9,179 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
-// This file finds a group of people in a phrase that the model called a part
-// of the offer, of the tone or of the channels. Such a phrase stops a
-// campaign, so what is looked for is narrow: a plural of people with a word
-// in front of it that says which ones. "Kadınlara" and "podcast dinleyenlere"
-// are not found, because "yazlıklara %30" ends the same way and is about
-// goods. All expressions read a word in the form of plain, where every i is
-// one letter.
+// This file looks for people in the phrases that the model called a part of
+// the offer, of the tone or of the channels. A rule that goes without a group
+// that was meant reaches too many, and nothing else would say so.
+//
+// Two answers, by how sure the code can be. A city, a tier or "VIP" in front
+// of people, "gold üyelere", or in a plural of its own, "Bursa'dakiler", stops
+// the campaign unless the rule selects them. Anything else that may name
+// people, "30 yaş üstü müşterilere", is told, and whoever approves has to have
+// seen it: to stop for that as well would stop ordinary offers, and going on
+// without such a phrase would take the condition of an offer away
+// ("siparişini tamamlayan müşterilere kargo bedava"). A warning too many is
+// the price, and no reason for one more list of words.
+//
+// All expressions read a word in the form of plain, where every i is one letter.
 var (
-	// "müşterilere", "üyelerimize". Only the plural: "ücretsiz üyelik",
-	// "kişiye özel" and "müşteri hizmetleri" are about something else.
-	people = regexp.MustCompile(`^(?:müşteri|üye|kullanici|abone|kişi)l[ae]r`)
-	// "herkese", and not "herkesin sevdiği" or the code HERKES10.
-	everybody = regexp.MustCompile(`^herkes[ei]?$`)
-	// "Bursa'dakiler", "Ankaradakilere"; what lies in a cart is no person.
-	fromThere = regexp.MustCompile(`^(.+?)'?[dt][ae]kil[ae]r`)
-	inTheCart = regexp.MustCompile(`^sepet`)
-	// "VIP'lere", "gold'lar". Behind another name, "TV'lerde", it is goods.
-	labelled = regexp.MustCompile(`^(.+)'l[ae]r`)
-
-	// A word that something is done to, "yeni koleksiyonu müşterilerimize
-	// tanıtalım", or that says when or where, "yılbaşında müşterilerimize":
-	// the people behind it are only addressed. The second list ends the same
-	// way and says which people: "öğrenci", "evli", "Konya'daki", "30 yaş üstü".
-	aside    = regexp.MustCompile(`(?:[iuü]|[dt][ae])$`)
-	notAside = regexp.MustCompile(`(?:[cç][iuü]|l[iuü]|(?:[dt][ae]|nce|nra|ne|l)ki)$|^(?:yeni|eski|iyi|üstü|alti|üzeri|arasi)$`)
-
-	// Behind a day, an amount or a percentage something new begins.
-	ofAnAmount = regexp.MustCompile(`#[^ ]*(?: kadar)?`)
-	ending     = regexp.MustCompile(`(?:'.*|'?[dt][ae]ki)$`)
+	// "müşterilere", "üyelerimize", "herkese". Only the plural: "ücretsiz
+	// üyelik" and "müşteri hizmetleri" are about something else, and so is the
+	// code HERKES10.
+	people = regexp.MustCompile(`^(?:(?:m[uü][sş]teri|[uü]ye|kullanici|abone|ki[sş]i)l[ae]r|herkes[ei]?$)`)
+	// "gold'lara", "Bursalılar", "Bursa'dakiler".
+	ownPlural = regexp.MustCompile(`(?:'|l[iu]|[dt][ae]ki)l[ae]r`)
+	// "25 yaşındakilere", and not "takılara".
+	fromThere = regexp.MustCompile(`.[dt][ae]kil[ae]r`)
+	// "Bursadaki", "Bursalı". Only a city has these: "altındaki" is not of altın.
+	ofACity = regexp.MustCompile(`(?:[dt][ae]ki|l[iu])(?:l[ae]r.*)?$`)
 )
 
 var (
 	// polite are words in front of people that do not say which ones.
 	polite = words("sadece yalnızca yalnız tek değerli sevgili kıymetli sayın siz sizin")
-	// allOfThem are the words that stand for everybody.
-	allOfThem = words("herkes tüm bütün")
-	// joins stand between two groups of one phrase: "silver ve gold üyelere".
-	joins = words("ve veya ya ile")
-	// leavesOut says that a phrase names whom the rule does not take.
-	leavesOut = words("hariç haricinde haricindeki dışında dışındaki olmayan olmayanlar olmayanlara değil")
-	// behind makes what is in front of it a means or a purpose, and no group:
-	// "SMS ile müşterilerimize".
-	behind = words("ile için")
+	// joins stand between two names: "silver ve gold üyelere".
+	joins = words("ve veya ya da ile ,")
+	// means is what stands behind a channel or a purpose: "SMS ile müşterilerimize".
+	means = words("ile için ,")
+	// total is everybody, unless a name stands in front of it: "Konya'daki tüm
+	// müşterilere".
+	total = words("tüm tum bütün butun")
 )
 
-// groupsIn returns the groups of people that a phrase names, each as the
-// words that say which people. It returns none for people without such a
-// word, "üyelere özel %20": those are the ones of the rule.
-func groupsIn(phrase string) [][]string {
-	var out [][]string
-	var before []string // what stands in front of the next people
-	text := ofAnAmount.ReplaceAllString(plain(WithoutDays(phrase)), ",")
-	for _, part := range strings.FieldsFunc(text, func(r rune) bool { return !partOfWord(r) && r != ' ' }) {
-		// Behind a comma something new begins, unless a list of groups goes on:
-		// "Bursa'daki, Ankara'daki üyelere".
-		if n := len(before); n > 0 && !saysWhich(before[n-1]) {
-			before = nil
+// group is people whom one word can name: a value of a field of the
+// catalogue, or "vip", which no field has.
+type group struct{ field, value string }
+
+// nameOf returns the group that a word names.
+func nameOf(word string) (group, bool) {
+	word, _, _ = strings.Cut(word, "'")
+	if tier, ok := catalog.Resolve(catalog.LoyaltyTier, word); ok {
+		return group{catalog.LoyaltyTier, tier}, true
+	}
+	if city, ok := catalog.Resolve(catalog.City, ofACity.ReplaceAllString(word, "")); ok {
+		return group{catalog.City, city}, true
+	}
+	return group{value: word}, word == "vip"
+}
+
+// inWords returns the words of a phrase, with a comma in the place of
+// everything that parts them: a mark, a day, an amount or a percentage.
+func inWords(phrase string) []string {
+	var text strings.Builder
+	for _, r := range plain(WithoutDays(phrase)) {
+		if partOfWord(r) || r == ' ' {
+			text.WriteRune(r)
+		} else {
+			text.WriteString(" , ")
 		}
-		for _, w := range strings.Fields(part) {
-			place, label := fromThere.FindStringSubmatch(w), labelled.FindStringSubmatch(w)
-			var group []string
+	}
+	return strings.Fields(text.String())
+}
+
+// named returns the groups that a phrase names for certain. A phrase that is
+// nothing but names is about people too: the model took "VIP" and left
+// "üyelere" out.
+func named(words []string) []group {
+	var out []group
+	// before collects the names in front of a place. What follows a comma is
+	// about something else, unless the comma stands between two names.
+	before := func(i, found int) {
+		for i--; i >= 0; i-- {
+			g, ok := nameOf(words[i])
 			switch {
-			case everybody.MatchString(w):
-				group = []string{"herkes"}
-			case people.MatchString(w):
-				group = describing(before)
-			case place != nil && !inTheCart.MatchString(w):
-				group = []string{place[1]}
-			case label != nil && isLabel(label[1]):
-				group = []string{label[1]}
-			case strings.HasPrefix(w, "indirim"):
-			default:
-				before = append(before, w)
-				continue
-			}
-			before = nil
-			if len(group) > 0 {
-				out = append(out, group)
+			case ok:
+				out = append(out, g)
+			case words[i] == "," && len(out) == found, !joins[words[i]] && !polite[words[i]] && !total[words[i]]:
+				return
 			}
 		}
+	}
+	for i, w := range words {
+		found := len(out)
+		if people.MatchString(w) {
+			before(i, found)
+		} else if g, ok := nameOf(w); ok && ownPlural.MatchString(w) {
+			out = append(out, g)
+			before(i, found)
+		}
+	}
+	if len(out) == 0 && !slices.ContainsFunc(words, func(w string) bool {
+		_, ok := nameOf(w)
+		return !ok && !joins[w]
+	}) {
+		before(len(words), 0)
 	}
 	return out
 }
 
-func isLabel(name string) bool {
-	_, tier := catalog.Resolve(catalog.LoyaltyTier, name)
-	return tier || name == "vip"
+// selects says whether everybody whom the rule takes is in the groups. Where
+// the rule takes one condition or another, or leaves somebody out, the answer
+// is no: working that out would be more code than it is worth.
+func selects(r Reading, groups ...group) bool {
+	if r.Segment.Rule == nil || r.Segment.Rule.Match == segment.Any && len(r.Segment.Rule.Conditions) > 1 {
+		return false
+	}
+	return !slices.ContainsFunc(groups, func(g group) bool {
+		return !slices.ContainsFunc(r.Segment.Rule.Conditions, func(c segment.Condition) bool {
+			return c.Field == g.field && c.Operator == segment.In &&
+				!slices.ContainsFunc(c.Values, func(v string) bool { return !slices.Contains(groups, group{c.Field, v}) })
+		})
+	})
 }
 
-// saysWhich says whether a word can only stand in front of people, or of
-// another such word, to say which ones. Kayseri ends like an object and is a
-// city.
-func saysWhich(w string) bool {
-	_, city := catalog.Resolve(catalog.City, w)
-	return city || isLabel(w) || notAside.MatchString(w)
-}
-
-// describing returns those of the words in front of people that say which
-// people they are.
-func describing(before []string) []string {
-	for len(before) > 0 && polite[before[len(before)-1]] {
-		before = before[:len(before)-1] // "SMS ile değerli müşterilerimize"
-	}
-	if len(before) == 0 {
-		return nil
-	}
-	last := before[len(before)-1]
-	if behind[last] || !smallWords[last] && aside.MatchString(last) && !saysWhich(last) {
-		return nil
-	}
-	return naming(before)
-}
-
-// naming returns the words of a list that can tell one group from another,
-// without what grammar puts behind a name: "Bursa'daki" as "bursa".
-func naming(all []string) []string {
-	var out []string
-	for _, w := range all {
-		if smallWords[w] || polite[w] || people.MatchString(w) {
+// mayName says whether a phrase may name people who are not all of the
+// audience: by a name that the rule does not select, wherever it stands, by
+// any other word in front of people, or by calling them all.
+func mayName(r Reading, words []string) bool {
+	for i, w := range words {
+		g, name := nameOf(w)
+		if name && !selects(r, g) || !name && fromThere.MatchString(w) && !strings.HasPrefix(w, "sepet") {
+			return true
+		}
+		if !people.MatchString(w) {
 			continue
 		}
-		if everybody.MatchString(w) {
-			w = "herkes"
-		} else if place := fromThere.FindStringSubmatch(w); place != nil {
-			w = place[1]
-		}
-		if w = ending.ReplaceAllString(w, ""); w != "" {
-			out = append(out, w)
-		}
-	}
-	return out
-}
-
-// sameAsTheRule says whether the phrases about the audience already name a
-// group: every word of it stands in one of them. Where the rule takes one
-// group or another, "silver ve gold üyelere", or leaves one out, "gold hariç
-// tüm üyelere", some of the words are not enough: the group is then only a
-// part of the audience, or none of it.
-func sameAsTheRule(group []string, r Reading) bool {
-	if r.Segment.Scope == segment.Everyone && !slices.ContainsFunc(group, func(w string) bool { return !allOfThem[w] }) {
-		return true
-	}
-	either := r.Segment.Rule != nil && r.Segment.Rule.Match == segment.Any && len(r.Segment.Rule.Conditions) > 1
-	without, oneOf := map[string]bool{}, map[string]int{}
-	if r.Segment.Rule != nil {
-		for _, c := range r.Segment.Rule.Conditions {
-			without[c.ID] = c.Operator == segment.NotIn
-			if c.Operator == segment.In && len(c.Values) > 1 {
-				oneOf[c.ID] = 0
+		everybody, which := strings.HasPrefix(w, "herkes"), false
+		for i--; i >= 0 && !means[words[i]] && !people.MatchString(words[i]); i-- {
+			_, name := nameOf(words[i])
+			switch {
+			case name:
+				which = true
+			case total[words[i]]:
+				everybody = true
+			case !smallWords[words[i]] && !polite[words[i]]:
+				return true
 			}
 		}
-	}
-	for _, p := range r.Phrases {
-		for _, id := range p.ConditionIDs {
-			if n, list := oneOf[id]; list && p.Role == RoleAudience {
-				oneOf[id] = n + 1
-			}
-		}
-	}
-	named := map[string]bool{}
-	// The words of phrases that are one list together, by what makes them one.
-	together := map[string][]string{}
-	for _, p := range r.Phrases {
-		if p.Role != RoleAudience {
-			continue
-		}
-		all := strings.FieldsFunc(plain(p.Text), func(r rune) bool { return !partOfWord(r) })
-		words := naming(all)
-		switch {
-		// "Ankara'daki üyelere" and "İzmir'deki üyelere" can be one condition.
-		case either:
-			together[""] = append(together[""], words...)
-		case slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return oneOf[id] > 1 }):
-			for _, id := range p.ConditionIDs {
-				together[id] = append(together[id], words...)
-			}
-		case strings.Contains(p.Text, ",") || slices.ContainsFunc(all, func(w string) bool { return joins[w] || leavesOut[w] }) ||
-			slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return without[id] }):
-			add(named, words, group)
-		default:
-			add(named, words, words)
-		}
-	}
-	for _, words := range together {
-		add(named, words, group)
-	}
-	return !slices.ContainsFunc(group, func(w string) bool { return !named[w] })
-}
-
-// add adds words to a set when all of them stand in within.
-func add(set map[string]bool, words, within []string) {
-	if slices.ContainsFunc(words, func(w string) bool { return !slices.Contains(within, w) }) {
-		return
-	}
-	for _, w := range words {
-		set[w] = true
-	}
-}
-
-// peopleElsewhere says for each phrase of a reading whether it names a group
-// of people although it is called something else, and the phrases about the
-// audience do not name that group. When the model calls only "VIP" the offer
-// and leaves "üyelere" out, the two are read together.
-func peopleElsewhere(r Reading, brief string) []bool {
-	var every []string
-	for _, p := range r.Phrases {
-		every = append(every, p.Text)
-	}
-	text := spell(brief)
-	taken := cover(text, every)
-	out := make([]bool, len(r.Phrases))
-	for i, p := range r.Phrases {
-		if p.Role == RoleAudience || p.Role == RoleOther || notMapped(p) {
-			continue // asked about already, or told
-		}
-		groups := groupsIn(p.Text)
-		if words := spell(p.Text); len(groups) == 0 && p.Role == RoleOffer && !inOffer(r.Offer, p.Text) {
-			if at := text.find(words, 0); at >= 0 {
-				if next := freeWord(text, taken, at+len(words.letters)); people.MatchString(plain(next)) {
-					groups = groupsIn(p.Text + " " + next)
-				}
-			}
-		}
-		out[i] = slices.ContainsFunc(groups, func(g []string) bool { return !sameAsTheRule(g, r) })
-	}
-	return out
-}
-
-// inOffer says whether a phrase gave the offer something.
-func inOffer(o Offer, phrase string) bool {
-	if len(offers(phrase)) > 0 {
-		return true
-	}
-	for _, part := range []string{o.Discount, o.Code, o.Ends} {
-		if part != "" && (Contains(part, phrase) || Contains(phrase, part)) {
+		if everybody && !which && r.Segment.Scope != segment.Everyone {
 			return true
 		}
 	}
 	return false
 }
 
-// freeWord returns the word that follows a place in a brief, when no phrase
-// takes it.
-func freeWord(text spelled, taken []bool, from int) string {
-	for from < len(text.letters) && text.letters[from] == ' ' {
-		from++
+// elsewhere is what a phrase that is not about the audience says of people.
+type elsewhere int
+
+const (
+	nobody elsewhere = iota
+	perhaps
+	certainly
+)
+
+// peopleIn looks at one phrase. One that the model could not map is asked
+// about already, one of no known role is told, and the code of the offer is
+// no group, whatever it is called.
+func peopleIn(r Reading, p Phrase) elsewhere {
+	if p.Role == RoleAudience || p.Role == RoleOther || notMapped(p) {
+		return nobody
 	}
-	to := from
-	for to < len(text.letters) && partOfWord(text.letters[to]) && !taken[to] {
-		to++
+	words := slices.DeleteFunc(inWords(p.Text), func(w string) bool { return Holds([]string{r.Offer.Code}, w) })
+	switch groups := named(words); {
+	case len(groups) > 0 && !selects(r, groups...):
+		return certainly
+	case mayName(r, words):
+		return perhaps
 	}
-	return string(text.letters[from:to])
+	return nobody
 }
