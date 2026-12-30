@@ -656,6 +656,25 @@ Broken on purpose, each once, and a test failed for that reason: 42 guards. Two 
 
 With one of these taken away a test of this package fails: the single active consumer of a queue (174 requests in one second), the rate of the repeats (127), the sweeper (the campaign does not end), and the key that stays the same (the comparison with the provider's record).
 
+### 2026-12-30 An approval sends what its review showed
+
+`campaign.OpenReview`, `campaign.Approve`, `GET .../reach` and `GET /api/campaigns`: the backend of day 5 of the plan, sections 8 ("Review'a geçiş kapısı") and 10. It takes the place of the plain approval of step 9. Choices, each open to change:
+
+- The approval compares a fingerprint of the versions and of everybody's address and text. Section 10 has the moment of the review in it as well; it is not, because the approval takes that moment from the review itself, and it could never differ.
+- When the two differ the answer has names, twenty of each list at most, and the count of all. The names are read at that moment and are kept nowhere.
+- A review holds the hash of each message and not the message. The texts are in `content_versions`, and a second copy of them with every name would be customer data for nothing.
+- Only the newest review of a campaign can be approved. Two people who look at the same campaign and both open a review: the first of them gets a 409 that says so.
+- A text that was written for another rule stays with the campaign, is called stale and has to be accepted. In step 9 it was taken away. That was simpler, and left a person with nothing when they changed one city.
+- Everything to accept is one list and one word, `accepted`, and the server refuses an approval without it. The plan says why it is one list: warnings that come again and again are read less.
+- "Everyone" is asked for when the review is opened and is written down with what was accepted.
+- The numbers next to a condition compare the audience with the one without it, so a rule with five conditions runs six queries. They have an answer of their own, and the page asks for it when the rule changes.
+- The approval still answers `already` to a second click, whatever review it names.
+- `GET /api/catalog` has the values an attribute can have and what a text is measured by, so that the page has no copy of either. The page counts along; what the server says about a text is what counts.
+
+Broken on purpose, each once, and a test failed for that reason: 38 guards.
+
+Not in this step: the page. Until it is there, a review is a long JSON.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
