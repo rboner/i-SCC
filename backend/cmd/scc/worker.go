@@ -20,9 +20,9 @@ import (
 
 // serveWorker runs the parts of a worker until it is told to stop: the relay,
 // which moves the outbox into the broker, the consumers, which call the
-// provider, and the sweeper. When the relay or the consumers cannot go on,
-// the others are stopped too, and the command ends with the error. Compose
-// starts it again.
+// provider, the sweeper, and a small server for its health and its numbers.
+// When one of them cannot go on, the others are stopped too, and the command
+// ends with the error. Compose starts it again.
 func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	log := slog.New(slog.NewTextHandler(out, nil))
 	cfg, err := workerConfig(getenv)
@@ -46,6 +46,11 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	providerAt, err := need("PROVIDER_URL")
 	if err != nil {
 		return err
+	}
+
+	addr := getenv("WORKER_ADDR")
+	if addr == "" {
+		addr = ":8081"
 	}
 
 	pool, err := pgxpool.New(ctx, databaseURL)
@@ -98,7 +103,11 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	ended := make(chan error, 3)
+	ended := make(chan error, 4)
+	go func() {
+		depths := func(ctx context.Context) (map[string]int, error) { return deadLetters(ctx, amqpURL) }
+		ended <- serve(ctx, out, "worker", addr, workerServer(consumers, depths, log))
+	}()
 	go func() {
 		sweeper.Sweeper{DB: pool, Backoff: cfg.Backoff, Log: log}.Run(ctx)
 		ended <- nil
@@ -121,7 +130,7 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 
 	// Until the worker is told to stop, or one of its parts ends by itself.
 	var first error
-	running := 3
+	running := 4
 	select {
 	case first = <-ended:
 		running--

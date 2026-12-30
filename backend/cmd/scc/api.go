@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -176,27 +175,11 @@ func declareQueues(ctx context.Context, amqpURL string) error {
 	}
 }
 
-// apiHealth fails unless the API says that it is ready. The image has no
-// shell, so the healthcheck of the container is the binary itself.
+// apiHealth fails unless the API says that it is ready.
 func apiHealth(ctx context.Context, getenv func(string) string) error {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
 	at := getenv("API_URL")
 	if at == "" {
 		at = "http://127.0.0.1:8080"
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(at, "/")+"/readyz", nil)
-	if err != nil {
-		return err
-	}
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return fmt.Errorf("the API does not answer: %w", err)
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		said, _ := io.ReadAll(io.LimitReader(response.Body, 500))
-		return fmt.Errorf("the API is not ready: status %d: %s", response.StatusCode, strings.TrimSpace(string(said)))
-	}
-	return nil
+	return askHealth(ctx, "API", at, "/readyz")
 }

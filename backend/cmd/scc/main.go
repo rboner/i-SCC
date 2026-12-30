@@ -25,6 +25,7 @@ const usage = `usage: scc <command>
   api                           serve the HTTP API
   api-health                    fail unless the API is ready
   worker                        publish the outbox and send what the queues hold
+  worker-health                 fail unless the worker answers
   llm-mock                      run the stand-in for the Claude API
   eval                          measure the model with the cases of internal/eval
   eval-cases                    only check the cases, and ask no model
@@ -34,12 +35,13 @@ const usage = `usage: scc <command>
   republish-overdue <campaign> <seconds>
                                 ask again for messages due for longer than that
   withdraw-consent <address>    take back the consent for an address
+  reconcile <campaign>          compare a campaign with the provider's record
   outage <channel> <seconds>    close the provider for that long
   throttle <channel> <seconds>  make the provider answer 429 for that long
 
 The commands read the address of the database from DATABASE_URL, provider from
-PROVIDER_DATABASE_URL. api, worker and dlq-redrive also need AMQP_URL, and
-worker PROVIDER_URL. api has a brief read by the mock at LLM_MOCK_URL, or with
+PROVIDER_DATABASE_URL. api, worker, dlq-redrive and reconcile also need
+AMQP_URL, worker PROVIDER_URL, and reconcile PROVIDER_RECORD_URL. api has a brief read by the mock at LLM_MOCK_URL, or with
 LLM_MODE=real by Claude with ANTHROPIC_API_KEY, and eval asks the same one.
 eval works in a database of its own on the server of DATABASE_URL and writes
 to the folder EVAL_OUT; EVAL_APART is a folder with more briefs, and
@@ -82,6 +84,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return redrive(ctx, getenv, out, args[1:])
 	case "republish-overdue":
 		return republish(ctx, getenv, out, args[1:])
+	case "reconcile":
+		return reconcileCampaign(ctx, getenv, out, args[1:])
 	case "withdraw-consent":
 		return withdrawConsent(ctx, getenv, out, args[1:])
 	}
@@ -93,6 +97,12 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return serveAPI(ctx, getenv, out)
 	case "api-health":
 		return apiHealth(ctx, getenv)
+	case "worker-health":
+		at := getenv("WORKER_URL")
+		if at == "" {
+			at = "http://127.0.0.1:8081"
+		}
+		return askHealth(ctx, "worker", at, "/healthz")
 	case "worker":
 		return serveWorker(ctx, getenv, out)
 	case "llm-mock":

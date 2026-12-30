@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -549,7 +550,7 @@ func newStage(t *testing.T) *stage {
 	t.Cleanup(web.Close)
 	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
 	t.Cleanup(claude.Close)
-	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "LLM_MOCK_URL": claude.URL}
+	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "LLM_MOCK_URL": claude.URL, "WORKER_ADDR": "127.0.0.1:0"}
 	return s
 }
 
@@ -846,6 +847,196 @@ func TestTheCommandsThatRepairRefuse(t *testing.T) {
 	delete(settings, "AMQP_URL")
 	if err := run(context.Background(), []string{"dlq-redrive", fmt.Sprint(campaign)}, env(settings), io.Discard); err == nil || !strings.Contains(err.Error(), "AMQP_URL is not set") {
 		t.Errorf("without the address of a broker: %v", err)
+	}
+}
+
+// The comparison with the record of the provider, as the command makes it:
+// after a campaign whose first answers were lost, with a login that can only
+// read. It waits for a campaign that has not ended, and fails when the two
+// do not agree.
+func TestReconcile(t *testing.T) {
+	ctx := context.Background()
+	s := newStage(t)
+	// This provider loses the answer to every message it accepts. The repeat
+	// is answered with "replayed", and that answer arrives.
+	lossy := httptest.NewServer(provider.New(s.record, provider.Config{Limit: 100, RetryAfter: provider.RetryAfterSeconds, LostRate: 1}))
+	t.Cleanup(lossy.Close)
+	s.env["PROVIDER_URL"] = lossy.URL
+	const password = "it's a \\ test"
+	if err := provider.AllowReading(ctx, s.record, "another"); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.AllowReading(ctx, s.record, password); err != nil {
+		t.Fatal(err)
+	}
+	at := *s.record.Config().ConnConfig
+	address := url.URL{Scheme: "postgres", User: url.UserPassword(provider.Reader, password), Host: net.JoinHostPort(at.Host, fmt.Sprint(at.Port)), Path: at.Database, RawQuery: "sslmode=disable"}
+	s.env["PROVIDER_RECORD_URL"] = address.String()
+	for sql, allowed := range map[string]bool{"select count(*) from requests": true, "delete from requests": false, "select count(*) from controls": false} {
+		conn := testdb.Connect(t, s.env["PROVIDER_RECORD_URL"])
+		if _, err := conn.Exec(ctx, sql); (err == nil) != allowed {
+			t.Errorf("the reader of the record, %q: %v", sql, err)
+		}
+	}
+
+	campaign := fmt.Sprint(s.approve())
+	compare := func() (string, error) {
+		var out strings.Builder
+		err := run(ctx, []string{"reconcile", campaign}, env(s.env), &out)
+		return out.String(), err
+	}
+	oldEnd, oldSettle := endWait, settleWait
+	t.Cleanup(func() { endWait, settleWait = oldEnd, oldSettle })
+	endWait, settleWait = 0, 0
+	if _, err := compare(); err == nil || !strings.Contains(err.Error(), "still has 2 open messages") {
+		t.Errorf("before a worker runs: %v", err)
+	}
+	endWait, settleWait = oldEnd, oldSettle
+	s.work()
+	said, err := compare()
+	if err != nil || !strings.Contains(said, "planned 2 messages: 2 sent") || strings.Count(said, "  ok ") != 6 || !strings.Contains(said, "for sms: ") {
+		t.Errorf("%v\n%s", err, said)
+	}
+
+	settleWait = 0
+	if _, err := s.conn.Exec(ctx, "update deliveries set body = 'other words'"); err != nil {
+		t.Fatal(err)
+	}
+	if said, err := compare(); err == nil || !strings.Contains(err.Error(), "do not agree") || strings.Count(said, "WRONG") != 1 || strings.Count(said, "with other words") != 2 {
+		t.Errorf("%v\n%s", err, said)
+	}
+	campaign = "999"
+	if _, err := compare(); err == nil || !strings.Contains(err.Error(), "no campaign with this number was sent") {
+		t.Errorf("a campaign that does not exist: %v", err)
+	}
+	for _, name := range []string{"PROVIDER_RECORD_URL", "AMQP_URL"} {
+		settings := maps.Clone(s.env)
+		delete(settings, name)
+		if err := run(ctx, []string{"reconcile", "1"}, env(settings), io.Discard); err == nil || !strings.Contains(err.Error(), name+" is not set") {
+			t.Errorf("without %s: %v", name, err)
+		}
+	}
+}
+
+// address returns where a worker says that it listens.
+func (s *stage) address(out *lines) string {
+	s.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, rest, found := strings.Cut(out.String(), "worker: listening on "); found {
+			if at, _, whole := strings.Cut(rest, "\n"); whole {
+				return "http://" + at
+			}
+		}
+	}
+	s.t.Fatalf("the worker did not say where it listens: %q", out.String())
+	return ""
+}
+
+// fetch returns the status and the body of a GET.
+func fetch(t *testing.T, url string) (int, string) {
+	t.Helper()
+	response, err := http.Get(url) //nolint:gosec // an address of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, string(body)
+}
+
+// A worker answers whether it is up, and tells the numbers that only it has:
+// what the provider said to it and how deep the dead letter queues are. A
+// queue that is gone takes its own number away and not the others, and does
+// not disturb the sending.
+func TestAWorkerTellsItsNumbers(t *testing.T) {
+	ctx := context.Background()
+	s := newStage(t)
+	out, served, stop := s.work()
+	at := s.address(out)
+	settings := map[string]string{"WORKER_URL": at}
+	if err := run(ctx, []string{"worker-health"}, env(settings), io.Discard); err != nil {
+		t.Errorf("worker-health: %v", err)
+	}
+	campaign := s.approve()
+	sent := func() (n int) {
+		if err := s.conn.QueryRow(ctx, "select count(*) from deliveries where campaign_id = $1 and state = 'sent'", campaign).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for deadline := time.Now().Add(20 * time.Second); sent() != 2 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	}
+	conn := testbroker.Dial(t, s.vhost)
+	ch, err := conn.Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.PublishWithContext(ctx, "notifications.dlx", "dlq.sms", true, false, amqp.Publishing{Body: []byte("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`scc_provider_answers_total{channel="sms",kind="accepted"} 1`, `scc_provider_answers_total{channel="email",kind="accepted"} 1`,
+		"# TYPE scc_provider_answers_total counter", "scc_early_messages_total 0",
+		`scc_dead_letter_queue_messages{channel="sms"} 1`, `scc_dead_letter_queue_messages{channel="email"} 0`,
+	}
+	var status int
+	var body string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if status, body = fetch(t, at+"/metrics"); strings.Contains(body, want[4]) {
+			break
+		}
+	}
+	for _, line := range want {
+		if status != http.StatusOK || !strings.Contains(body, line+"\n") {
+			t.Errorf("status %d, and no line %q in:\n%s", status, line, body)
+		}
+	}
+
+	if _, err := ch.QueueDelete("dlq.sms", false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	status, body = fetch(t, at+"/metrics")
+	if status != http.StatusOK || strings.Contains(body, `scc_dead_letter_queue_messages{channel="sms"}`) || !strings.Contains(body, want[5]) || !strings.Contains(body, want[0]) || !strings.Contains(out.String(), "the depth of the dead letter queues is not known") {
+		t.Errorf("with a queue that is gone: status %d\n%s", status, body)
+	}
+	if status, _ := fetch(t, at+"/healthz"); status != http.StatusOK {
+		t.Errorf("healthz answers %d", status)
+	}
+	select {
+	case err := <-served:
+		t.Fatalf("the worker ended: %v", err)
+	default:
+	}
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the worker ended with %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the worker did not stop")
+	}
+	if err := run(ctx, []string{"worker-health"}, env(settings), io.Discard); err == nil {
+		t.Error("a worker that is gone is healthy")
+	}
+}
+
+// A worker whose address is taken does not run without its health.
+func TestAWorkerWithoutAnAddress(t *testing.T) {
+	s := newStage(t)
+	taken, err := net.Listen("tcp", "127.0.0.1:0") //nolint:noctx // closed below
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+	s.env["WORKER_ADDR"] = taken.Addr().String()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := run(ctx, []string{"worker"}, env(s.env), io.Discard); err == nil || !strings.Contains(err.Error(), "listen on") {
+		t.Errorf("the worker ended with %v", err)
 	}
 }
 
