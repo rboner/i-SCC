@@ -480,6 +480,8 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{RoleTone, "VIP ÜYELERİMİZE samimi bir dille", stops},
 		{RoleOffer, "VIP’lere kahve", stops},
 		{RoleOffer, "VIP'leri davet edelim", stops},
+		{RoleOffer, "“VIP” üyelere %20", stops},
+		{RoleOffer, "'VIP' üyelere %20", stops},
 		{RoleOffer, "gold üyelere %20", stops},
 		{RoleOffer, "gold uyelere %20", stops},
 		{RoleOffer, "altın üyelerimize %20", stops},
@@ -527,6 +529,9 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{RoleOffer, "üyelere kahve, yeni üyelere çay", told},
 		{RoleOffer, "Konya'dakilere %10, yeni üyelere %20", told},
 		{RoleOffer, "kadın Konyalı üyelere çiçek", told},
+		{RoleOffer, "30 yaş üstü Konyalılara %20", told},
+		{RoleOffer, "kadın Konya'dakilere çiçek", told},
+		{RoleOffer, "Bursa'daki kadın üyelere çiçek", told}, // not right in front of them
 		{RoleOffer, "Konya ve Bursa'daki üyelere %20", told},
 		{RoleOffer, "doğum günü olan müşterilere %20", told},
 		{RoleOffer, "siparişini tamamlayan müşterilere kargo bedava", told},
@@ -550,7 +555,7 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{RoleTone, "marka standartlarımıza uygun, 90'lar temalı, herkesin anlayacağı bir dille", ""},
 		{RoleOffer, "kod HERKES10", ""},
 		// Known misses, for the reader of this list.
-		{RoleOffer, "podcast dinleyenlere, kadınlara %10", ""},
+		{RoleOffer, "podcast dinleyenlere, kadınlara, VIPlere %10", ""},
 		{RoleOffer, "öğrenci", ""},
 	} {
 		r := Reading{
@@ -563,9 +568,9 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 	}
 	// A code can have the name of a tier, and is no group.
 	r := Reading{Offer: Offer{Code: "GOLD"}, Segment: segment.Segment{Scope: segment.Filtered}}
-	for _, text := range []string{"GOLD", "kod: GOLD, üyelere özel"} {
-		if peopleIn(r, Phrase{Text: text, Role: RoleOffer}) != nobody {
-			t.Errorf("%q: the code of the offer is a group", text)
+	for text, want := range map[string]elsewhere{"GOLD": nobody, "kod: GOLD, üyelere özel": perhaps, "gold üyelere %20, kod GOLD": certainly} {
+		if got := peopleIn(r, Phrase{Text: text, Role: RoleOffer}); got != want {
+			t.Errorf("%q with the code GOLD: %d, want %d", text, got, want)
 		}
 	}
 }
@@ -600,7 +605,8 @@ func TestAGroupAndTheRule(t *testing.T) {
 		{segment.All, []segment.Condition{tier(segment.In, "silver", "gold")}, "gold üyelere %10, silver üyelere %20", told},
 		{segment.All, []segment.Condition{tier(segment.NotIn, "gold")}, "gold üyelere kahve", stops},
 		{segment.Any, []segment.Condition{bursa, gold}, "gold üyelere kahve", stops},
-		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki veya gold üyelere kahve", told},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold ve VIP üyelere kahve", stops},
 		{segment.Any, []segment.Condition{gold}, "gold üyelere kahve", ""},
 		{segment.Any, []segment.Condition{gold}, "gold ve VIP üyelere kahve", stops},
 		{segment.All, []segment.Condition{where("city", segment.In, "Eskişehir")}, "Eskişehirlilere kahve", ""},
@@ -627,7 +633,7 @@ func TestAReadingWithPeopleInTheOffer(t *testing.T) {
 		!strings.Contains(open[1].Note, "dil sayılmıştı") || strings.Contains(open[1].Note, "indirim") {
 		t.Errorf("two groups of the catalogue: %+v, %v", open, faults)
 	}
-	if !slices.Equal(kinds(r.Warnings), []string{PeopleElsewhere}) || r.Warnings[0].Value != "yeni üyelere kahve" || !strings.Contains(r.Warnings[0].Text, "teklif sayıldı ve kurala girmedi") {
+	if !slices.Equal(kinds(r.Warnings), []string{PeopleElsewhere}) || r.Warnings[0].Value != "yeni üyelere kahve" || !strings.Contains(r.Warnings[0].Text, "teklif sayıldı. Kime gideceğini söylüyorsa") {
 		t.Errorf("a group of other words: %+v", r.Warnings)
 	}
 	// Who goes on without the phrases has answered, and the other one stays told.

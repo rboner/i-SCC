@@ -310,7 +310,7 @@ func check(a answer, brief string) (Reading, []Fault) {
 			}
 		case perhaps:
 			r.Warnings = append(r.Warnings, Warning{Kind: PeopleElsewhere, Value: p.Text,
-				Text: fmt.Sprintf("“%s” %s sayıldı ve kurala girmedi. Kime gideceğini söylüyorsa brief'i değiştirin.", p.Text, what)})
+				Text: fmt.Sprintf("“%s” %s sayıldı. Kime gideceğini söylüyorsa kuralda da olmalı.", p.Text, what)})
 		}
 	}
 	r.Warnings = append(r.Warnings, warnings(r, brief)...)

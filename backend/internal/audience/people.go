@@ -54,7 +54,7 @@ type group struct{ field, value string }
 
 // nameOf returns the group that a word names.
 func nameOf(word string) (group, bool) {
-	word, _, _ = strings.Cut(word, "'")
+	word, _, _ = strings.Cut(strings.Trim(word, "'"), "'")
 	if tier, ok := catalog.Resolve(catalog.LoyaltyTier, word); ok {
 		return group{catalog.LoyaltyTier, tier}, true
 	}
@@ -65,13 +65,15 @@ func nameOf(word string) (group, bool) {
 }
 
 // inWords returns the words of a phrase, with a comma in the place of
-// everything that parts them: a mark, a day, an amount or a percentage.
+// everything that parts them: a mark, a day, an amount or a percentage. A
+// quotation mark parts nothing: "“VIP” üyelere".
 func inWords(phrase string) []string {
 	var text strings.Builder
 	for _, r := range plain(WithoutDays(phrase)) {
-		if partOfWord(r) || r == ' ' {
+		switch {
+		case partOfWord(r) || r == ' ':
 			text.WriteRune(r)
-		} else {
+		case r != '"':
 			text.WriteString(" , ")
 		}
 	}
@@ -114,18 +116,24 @@ func named(words []string) []group {
 	return out
 }
 
-// selects says whether everybody whom the rule takes is in the groups. Where
-// the rule takes one condition or another, or leaves somebody out, the answer
-// is no: working that out would be more code than it is worth.
+// selects says whether everybody whom the rule takes is in the groups. Each
+// group needs a condition that takes only people of the groups, and where the
+// rule takes one condition or another, each condition has to be like that. A
+// condition that leaves somebody out never is: working out who stays would be
+// more code than it is worth.
 func selects(r Reading, groups ...group) bool {
-	if r.Segment.Rule == nil || r.Segment.Rule.Match == segment.Any && len(r.Segment.Rule.Conditions) > 1 {
+	if r.Segment.Rule == nil {
+		return false
+	}
+	within := func(c segment.Condition) bool {
+		return c.Operator == segment.In && !slices.ContainsFunc(c.Values, func(v string) bool { return !slices.Contains(groups, group{c.Field, v}) })
+	}
+	conditions := r.Segment.Rule.Conditions
+	if r.Segment.Rule.Match == segment.Any && slices.ContainsFunc(conditions, func(c segment.Condition) bool { return !within(c) }) {
 		return false
 	}
 	return !slices.ContainsFunc(groups, func(g group) bool {
-		return !slices.ContainsFunc(r.Segment.Rule.Conditions, func(c segment.Condition) bool {
-			return c.Field == g.field && c.Operator == segment.In &&
-				!slices.ContainsFunc(c.Values, func(v string) bool { return !slices.Contains(groups, group{c.Field, v}) })
-		})
+		return !slices.ContainsFunc(conditions, func(c segment.Condition) bool { return c.Field == g.field && within(c) })
 	})
 }
 
@@ -138,10 +146,10 @@ func mayName(r Reading, words []string) bool {
 		if name && !selects(r, g) || !name && fromThere.MatchString(w) && !strings.HasPrefix(w, "sepet") {
 			return true
 		}
-		if !people.MatchString(w) {
+		if own := name && ownPlural.MatchString(w); !own && !people.MatchString(w) {
 			continue
 		}
-		everybody, which := strings.HasPrefix(w, "herkes"), false
+		everybody, which := strings.HasPrefix(w, "herkes"), name
 		for i--; i >= 0 && !means[words[i]] && !people.MatchString(words[i]); i-- {
 			_, name := nameOf(words[i])
 			switch {
@@ -170,13 +178,13 @@ const (
 )
 
 // peopleIn looks at one phrase. One that the model could not map is asked
-// about already, one of no known role is told, and the code of the offer is
-// no group, whatever it is called.
+// about already, one of no known role is told, and one that is the code of the
+// offer is no group, whatever it is called.
 func peopleIn(r Reading, p Phrase) elsewhere {
-	if p.Role == RoleAudience || p.Role == RoleOther || notMapped(p) {
+	if p.Role == RoleAudience || p.Role == RoleOther || notMapped(p) || Holds([]string{r.Offer.Code}, p.Text) {
 		return nobody
 	}
-	words := slices.DeleteFunc(inWords(p.Text), func(w string) bool { return Holds([]string{r.Offer.Code}, w) })
+	words := inWords(p.Text)
 	switch groups := named(words); {
 	case len(groups) > 0 && !selects(r, groups...):
 		return certainly
