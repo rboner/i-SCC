@@ -254,27 +254,41 @@ var wordOrCode = regexp.MustCompile(`\p{L}[\p{L}\p{N}-]*`)
 // between two amounts it is a range.
 var phone = regexp.MustCompile(`\+?\(?\d(?:(?:[ ()./-]{0,2}|\) - )\d){9,}|\b444(?:[ .-]?\d){4}\b`)
 
-// Compare holds a text against the offer: a percentage, an amount, a code or
-// a day that stands in one of them only, and an offer without a number that
-// the text does not mention. A telephone number belongs to no offer. A text
-// may have one, and a person has to have seen it: a brief can ask for one
-// that is not the shop's.
+// glued is a number to call that stands right behind a word: "Tel-0850 123 45
+// 67", "tel5321112233", "Tel-532 111 22 33". It has the shape of a number in Turkey, and the word
+// ends in a small letter: a word in capitals with digits is a code. The last
+// group is there because these expressions cannot look ahead.
+var glued = regexp.MustCompile(`(\p{Ll})-?((?:0[ ()./-]{0,2}|90)[2-58]\d\d(?:[ ()./-]{0,2}\d){7}|(?:90[ ()./-]{0,2})?(?:5\d\d|850)[ ()./-]{0,2}\d{3}[ ./-]?\d\d[ ./-]?\d\d|444(?:[ .-]?\d){4})(\D|$)`)
+
+// twoAmounts is "12.500-15.000", which has the ten digits of a number to call.
+var twoAmounts = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+ ?- ?\d{1,3}(?:\.\d{3})+$`)
+
+// Compare holds a text against the offer: a percentage, an amount, a code, a
+// day or a promise in words that stands in one of them only, and an offer
+// without a number that the text does not mention. A telephone number belongs
+// to no offer. A text may have one, and a person has to have seen it: a brief
+// can ask for one that is not the shop's.
 func Compare(t Text, offer audience.Offer) []Warning {
-	out := []Warning{}
+	var out []Warning
 	text := norm.NFC.String(t.Subject + " . " + t.Body)
 	// Neither a day with its hour nor the digits of a code are a number to call.
-	for _, number := range phone.FindAllString(wordOrCode.ReplaceAllString(audience.WithoutDays(text), "#"), -1) {
+	rest := wordOrCode.ReplaceAllString(glued.ReplaceAllString(audience.WithoutDays(text), "${1} ${2}${3}"), "#")
+	for _, number := range phone.FindAllString(rest, -1) {
+		if twoAmounts.MatchString(number) || strings.Contains(offer.Code, number) {
+			continue
+		}
 		out = append(out, Warning{PhoneInIt, number, fmt.Sprintf("Metinde telefon numarası var: %s", number)})
 		text = strings.ReplaceAll(text, number, "#")
 	}
 	said, offered := audience.OfferValues(audience.Offer{Discount: text}), audience.OfferValues(offer)
+	sameHalf := halfIsFifty(text, offer)
 	for _, v := range said {
-		if !audience.Holds(offered, v) {
+		if !audience.Holds(offered, v) && (v != "%50" || !sameHalf) {
 			out = append(out, Warning{NotOffered, v, fmt.Sprintf("Metinde var ama teklifte yok: %s", v)})
 		}
 	}
 	for _, v := range offered {
-		if !audience.Holds(said, v) && !audience.StandsIn(text, v) {
+		if !audience.Holds(said, v) && !audience.StandsIn(text, v) && (v != "%50" || !sameHalf) {
 			out = append(out, left(v))
 		}
 	}
@@ -293,18 +307,25 @@ func Compare(t Text, offer audience.Offer) []Warning {
 	if offer.Ends != "" && len(audience.Days(offer.Ends)) == 0 && !audience.Mentioned(text, offer.Ends) {
 		out = append(out, left(offer.Ends))
 	}
-	if offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: offer.Discount})) == 0 && !audience.Mentioned(text, offer.Discount) {
+	if offer.Discount != "" && !hasNumbers(offer.Discount) && !sameHalf && !audience.Mentioned(text, offer.Discount) {
 		out = append(out, left(offer.Discount))
 	}
-	return out
+	// What stands in a text twice is told once.
+	once := []Warning{}
+	for _, w := range append(out, promised(text, offer)...) {
+		if !slices.Contains(once, w) {
+			once = append(once, w)
+		}
+	}
+	return once
 }
 
 func left(value string) Warning {
 	return Warning{OfferLeft, value, fmt.Sprintf("Teklifte var ama metinde yok: %s", value)}
 }
 
-// MostParts returns how many messages the longest SMS of a text is charged
-// as, for the people it goes to: names has the name of each, empty for the
+// MostParts returns the highest number of messages that an SMS of a text is
+// charged as, for the people it goes to: names has the name of each, empty for the
 // neutral one. Without anybody it is the neutral one that is counted.
 func MostParts(t Text, names []string) int {
 	if len(names) == 0 {

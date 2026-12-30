@@ -288,7 +288,7 @@ func list(p printer, lines []string) {
 // texts reports what the code can see in the texts.
 func (r *Report) texts(p printer) {
 	p("## The texts\n")
-	p("One text for each channel of a brief that can be answered, for its first reading that leaves nothing open. The code looks at the length for every name, the variable, links and HTML, and looks for the percentages, amounts, codes and days of the offer that is written down in the case, and for others that it does not have. It cannot see a promise in other words, or one that says the opposite: \"İndirim sona erdi, kod geçmez\" passes. Tone, meaning, Turkish and every promise are for a person to judge, in `texts.md`.\n")
+	p("One text for each channel of a brief that can be answered, for its first reading that leaves nothing open. The code looks at the length for every name, the variable, links and HTML, and looks for the percentages, amounts, codes and days of the offer that is written down in the case, for others that it does not have, and for a few words of a promise such as \"ücretsiz\". It cannot see a promise in other words, or one that says the opposite: \"İndirim sona erdi, kod geçmez\" passes. Tone, meaning, Turkish and every promise are for a person to judge, in `texts.md`.\n")
 	p("| Brief | Channel | Keeps the rules | Has the values of the offer and no others | Calls |\n| :- | :- | :-: | :-: | -: |")
 	written, keeps, says, unseen := 0, 0, 0, 0
 	var notes, without, cut []string

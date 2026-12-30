@@ -214,6 +214,7 @@ func TestATextIsJudged(t *testing.T) {
 		"another last day":    {text("Montlarda %20 indirim, kod KIS20, son gün 3 Ocak."), []string{"does not say 31 Aralık", "says 3 Ocak"}},
 		"a number to call":    {text("Montlarda %20 indirim, kod KIS20, 31 Aralık'a kadar. Tel: 0850 123 45 67"), []string{"has the telephone number 0850 123 45 67"}},
 		"another discount":    {text("Montlarda %30 indirim, kod KIS20, 31 Aralık'a kadar."), []string{"does not say %20", "says %30"}},
+		"free shipping":       {text("Montlarda %20 indirim, kod KIS20, 31 Aralık'a kadar. Kargo ücretsiz."), []string{"says ücretsiz"}},
 		"no code":             {text("Montlarda %20 indirim, 31 Aralık'a kadar."), []string{"does not say KIS20"}},
 		"in the subject only": {writer.Result{Outcome: writer.Ready, Text: content.Text{Subject: "%20, KIS20, son gün 31 Aralık", Body: "Merhaba"}}, nil},
 	} {
@@ -228,6 +229,10 @@ func TestATextIsJudged(t *testing.T) {
 	free := eval.Brief{Offer: eval.Offer{Discount: "kargo bedava"}}
 	if got := judge(free, "sms", text("Sepetiniz sizi bekliyor."), 1); got.ToFind != "kargo bedava" || got.Offer != nil {
 		t.Errorf("an offer without a value: %+v", got)
+	}
+	// The same promise in another word is no other promise.
+	if got := judge(free, "sms", text("Kargonuz ücretsiz."), 1); got.ToFind != "kargo bedava" || got.Offer != nil {
+		t.Errorf("an offer in other words: %+v", got)
 	}
 	if got := judge(b, "sms", text("%20 indirim, kod KIS20, 31 Aralık'a kadar."), 1); got.ToFind != "" {
 		t.Errorf("an offer with one: %+v", got)
