@@ -788,14 +788,33 @@ Whether a reply may be longer than 16,000 tokens is the developer's to say: it i
 - The page decides nothing. It counts the letters of a text along while somebody types, with the numbers of `GET /api/catalog`, and what the server says counts.
 - The one place with colour is the brief: it is marked like with felt pens, one for each thing a phrase can be about, and red where a decision waits. The fonts are those of the system, so nothing is loaded for them.
 - What a refused approval says stands outside of the part that scrolls. In the first version it was below the edge of the window.
-
 - A campaign that has ended is asked about every five seconds as long as some of its messages were given up, because `make dlq-redrive` can start it again. Without such messages nothing is asked after the end.
 
 The page was gone through in a browser against the whole stack, with the mock in the place of Claude: the brief of the task, a phrase that waits, a brief without an audience, everybody, a text that stays too long, each way in which Claude can fail, a consent taken back between the review and the approval, an outage of the provider until every message was given up, and the redrive. What that found, and no test had: texts could be asked for while a phrase waited or when there was no audience, and the API then refused; a brief without an audience said so only until the page was opened again; the page stopped looking at a campaign that had ended, so a redrive was not seen; and on a phone the column with the number of messages lay outside of the dialog. Each but the last has a test now. The page was looked at with a width of 375.
 
 The packages were confirmed by the five points of `docs/dependencies.md` on 2026-12-30, in the npm registry: name, repository, licence (MIT, and Apache-2.0 for TypeScript), a release within the last months or a project that is done, and a use for each. They were chosen as of 2026-12-23, a week back, so that a bad release has had time to be noticed (`npm install --before`). Two are older than the newest: TypeScript is 6.0.3 because `typescript-eslint` takes nothing from 6.1 on, and `typescript-eslint` is 8.77.0. `eslint-plugin-jsx-a11y` is not used: it does not take ESLint 10. The tests ask for elements by role and name instead, which fails for a field without a label.
 
-Broken on purpose, each once: 40 guards of the page and 10 of what serves it, and each was caught. Three rounds of this said "caught" and meant nothing. In the first the copies of the page could not be written, so every test failed. In the second two tests of the serving failed without any break; both had found a real fault, a redirect of `/index.html` and a list of the files under `/assets/`. In the third the machine was so busy that the first page of a file took longer than the second a test waits, and in seven of the breaks that was the only failure that was printed. The runner now tests the untouched code first and prints more than one failure, a test waits ten seconds, and the seven were broken again.
+The three reviewers of this change found twenty-three things that the tests and the tour had not, and all but one are closed. The ones a marketer would have met:
+
+- A campaign that goes out by SMS only showed a card "E-posta 0 / 0". The API names both channels always, and the tests used an answer with one.
+- When the campaign could not be loaded after an approval, the dialog stayed, with every button off, over a campaign that was being sent.
+- Enter in the subject of an e-mail saved the text although nothing was changed. It then counted as written by a person for the audience as it is now, and the warning that it is old was gone.
+- What somebody had typed and not saved was thrown away by "Yeniden yazdır" without a question.
+- A text that had failed for an earlier brief stood under the new one, to be corrected.
+- After a refusal the page said "write it yourself" and had no field for it. The field is always there now.
+- A phrase that waits stopped the button above the texts and not the one next to each text. This entry had said that this was closed.
+- A server that takes a question and never answers was waited for without a word. After five seconds the page says that the numbers are old.
+- A number that was deleted to type another one became 1 at once, so that a 3 made it 13.
+- A line break inside of a phrase left it unmarked in the brief.
+- Grey text was black: Material UI 9 does nothing with `color="text.secondary"` and does not say so. One reviewer had named this as the point it could not settle. A lint rule refuses it now.
+
+Not closed: whoever loads the page again while a brief is read sees "Kitleyi bul" and can ask a second time. Whoever only leaves the page and comes back finds the reading that is under way. The API would have to say that a brief is being read, as it does for a text.
+
+What is wrong with a text has a code of its own now, `faulty_text`: those sentences are in Turkish, for the marketer. The other reasons under `invalid` are in English, for whoever writes a request by hand, and the page has its own sentence for them.
+
+The AI review of the pull request found six of these as well, and one more: when two sample messages had the same text and another subject, the dialog left out the longer one, and the subject is what has a limit in an e-mail.
+
+Broken on purpose, each once: 70 guards of the page and 15 of the Go code around it, and each was caught, two of them only after a test was added or a guard that had become useless was taken out. Three earlier rounds of this said "caught" and meant nothing. In the first the copies of the page could not be written, so every test failed. In the second two tests of the serving failed without any break; both had found a real fault, a redirect of `/index.html` and a list of the files under `/assets/`. In the third the machine was so busy that the first page of a file took longer than the second a test waits, and in seven of the breaks that was the only failure that was printed. The runner now tests the untouched code first and prints more than one failure, a test waits ten seconds, and the seven were broken again.
 
 ## Agent mistakes
 
@@ -893,3 +912,7 @@ A sentence in a comment that says what a caller gets is a claim like any other, 
 At 16:45 the disk of the developer's machine was full. Docker answered with input and output errors, also in the databases of other projects, and the machine had to be started again. At 17:53 `make check` failed twice with a PostgreSQL that crashed, and its log said "No space left on device": this time the disk inside of Docker was full. The cache of Go builds, the volume `harness-go-build`, had 26.5 GB, all of it from that day. Every guard that is broken on purpose compiles the packages again, with the race detector, and Go keeps each build for days. Hundreds of breaks had been run, several at a time.
 
 The agent had looked at the disk only after the first failure, and had then named the images it had built, without a measurement. The cache was emptied with `go clean -cache`; nothing else was deleted. A run of breaks has a cache of its own now, which is deleted with it. `make check` keeps its cache: it builds the same code again and again, and stays small.
+
+### 2026-12-30 The tests of the page answered with what the agent thought the API says
+
+The agent wrote the types of the page, the answers in its tests and the page itself from the same belief: that the progress of a campaign names only the channels it goes out by. The Go code names both, and has a test that says so. 50 tests passed, 40 guards were broken and caught, and the example "Yalnızca SMS" of the page itself showed an empty card for e-mail. All three reviewers found it by reading `ReadProgress`. A comment in `api.ts` stated the belief as a fact. The answer in the tests has both channels now. A stand-in that is written by whoever writes the code it stands in for proves only that both agree; where the other side is in the same repository, its test is the place to copy the answer from.

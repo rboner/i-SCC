@@ -34,7 +34,7 @@ Open http://localhost:8080. The language is Turkish.
 
 1. Write a brief, or take one of the examples: one for each thing that can happen to a brief. "Terk edilen sepet" is the brief of the task.
 2. The brief is shown with what each part of it became. A part that waits for a decision is red. Next to it is the rule, in the words that are written from the rule itself, with how many customers each condition leaves out. Values, channels and the offer can be changed; a condition can be taken out and none can be added.
-3. The two texts are written while you watch. Each can be edited. What an edited text says otherwise than the offer is told.
+3. The two texts are written while you watch. Each can be edited, or written by hand from the start. What a text says otherwise than the offer is told.
 4. "Önizle ve onayla" shows who gets what, and everything that has to have been seen. When a customer takes their consent back in the meantime (`make withdraw-consent ADDRESS=...`), the approval is refused, with the name, and nothing is sent.
 5. After the approval the page tells every second how far the sending is. It can be closed: the sending does not depend on it.
 
@@ -126,7 +126,7 @@ A second approval changes nothing. Its answer has `"already": true` and, for eac
 
 A refusal has a status, a sentence in `error`, and in `code` one word that a program can go by, such as `changed`, `review_over` or `nobody`. For a path or a method that the API does not have, Go's router answers by itself, in plain text.
 
-The API takes no request that changes something from a page of another site: a browser marks such a request, and it is answered with 403. `curl` sends no mark. It also answers only under a name it has: `localhost`, `127.0.0.1`, `::1`, and the names in `API_HOSTS`, separated by commas. A request that was sent to another name gets 403, whatever it asks for, except `/healthz` and `/readyz`.
+The API takes no request that changes something from a page of another site: a browser marks such a request, and it is answered with 403. `curl` sends no mark. It also answers only under a name it has: `localhost`, `127.0.0.1`, `::1`, and the names in `API_HOSTS`, separated by commas. A request that was sent to another name gets 403, whatever it asks for, except `/healthz`, `/readyz` and the files of the page, which hold no data: under such a name the page opens and says why it can show nothing.
 
 ### What a text may hold
 
