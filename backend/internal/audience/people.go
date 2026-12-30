@@ -169,7 +169,8 @@ func sameAsTheRule(group []string, r Reading) bool {
 		}
 	}
 	named := map[string]bool{}
-	var together []string
+	// The words of phrases that are one list together, by what makes them one.
+	together := map[string][]string{}
 	for _, p := range r.Phrases {
 		if p.Role != RoleAudience {
 			continue
@@ -178,8 +179,12 @@ func sameAsTheRule(group []string, r Reading) bool {
 		words := naming(all)
 		switch {
 		// "Ankara'daki üyelere" and "İzmir'deki üyelere" can be one condition.
-		case either || slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return oneOf[id] > 1 }):
-			together = append(together, words...)
+		case either:
+			together[""] = append(together[""], words...)
+		case slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return oneOf[id] > 1 }):
+			for _, id := range p.ConditionIDs {
+				together[id] = append(together[id], words...)
+			}
 		case strings.Contains(p.Text, ",") || slices.ContainsFunc(all, func(w string) bool { return joins[w] || leavesOut[w] }) ||
 			slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return without[id] }):
 			add(named, words, group)
@@ -187,7 +192,9 @@ func sameAsTheRule(group []string, r Reading) bool {
 			add(named, words, words)
 		}
 	}
-	add(named, together, group)
+	for _, words := range together {
+		add(named, words, group)
+	}
 	return !slices.ContainsFunc(group, func(w string) bool { return !named[w] })
 }
 

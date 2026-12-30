@@ -553,7 +553,7 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		return Phrase{Text: text, Role: RoleAudience, ConditionIDs: []string{id}}
 	}
 	either := func(match segment.Match, put ...Phrase) string {
-		r := Reading{Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: match, Conditions: []segment.Condition{{ID: "c1"}, {ID: "c2"}, {ID: "c3", Operator: segment.NotIn}, {ID: "c4", Operator: segment.In, Values: []string{"Ankara", "İzmir"}}}}}, Phrases: put}
+		r := Reading{Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: match, Conditions: []segment.Condition{{ID: "c1"}, {ID: "c2"}, {ID: "c3", Operator: segment.NotIn}, {ID: "c4", Operator: segment.In, Values: []string{"Ankara", "İzmir"}}, {ID: "c5", Operator: segment.In, Values: []string{"silver", "gold"}}}}}, Phrases: put}
 		var brief, out []string
 		for _, q := range put {
 			brief = append(brief, q.Text)
@@ -582,6 +582,8 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{segment.All, []Phrase{of("c3", "Gold üyelerden başka herkese"), as(RoleOffer, "gold üyelere çay")}, "gold üyelere çay"},
 		{segment.All, []Phrase{of("c4", "Ankara'daki üyelere"), of("c4", "İzmir'deki üyelere"), as(RoleOffer, "Ankara'dakilere kahve")}, "Ankara'dakilere kahve"},
 		{segment.All, []Phrase{of("c4", "Ankara'daki üyelere"), of("c4", "İzmir'deki üyelere"), as(RoleOffer, "Ankara'daki ve İzmir'deki üyelere kahve")}, ""},
+		{segment.All, []Phrase{of("c4", "Ankara'daki"), of("c4", "İzmir'deki"), of("c5", "silver"), of("c5", "gold üyelere"), as(RoleOffer, "Ankara'daki ve İzmir'deki üyelere kahve")}, ""},
+		{segment.All, []Phrase{of("c4", "Ankara'daki"), of("c4", "İzmir'deki"), of("c5", "silver"), of("c5", "gold üyelere"), as(RoleOffer, "Ankara'daki gold üyelere kahve")}, "Ankara'daki gold üyelere kahve"},
 		{segment.All, []Phrase{of("c1", "son 30 günde"), of("c1", "alışveriş yapan üyelere"), as(RoleOffer, "alışveriş yapan üyelere kahve")}, ""},
 		{segment.All, []Phrase{as(RoleAudience, "Eskişehir'deki müşterilere"), as(RoleOffer, "eski müşterilere kahve")}, "eski müşterilere kahve"},
 	} {
