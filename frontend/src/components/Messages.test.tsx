@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { Campaign, Catalog, Text } from '../api';
 import { Messages } from './Messages';
@@ -41,11 +41,22 @@ const withText = (current: Text | null, last = current): Campaign => ({
 let send: (event: string, data: unknown) => void;
 let end: () => void;
 const asked = vi.fn();
+/** What the last text was saved as. */
+let stored: unknown;
+/** The API says that another page has the text written. */
+let writing: boolean;
 
 beforeEach(() => {
   asked.mockClear();
+  stored = undefined;
+  writing = false;
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
     asked(`${init?.method ?? 'GET'} ${path}`);
+    if (init?.method === 'PUT') {
+      stored = JSON.parse(init.body as string);
+      return Promise.resolve(Response.json({}));
+    }
+    if (writing) return Promise.resolve(Response.json({ error: 'x', code: 'writing' }, { status: 409 }));
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         send = (event, data) =>
@@ -57,9 +68,11 @@ beforeEach(() => {
   });
 });
 
-const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve())) => {
+afterEach(() => vi.useRealTimers());
+
+const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), waits = false) => {
   const page = render(
-    <Messages campaign={campaign} channels={['sms']} waits={false} catalog={catalog} onChange={onChange} />,
+    <Messages campaign={campaign} channels={['sms']} waits={waits} catalog={catalog} onChange={onChange} />,
   );
   return {
     onChange,
@@ -121,4 +134,114 @@ it('says that the connection was cut', async () => {
   act(() => send('delta', { field: 'body', text: 'Merh' }));
   act(() => end());
   expect(await screen.findByText(/Bağlantı koptu/)).toBeInTheDocument();
+});
+
+it('forgets that once the text is there', async () => {
+  const { onChange, again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() => end());
+  expect(await screen.findByText(/Bağlantı koptu/)).toBeInTheDocument();
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  // It went on on the server, and is still being written, or has already been.
+  again(withText(null, written({ version: 2, status: 'generating', body: '' })));
+  expect(screen.queryByText(/Bağlantı koptu/)).not.toBeInTheDocument();
+  again(withText(written({ version: 2 })));
+  expect(screen.queryByText(/Bağlantı koptu/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  act(() => end());
+  expect(await screen.findByText(/Bağlantı koptu/)).toBeInTheDocument();
+  again(withText(written({ version: 3 })));
+  expect(screen.queryByText(/Bağlantı koptu/)).not.toBeInTheDocument();
+});
+
+it('forgets that another page has the text written once it is there', async () => {
+  writing = true;
+  const { again } = show(withText(written({})));
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  expect(await screen.findByText(/zaten yazılıyor/)).toBeInTheDocument();
+  again(withText(written({}), written({ version: 2, status: 'generating', body: '' })));
+  again(withText(written({ version: 2 })));
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toBeInTheDocument();
+  expect(screen.queryByText(/zaten yazılıyor/)).not.toBeInTheDocument();
+});
+
+it('asks every two seconds for a text that is written elsewhere, and not before it has an answer', async () => {
+  vi.useFakeTimers();
+  let answer = () => {};
+  const onChange = vi.fn(() => new Promise<void>((done) => (answer = done)));
+  show(withText(null, written({ status: 'generating', body: '' })), onChange);
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await pass(1999);
+  expect(onChange).not.toHaveBeenCalled();
+  await pass(6000);
+  expect(onChange).toHaveBeenCalledTimes(1);
+  answer();
+  await pass(2000);
+  expect(onChange).toHaveBeenCalledTimes(2);
+});
+
+it('saves what a person writes, and gives the keyboard back', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  expect(screen.queryByRole('button', { name: 'Metni kaydet' })).not.toBeInTheDocument();
+  await userEvent.type(box(), ', selam');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  expect(asked).toHaveBeenCalledWith('PUT /api/campaigns/1/content/sms');
+  expect(stored).toEqual({ body: 'Merhaba {{first_name}}, selam' });
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}, selam' })));
+  expect(screen.getByText('sizin metniniz')).toBeInTheDocument();
+  expect(box()).toHaveFocus();
+});
+
+it('can be written by hand before there is a text', async () => {
+  show(withText(null));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'Merhaba');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  expect(stored).toEqual({ body: 'Merhaba' });
+});
+
+it('says that a text could not be written, also to who comes later', () => {
+  show(withText(null, written({ status: 'failed', body: '' })));
+  expect(screen.getByText(/Metin yazılamadı/)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+});
+
+it('leaves out a text that failed for another audience', () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  show(withText(null, written({ status: 'failed', stale: true, body: 'eski metin', problems })));
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+  expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
+});
+
+it('has no text written anew while a phrase waits', () => {
+  show(withText(written({})), undefined, true);
+  expect(screen.getByRole('button', { name: 'Yeniden yazdır' })).toBeDisabled();
+});
+
+it('asks before it throws away what was typed and not saved', async () => {
+  show(withText(written({})));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ' ekim');
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  expect(asked).not.toHaveBeenCalled();
+  await userEvent.click(await screen.findByRole('button', { name: 'Benimki kalsın' }));
+  expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}} ekim');
+});
+
+it('saves nothing when nothing was changed, and shows the subject with a name', async () => {
+  const mail = written({ channel: 'email', subject: '{{first_name}}, merhaba', stale: true });
+  const campaign: Campaign = { ...withText(null), texts: { email: { current: mail, last: mail } } };
+  render(
+    <Messages
+      campaign={campaign}
+      channels={['email']}
+      waits={false}
+      catalog={catalog}
+      onChange={() => Promise.resolve()}
+    />,
+  );
+  const part = within(screen.getByRole('region', { name: 'E-posta' }));
+  expect(part.getByText('Ayşe, merhaba')).toBeInTheDocument();
+  await userEvent.type(part.getByRole('textbox', { name: 'Konu' }), '{Enter}');
+  expect(asked).not.toHaveBeenCalled();
 });

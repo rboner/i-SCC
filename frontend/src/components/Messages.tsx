@@ -10,9 +10,9 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { api, type Campaign, type Catalog, type Channel, generate, type Text, type Written } from '../api';
+import { api, ApiError, type Campaign, type Catalog, type Channel, generate, type Text, type Written } from '../api';
 import { CHANNEL, explain } from '../words';
 import { Counter } from './Counter';
 import { Failure } from './Failure';
@@ -24,6 +24,25 @@ interface Draft {
   body: string;
   /** Why the text is written again. */
   reasons: string[];
+}
+
+/** What the last call for a text ended with. */
+interface Result {
+  written?: Written;
+  error?: unknown;
+  /** The newest version there was before it. */
+  before: number;
+}
+
+/**
+ * Whether the campaign, as it is loaded now, says more about a text than the
+ * call did: the server is writing it, or a call that lost its connection has
+ * become a text after all.
+ */
+function over({ error, before }: Result, last: Text | null): boolean {
+  if (last?.status === 'generating') return true;
+  const lost = error !== undefined && !(error instanceof ApiError && error.code !== 'cut_off');
+  return lost && (last?.version ?? 0) > before;
 }
 
 /**
@@ -46,8 +65,13 @@ export function Messages({
   onChange: () => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Partial<Record<Channel, Draft>>>({});
-  const [results, setResults] = useState<Partial<Record<Channel, { written?: Written; error?: unknown }>>>({});
+  const [results, setResults] = useState<Partial<Record<Channel, Result>>>({});
   const [asking, setAsking] = useState<Channel[]>();
+  // Where somebody has typed something and not saved it.
+  const typed = useRef<Partial<Record<Channel, boolean>>>({});
+  const onTyped = useCallback((channel: Channel, is: boolean) => {
+    typed.current[channel] = is;
+  }, []);
   // The server writes on when the page is closed; only the listening stops.
   const stop = useRef(new AbortController());
   useEffect(() => {
@@ -58,13 +82,32 @@ export function Messages({
 
   const current = (channel: Channel) => campaign.texts[channel]?.current ?? null;
   const last = (channel: Channel) => campaign.texts[channel]?.last ?? null;
-  const elsewhere = channels.some((c) => !drafts[c] && last(c)?.status === 'generating');
   // Written by another page, or by this one before it was loaded again.
+  const elsewhere = channels.some((c) => !drafts[c] && last(c)?.status === 'generating');
   useEffect(() => {
     if (!elsewhere) return;
-    const timer = setInterval(() => void onChange(), 2000);
-    return () => clearInterval(timer);
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // The next question waits for the answer: a new one takes the place of
+    // one that is under way, and with a slow server none would ever come.
+    const wait = () => {
+      timer = setTimeout(() => {
+        void onChange().then(() => {
+          if (!gone) wait();
+        });
+      }, 2000);
+    };
+    wait();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
   }, [elsewhere, onChange]);
+  const outdated = channels.filter((c) => {
+    const result = results[c];
+    return !drafts[c] && result && over(result, last(c));
+  });
+  if (outdated.length > 0) setResults((r) => ({ ...r, ...Object.fromEntries(outdated.map((c) => [c, undefined])) }));
 
   const needed = channels.filter((c) => {
     const text = current(c);
@@ -73,6 +116,7 @@ export function Messages({
 
   const write = async (channel: Channel) => {
     const signal = stop.current.signal;
+    const before = last(channel)?.version ?? 0;
     setResults((r) => ({ ...r, [channel]: undefined }));
     setDrafts((d) => ({ ...d, [channel]: { subject: '', body: '', reasons: [] } }));
     try {
@@ -89,13 +133,13 @@ export function Messages({
           } else if (event.kind === 'repair') {
             setDrafts((d) => ({ ...d, [channel]: { subject: '', body: '', reasons: event.reasons } }));
           } else {
-            setResults((r) => ({ ...r, [channel]: { written: event.written } }));
+            setResults((r) => ({ ...r, [channel]: { written: event.written, before } }));
           }
         },
         signal,
       );
     } catch (error) {
-      if (!signal.aborted) setResults((r) => ({ ...r, [channel]: { error } }));
+      if (!signal.aborted) setResults((r) => ({ ...r, [channel]: { error, before } }));
     }
     if (signal.aborted) return;
     // What arrived stays until the text of the server is here.
@@ -104,8 +148,8 @@ export function Messages({
   };
 
   const ask = (some: Channel[]) => {
-    // What a person wrote is not written over without a word.
-    if (some.some((c) => current(c)?.origin === 'human')) setAsking(some);
+    // What a person wrote is not written over without a word, saved or not.
+    if (some.some((c) => current(c)?.origin === 'human' || typed.current[c])) setAsking(some);
     else some.forEach((c) => void write(c));
   };
   const busy = channels.some((c) => drafts[c] !== undefined) || elsewhere;
@@ -120,7 +164,7 @@ export function Messages({
           </Button>
         )}
         {needed.length > 0 && waits && (
-          <Typography color="text.secondary">Önce karar bekleyen ifadeye karar verin.</Typography>
+          <Typography color="textSecondary">Önce karar bekleyen ifadeye karar verin.</Typography>
         )}
       </Stack>
       <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: `repeat(${channels.length}, 1fr)` } }}>
@@ -133,7 +177,9 @@ export function Messages({
             last={last(channel)}
             draft={drafts[channel]}
             result={results[channel]}
+            waits={waits}
             catalog={catalog}
+            onTyped={onTyped}
             onRewrite={() => ask([channel])}
             onSaved={() => {
               setResults((r) => ({ ...r, [channel]: undefined }));
@@ -168,10 +214,12 @@ function Message({
   campaign,
   channel,
   current,
-  last,
+  last: newest,
   draft,
   result,
+  waits,
   catalog,
+  onTyped,
   onRewrite,
   onSaved,
 }: {
@@ -180,26 +228,41 @@ function Message({
   current: Text | null;
   last: Text | null;
   draft: Draft | undefined;
-  result: { written?: Written; error?: unknown } | undefined;
+  result: Result | undefined;
+  waits: boolean;
   catalog: Catalog | undefined;
+  onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
   onSaved: () => void;
 }) {
+  // The version somebody has saved over. The form begins again with the next
+  // one, and the keyboard goes back into it.
+  const [saved, setSaved] = useState<number>();
   // A text that failed is shown to be corrected, when there is no other one
-  // or when it has just been written.
+  // or when it has just been written. One for another audience is over.
+  const last = newest?.status === 'failed' && newest.stale ? null : newest;
   const failed =
     last?.status === 'failed' && last.body !== '' && (!current || last.version > current.version) ? last : null;
   const shown = failed ?? current;
+  const version = shown?.version ?? 0;
   const generating = draft !== undefined || last?.status === 'generating';
   return (
     <Paper component="section" aria-label={CHANNEL[channel]} sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, mb: 1.5 }}>
         <Typography variant="h3">{CHANNEL[channel]}</Typography>
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" color="textSecondary">
           {!generating && shown && (shown.origin === 'human' ? 'sizin metniniz' : 'model yazdı')}
         </Typography>
         {current && !generating && (
-          <Button size="small" onClick={onRewrite} sx={{ ml: 'auto' }}>
+          <Button
+            size="small"
+            disabled={waits}
+            onClick={() => {
+              setSaved(undefined);
+              onRewrite();
+            }}
+            sx={{ ml: 'auto' }}
+          >
             Yeniden yazdır
           </Button>
         )}
@@ -214,24 +277,33 @@ function Message({
               Bu metin başka bir kitle ya da teklif için yazıldı.
             </Alert>
           )}
-          {shown ? (
-            // Begins again with another version, and keeps what is typed until then.
-            <Editor
-              key={shown.version}
-              campaign={campaign}
-              channel={channel}
-              text={shown}
-              catalog={catalog}
-              onSaved={onSaved}
-            />
-          ) : (
-            <Typography color="text.secondary">Henüz metin yok.</Typography>
+          {!shown && (
+            <Typography color="textSecondary" sx={{ mb: 1.5 }}>
+              Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
+            </Typography>
           )}
+          <Editor
+            // Begins again with another version, and keeps what is typed until then.
+            key={version}
+            focus={saved !== undefined && saved !== version}
+            campaign={campaign}
+            channel={channel}
+            text={shown ?? EMPTY}
+            catalog={catalog}
+            onTyped={onTyped}
+            onSaved={() => {
+              setSaved(version);
+              onSaved();
+            }}
+          />
         </>
       )}
     </Paper>
   );
 }
+
+/** What there is to edit before there is a text. */
+const EMPTY: Pick<Text, 'subject' | 'body' | 'parts' | 'warnings'> = { subject: '', body: '', warnings: [] };
 
 /** A text while it arrives: pale until the server says that it is whole. */
 function Writing({ draft, channel }: { draft: Draft | undefined; channel: Channel }) {
@@ -243,11 +315,11 @@ function Writing({ draft, channel }: { draft: Draft | undefined; channel: Channe
         </Alert>
       )}
       {channel === 'email' && draft?.subject && (
-        <Typography color="text.secondary" sx={{ fontWeight: 600, mb: 1 }}>
+        <Typography color="textSecondary" sx={{ fontWeight: 600, mb: 1 }}>
           {draft.subject}
         </Typography>
       )}
-      <Typography color="text.secondary" sx={{ whiteSpace: 'pre-wrap', minHeight: '6em' }}>
+      <Typography color="textSecondary" sx={{ whiteSpace: 'pre-wrap', minHeight: '6em' }}>
         {draft?.body || 'Yazılıyor…'}
       </Typography>
       {/* Not the letters one by one, which nobody could listen to. */}
@@ -257,30 +329,35 @@ function Writing({ draft, channel }: { draft: Draft | undefined; channel: Channe
 }
 
 /** The message as one customer gets it: with a name, and with what is put under every message. */
-export function Preview({ channel, body, text }: { channel: Channel; body: string; text: Catalog['text'] }) {
+export function Preview({
+  channel,
+  subject,
+  body,
+  text,
+}: {
+  channel: Channel;
+  subject: string;
+  body: string;
+  text: Catalog['text'];
+}) {
   if (body.trim() === '') return null;
+  const named = (s: string) => s.replaceAll(text.first_name, 'Ayşe');
   return (
     <Box sx={{ mt: 1.5 }}>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="body2" color="textSecondary">
         Ayşe adlı bir müşteri şunu alır:
       </Typography>
-      <Typography
-        sx={{
-          whiteSpace: 'pre-wrap',
-          overflowWrap: 'anywhere',
-          borderLeft: 3,
-          borderColor: 'divider',
-          pl: 1.5,
-          mt: 0.5,
-        }}
-      >
-        {body.replaceAll(text.first_name, 'Ayşe') + (channel === 'sms' ? text.opt_out : text.store)}
-      </Typography>
+      <Box sx={{ overflowWrap: 'anywhere', borderLeft: 3, borderColor: 'divider', pl: 1.5, mt: 0.5 }}>
+        {channel === 'email' && <Typography sx={{ fontWeight: 600 }}>{named(subject)}</Typography>}
+        <Typography sx={{ whiteSpace: 'pre-wrap' }}>
+          {named(body) + (channel === 'sms' ? text.opt_out : text.store)}
+        </Typography>
+      </Box>
     </Box>
   );
 }
 
-function Trouble({ result, last }: { result: { written?: Written; error?: unknown } | undefined; last: Text | null }) {
+function Trouble({ result, last }: { result: Result | undefined; last: Text | null }) {
   if (result?.error !== undefined) return <Failure error={result.error} />;
   const written = result?.written;
   if (written?.outcome === 'refused') {
@@ -290,7 +367,8 @@ function Trouble({ result, last }: { result: { written?: Written; error?: unknow
       </Alert>
     );
   }
-  if (written?.outcome === 'failed') {
+  // Also when the page was opened after that.
+  if (written?.outcome === 'failed' || (!written && last?.status === 'failed' && last.body === '')) {
     return (
       <Alert severity="error" sx={{ mb: 1.5 }}>
         Metin yazılamadı. Yeniden deneyin ya da kendiniz yazın.
@@ -322,13 +400,18 @@ function Editor({
   campaign,
   channel,
   text,
+  focus,
   catalog,
+  onTyped,
   onSaved,
 }: {
   campaign: number;
   channel: Channel;
-  text: Text;
+  text: typeof EMPTY;
+  /** Takes the keyboard when it appears. */
+  focus: boolean;
   catalog: Catalog | undefined;
+  onTyped: (channel: Channel, is: boolean) => void;
   onSaved: () => void;
 }) {
   const [subject, setSubject] = useState(text.subject);
@@ -336,6 +419,10 @@ function Editor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
   const changed = subject !== text.subject || body !== text.body;
+  useEffect(() => {
+    onTyped(channel, changed);
+    return () => onTyped(channel, false);
+  }, [onTyped, channel, changed]);
 
   const save = async () => {
     setSaving(true);
@@ -353,7 +440,9 @@ function Editor({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        void save();
+        // Enter sends a form without a button as well, and a text that is
+        // saved is one that a person wrote, for the audience as it is now.
+        if (changed && !saving) void save();
       }}
     >
       {channel === 'email' && (
@@ -373,11 +462,12 @@ function Editor({
         fullWidth
         multiline
         minRows={4}
+        autoFocus={focus}
       />
       <Stack direction="row" sx={{ mt: 1, alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
         <Counter channel={channel} subject={subject} body={body} text={catalog?.text} />
         {text.parts !== undefined && !changed && (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="textSecondary">
             {text.parts} SMS olarak ücretlenir
           </Typography>
         )}
@@ -387,7 +477,7 @@ function Editor({
           </Button>
         )}
       </Stack>
-      {catalog && <Preview channel={channel} body={body} text={catalog.text} />}
+      {catalog && <Preview channel={channel} subject={subject} body={body} text={catalog.text} />}
       {text.warnings.map((w) => (
         <Typography key={w.code + w.value} variant="body2" sx={{ mt: 1 }}>
           {w.text}
