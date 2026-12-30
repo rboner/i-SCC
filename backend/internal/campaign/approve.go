@@ -44,64 +44,97 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 			approval.Already = true
 			return written(ctx, tx, id, approval.Channels)
 		}
-
-		var newest int64
-		var asOf, expires time.Time
-		var fingerprint string
-		var shown, items []byte
-		var versions campaignRow
-		err = tx.QueryRow(ctx,
-			`select id, as_of, expires_at, fingerprint, recipients, to_accept, segment_version_id, sms_content_version_id, email_content_version_id
-			 from reviews where campaign_id = $1 order by id desc limit 1`, id).
-			Scan(&newest, &asOf, &expires, &fingerprint, &shown, &items, &versions.segment, &versions.sms, &versions.email)
+		o, err := newestReview(ctx, tx, id)
 		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return ErrReviewOver
 		case err != nil:
-			return fmt.Errorf("read the review of campaign %d: %w", id, err)
-		case newest != review || !now.Before(expires):
+			return err
+		case o.id != review || !now.Before(o.expires):
 			return ErrReviewOver
 		}
-		var before []who
-		var toAccept []Item
-		if err := errors.Join(json.Unmarshal(shown, &before), json.Unmarshal(items, &toAccept)); err != nil {
+		if err := o.decode(); err != nil {
 			return fmt.Errorf("the review of campaign %d cannot be read: %w", id, err)
 		}
-		if len(toAccept) > 0 && !accepted {
+		if len(o.toAccept) > 0 && !accepted {
 			return ErrNotAccepted
 		}
-
-		p, err := prepare(ctx, tx, c, asOf)
-		edited := !sameVersion(c.segment, versions.segment) || versions.sms != nil && !sameVersion(c.sms, versions.sms) || versions.email != nil && !sameVersion(c.email, versions.email)
-		if err != nil && !p.complete {
-			var wrong *Invalid
-			if edited && errors.As(err, &wrong) {
-				return &Changed{Edited: true, Left: []Person{}, Joined: []Person{}}
-			}
+		p, err := stillAsShown(ctx, tx, c, o)
+		if err != nil {
 			return err
 		}
-		// Nobody is left, or a text has become too long for somebody. That is
-		// a difference like any other one, and is told like one.
-		if err != nil || p.fingerprint(c) != fingerprint {
-			return changed(ctx, tx, before, p.who(), edited)
-		}
-
 		for _, channel := range p.reading.Channels {
 			approval.Channels[channel] = p.counts[channel]
 		}
-		if p.reading.Segment.Scope == segment.Everyone {
-			toAccept = append([]Item{{Kind: "everyone", Text: "Kampanya bütün müşterilere gider."}}, toAccept...)
-		}
-		acknowledged, err := json.Marshal(toAccept)
-		if err != nil {
-			return fmt.Errorf("encode what was accepted: %w", err)
-		}
-		if _, err := tx.Exec(ctx, "update reviews set approved_at = $2, acknowledgements = $3 where id = $1", newest, now, acknowledged); err != nil {
+		if err := o.acknowledge(ctx, tx, p, now); err != nil {
 			return fmt.Errorf("write the approval of campaign %d: %w", id, err)
 		}
 		return delivery.Enqueue(ctx, tx, id, p.recipients, now)
 	})
 	return approval, err
+}
+
+// opened is a review as it was kept: what it showed, and of which versions.
+type opened struct {
+	id            int64
+	asOf, expires time.Time
+	fingerprint   string
+	versions      campaignRow
+	// As they are stored, and after decode.
+	storedRecipients, storedItems []byte
+	recipients                    []who
+	toAccept                      []Item
+}
+
+func newestReview(ctx context.Context, tx pgx.Tx, campaign int64) (opened, error) {
+	var o opened
+	err := tx.QueryRow(ctx,
+		`select id, as_of, expires_at, fingerprint, recipients, to_accept, segment_version_id, sms_content_version_id, email_content_version_id
+		 from reviews where campaign_id = $1 order by id desc limit 1`, campaign).
+		Scan(&o.id, &o.asOf, &o.expires, &o.fingerprint, &o.storedRecipients, &o.storedItems, &o.versions.segment, &o.versions.sms, &o.versions.email)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return o, ErrReviewOver
+	case err != nil:
+		return o, fmt.Errorf("read the review of campaign %d: %w", campaign, err)
+	}
+	return o, nil
+}
+
+func (o *opened) decode() error {
+	return errors.Join(json.Unmarshal(o.storedRecipients, &o.recipients), json.Unmarshal(o.storedItems, &o.toAccept))
+}
+
+// stillAsShown works out again what the campaign would send. When that is not
+// what the review showed, the error is Changed and says what is different.
+func stillAsShown(ctx context.Context, tx pgx.Tx, c campaignRow, o opened) (prepared, error) {
+	p, err := prepare(ctx, tx, c, o.asOf)
+	edited := !sameVersion(c.segment, o.versions.segment) || o.versions.sms != nil && !sameVersion(c.sms, o.versions.sms) || o.versions.email != nil && !sameVersion(c.email, o.versions.email)
+	if err != nil && !p.complete {
+		var wrong *Invalid
+		if edited && errors.As(err, &wrong) {
+			return p, &Changed{Edited: true, Left: []Person{}, Joined: []Person{}}
+		}
+		return p, err
+	}
+	// Nobody is left, or a text has become too long for somebody. That is
+	// a difference like any other one, and is told like one.
+	if err != nil || p.fingerprint(c) != o.fingerprint {
+		return p, changed(ctx, tx, o.recipients, p.who(), edited)
+	}
+	return p, nil
+}
+
+// acknowledge writes down what was accepted with the approval.
+func (o opened) acknowledge(ctx context.Context, tx pgx.Tx, p prepared, now time.Time) error {
+	accepted := o.toAccept
+	if p.reading.Segment.Scope == segment.Everyone {
+		accepted = append([]Item{{Kind: "everyone", Text: "Kampanya bütün müşterilere gider."}}, accepted...)
+	}
+	encoded, err := json.Marshal(accepted)
+	if err != nil {
+		return fmt.Errorf("encode what was accepted: %w", err)
+	}
+	_, err = tx.Exec(ctx, "update reviews set approved_at = $2, acknowledgements = $3 where id = $1", o.id, now, encoded)
+	return err
 }
 
 // written fills in, for a campaign that was approved before, how many rows
@@ -124,4 +157,73 @@ func written(ctx context.Context, tx pgx.Tx, id int64, channels map[string]Count
 		channels[channel] = Counts{Sending: n, SendingOnly: true}
 	}
 	return rows.Err()
+}
+
+// Changed says that what would be sent now is not what the review showed.
+// Nothing is sent then.
+type Changed struct {
+	// Left are people who were in the review and would get no message now,
+	// and Joined those who would get one and were not. Each list has the
+	// first twenty, and the number says how many there are.
+	Left, Joined           []Person
+	LeftCount, JoinedCount int
+	// Texts is how many people would get another text.
+	Texts int
+	// Edited says that somebody changed the audience, the offer or a text.
+	Edited bool
+}
+
+func (e *Changed) Error() string {
+	return fmt.Sprintf("the campaign is not what the review showed: %d messages less, %d more, %d with another text", e.LeftCount, e.JoinedCount, e.Texts)
+}
+
+// Person is somebody who gets a message, as a marketer sees them.
+type Person struct {
+	Customer int64  `json:"customer"`
+	Name     string `json:"name"`
+	Channel  string `json:"channel"`
+}
+
+// namesInAnError is how many people an error names.
+const namesInAnError = 20
+
+// changed says how two lists of recipients differ.
+func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) error {
+	out := &Changed{Edited: edited}
+	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
+	was, is := map[string]who{}, map[string]who{}
+	for _, w := range before {
+		was[key(w)] = w
+	}
+	for _, w := range now {
+		is[key(w)] = w
+		if old, there := was[key(w)]; there && old.Text != w.Text {
+			out.Texts++
+		}
+	}
+	missing := func(from []who, in map[string]who) (some []Person, n int, err error) {
+		some = []Person{}
+		for _, w := range from {
+			if _, there := in[key(w)]; there {
+				continue
+			}
+			if n++; n > namesInAnError {
+				continue
+			}
+			p := Person{Customer: w.Customer, Channel: w.Channel}
+			if err := tx.QueryRow(ctx, "select concat_ws(' ', first_name, last_name) from customers where id = $1", w.Customer).Scan(&p.Name); err != nil {
+				return nil, 0, fmt.Errorf("read the name of customer %d: %w", w.Customer, err)
+			}
+			some = append(some, p)
+		}
+		return some, n, nil
+	}
+	var err error
+	if out.Left, out.LeftCount, err = missing(before, is); err != nil {
+		return err
+	}
+	if out.Joined, out.JoinedCount, err = missing(now, was); err != nil {
+		return err
+	}
+	return out
 }

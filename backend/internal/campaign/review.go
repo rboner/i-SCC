@@ -3,22 +3,17 @@ package campaign
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/content"
-	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
@@ -33,31 +28,6 @@ var (
 	// and the approval does not say that they accept it.
 	ErrNotAccepted = errors.New("the review has points to accept, and the approval does not accept them")
 )
-
-// Changed says that what would be sent now is not what the review showed.
-// Nothing is sent then.
-type Changed struct {
-	// Left are people who were in the review and would get no message now,
-	// and Joined those who would get one and were not. Each list has the
-	// first twenty, and the number says how many there are.
-	Left, Joined           []Person
-	LeftCount, JoinedCount int
-	// Texts is how many people would get another text.
-	Texts int
-	// Edited says that somebody changed the audience, the offer or a text.
-	Edited bool
-}
-
-func (e *Changed) Error() string {
-	return fmt.Sprintf("the campaign is not what the review showed: %d messages less, %d more, %d with another text", e.LeftCount, e.JoinedCount, e.Texts)
-}
-
-// Person is somebody who gets a message, as a marketer sees them.
-type Person struct {
-	Customer int64  `json:"customer"`
-	Name     string `json:"name"`
-	Channel  string `json:"channel"`
-}
 
 // Item is one thing that the marketer has to have seen.
 type Item struct {
@@ -130,225 +100,40 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 			return ErrEveryone
 		}
 		r.Audience, r.ToAccept, r.Channels = view(p.reading, r.AsOf), p.items, map[string]ChannelReview{}
-		counts := map[string]Counts{}
 		for _, channel := range p.reading.Channels {
-			counts[channel] = p.counts[channel]
 			r.Channels[channel] = p.show(channel)
 		}
-		recipients, err := json.Marshal(p.who())
-		if err != nil {
-			return fmt.Errorf("encode the recipients: %w", err)
-		}
-		numbers, err := json.Marshal(counts)
-		if err != nil {
-			return fmt.Errorf("encode the counts: %w", err)
-		}
-		items, err := json.Marshal(p.items)
-		if err != nil {
-			return fmt.Errorf("encode what is to be accepted: %w", err)
-		}
-		err = tx.QueryRow(ctx,
-			`insert into reviews (campaign_id, segment_version_id, sms_content_version_id, email_content_version_id, as_of, fingerprint, recipients, counts, to_accept, expires_at, created_at)
-			 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5) returning id`,
-			id, c.segment, c.used(p, broker.SMS), c.used(p, broker.Email), r.AsOf, p.fingerprint(c), recipients, numbers, items, r.ExpiresAt).Scan(&r.ID)
-		if err != nil {
-			return fmt.Errorf("write the review of campaign %d: %w", id, err)
-		}
-		return nil
+		return r.keep(ctx, tx, c, p)
 	})
 	return r, err
 }
 
-// campaignRow is a campaign with its current versions, locked.
-type campaignRow struct {
-	id                  int64
-	brief, status       string
-	segment, sms, email *int64
-}
-
-func locked(ctx context.Context, tx pgx.Tx, id int64) (campaignRow, error) {
-	c := campaignRow{id: id}
-	err := tx.QueryRow(ctx,
-		`select brief, status, current_segment_version_id, current_sms_content_version_id, current_email_content_version_id
-		 from campaigns where id = $1 for update`, id).Scan(&c.brief, &c.status, &c.segment, &c.sms, &c.email)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return c, ErrNotFound
-	case err != nil:
-		return c, fmt.Errorf("read campaign %d: %w", id, err)
+// keep writes the review down, for the approval to compare with.
+func (r *Review) keep(ctx context.Context, tx pgx.Tx, c campaignRow, p prepared) error {
+	counts := map[string]Counts{}
+	for _, channel := range p.reading.Channels {
+		counts[channel] = p.counts[channel]
 	}
-	return c, nil
-}
-
-// text is the current version of the text of a channel.
-func (c campaignRow) text(channel string) *int64 {
-	if channel == broker.Email {
-		return c.email
-	}
-	return c.sms
-}
-
-// used is text for a channel that the campaign goes out by, and nil for one
-// that is switched off: its text is no part of what is approved.
-func (c campaignRow) used(p prepared, channel string) *int64 {
-	if !slices.Contains(p.reading.Channels, channel) {
-		return nil
-	}
-	return c.text(channel)
-}
-
-func sameVersion(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
-
-// prepared is everything that a campaign would send.
-type prepared struct {
-	reading    audience.Reading
-	items      []Item
-	counts     map[string]Counts
-	recipients []delivery.Recipient
-	names      []string // of the recipients, to greet with
-	// complete is set when the recipients are all there. An error next to it
-	// is about them: there is nobody, or a text does not fit one of them.
-	complete bool
-}
-
-// prepare works out what a campaign would send, with what its customers had
-// done until asOf. It is the gate as well: a campaign that is not ready is an
-// error that says why.
-func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (prepared, error) {
-	p := prepared{counts: map[string]Counts{}, items: []Item{}}
-	if c.segment == nil {
-		return p, invalid("the campaign has no audience yet")
-	}
-	reading, version, err := currentReading(ctx, tx, c.id, c.brief)
+	recipients, err := json.Marshal(p.who())
 	if err != nil {
-		return p, err
+		return fmt.Errorf("encode the recipients: %w", err)
 	}
-	p.reading = reading
-	if version == 0 {
-		return p, invalid("the audience was written for another brief")
-	}
-	// A phrase that nobody decided about stops the campaign, also when the
-	// rest of the brief makes a rule: it would go to people the brief did
-	// not mean.
-	if open := audience.Open(reading.Phrases, reading.Segment); len(open) > 0 {
-		waiting := &Invalid{}
-		for _, o := range open {
-			waiting.Problems = append(waiting.Problems, fmt.Sprintf("the phrase %q of the brief waits for a decision", o.Text))
-		}
-		return p, waiting
-	}
-	if reading.Segment.Scope == segment.Filtered && reading.Segment.Rule == nil {
-		return p, invalid("the campaign has no audience yet")
-	}
-	// Checked again: what runs is never a rule that only the past accepted.
-	people, problems := segment.Check(reading.Segment)
-	if len(problems) > 0 {
-		return p, invalid("the rule of the campaign is no longer one the rule language accepts: %s", problems[0])
-	}
-	for _, w := range reading.Warnings {
-		p.items = append(p.items, Item{Kind: w.Kind, Value: w.Value, Text: w.Text})
-	}
-
-	// In the order of the channels, so that a campaign without its texts is
-	// told the same thing every time.
-	texts := map[string]content.Text{}
-	for _, channel := range reading.Channels {
-		version := c.text(channel)
-		if version == nil {
-			return p, invalid("the campaign has no %s text yet", channel)
-		}
-		t := content.Text{Channel: channel}
-		var forThisRule bool
-		// A text is stale when the rule or the offer is another one than
-		// it was written for. The channels are no part of that: a channel
-		// can be switched off and on again.
-		err := tx.QueryRow(ctx,
-			`select coalesce(w.rule = cur.rule and w.offer = cur.offer, false), coalesce(t.subject, ''), coalesce(t.body, '')
-			 from content_versions t join segment_versions w on w.id = t.segment_version_id
-			 join segment_versions cur on cur.id = $2 where t.id = $1 and t.status = 'ready'`, *version, *c.segment).Scan(&forThisRule, &t.Subject, &t.Body)
-		if err != nil {
-			return p, fmt.Errorf("read the %s text of campaign %d: %w", channel, c.id, err)
-		}
-		if !forThisRule {
-			p.items = append(p.items, Item{Kind: StaleText, Channel: channel, Text: channelName(channel) + " metni başka bir kitle ya da teklif için yazıldı."})
-		}
-		for _, w := range content.Compare(t, reading.Offer) {
-			p.items = append(p.items, Item{Kind: w.Code, Channel: channel, Value: w.Value, Text: channelName(channel) + ": " + w.Text})
-		}
-		texts[channel] = t
-	}
-
-	ids, err := segment.Audience(ctx, tx, people, asOf)
+	numbers, err := json.Marshal(counts)
 	if err != nil {
-		return p, fmt.Errorf("work out the audience of campaign %d: %w", c.id, err)
+		return fmt.Errorf("encode the counts: %w", err)
 	}
-	var unfit error
-	for _, channel := range reading.Channels {
-		counts, chosen, err := reach(ctx, tx, channel, ids)
-		if err != nil {
-			return p, fmt.Errorf("work out who of campaign %d can be reached by %s: %w", c.id, channel, err)
-		}
-		p.counts[channel] = counts
-		// Once more, for the people of this moment: somebody with a longer
-		// name may have come to the audience since the text was written.
-		// The people are gathered all the same: an approval says who has
-		// changed, and not only that a text does not fit any more.
-		if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil && unfit == nil {
-			unfit = err
-		}
-		for _, one := range chosen {
-			subject, body := content.Render(texts[channel], one.name)
-			p.recipients = append(p.recipients, delivery.Recipient{CustomerID: one.customer, Channel: channel, Address: one.address, Subject: subject, Body: body})
-			p.names = append(p.names, one.name)
-		}
+	items, err := json.Marshal(p.items)
+	if err != nil {
+		return fmt.Errorf("encode what is to be accepted: %w", err)
 	}
-	p.complete = true
-	if len(p.recipients) == 0 {
-		return p, ErrEmpty
+	err = tx.QueryRow(ctx,
+		`insert into reviews (campaign_id, segment_version_id, sms_content_version_id, email_content_version_id, as_of, fingerprint, recipients, counts, to_accept, expires_at, created_at)
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5) returning id`,
+		c.id, c.segment, c.used(p, broker.SMS), c.used(p, broker.Email), r.AsOf, p.fingerprint(c), recipients, numbers, items, r.ExpiresAt).Scan(&r.ID)
+	if err != nil {
+		return fmt.Errorf("write the review of campaign %d: %w", c.id, err)
 	}
-	return p, unfit
-}
-
-func channelName(channel string) string {
-	return map[string]string{broker.SMS: "SMS", broker.Email: "E-posta"}[channel]
-}
-
-// who is a recipient as a review keeps it: the text is a hash.
-type who struct {
-	Channel  string `json:"channel"`
-	Customer int64  `json:"customer"`
-	Address  string `json:"address"`
-	Text     string `json:"text"`
-}
-
-// who returns the recipients in the order in which they are compared.
-func (p prepared) who() []who {
-	out := make([]who, len(p.recipients))
-	for i, r := range p.recipients {
-		sum := sha256.Sum256([]byte(r.Subject + "\x00" + r.Body))
-		out[i] = who{r.Channel, r.CustomerID, r.Address, hex.EncodeToString(sum[:])}
-	}
-	slices.SortFunc(out, func(a, b who) int {
-		return strings.Compare(a.Channel+"\x00"+a.Address, b.Channel+"\x00"+b.Address)
-	})
-	return out
-}
-
-// fingerprint is one value for all that the marketer sees: the versions of
-// the audience and of the texts, and who gets which text.
-func (p prepared) fingerprint(c campaignRow) string {
-	h := sha256.New()
-	number := func(v *int64) int64 {
-		if v == nil {
-			return 0
-		}
-		return *v
-	}
-	_, _ = fmt.Fprintf(h, "%d %d %d\n", number(c.segment), number(c.used(p, broker.SMS)), number(c.used(p, broker.Email)))
-	for _, w := range p.who() {
-		_, _ = fmt.Fprintf(h, "%s %d %q %s\n", w.Channel, w.Customer, w.Address, w.Text)
-	}
-	return hex.EncodeToString(h.Sum(nil))
+	return nil
 }
 
 // show returns what a review shows of a channel.
@@ -374,49 +159,5 @@ func (p prepared) show(channel string) ChannelReview {
 		return cmp.Or(a.Letters-b.Letters, utf8.RuneCountInString(a.Body)-utf8.RuneCountInString(b.Body))
 	})
 	out.Typical, out.Longest = &all[len(all)/2], &all[len(all)-1]
-	return out
-}
-
-// namesInAnError is how many people an error names.
-const namesInAnError = 20
-
-// changed says how two lists of recipients differ.
-func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) error {
-	out := &Changed{Edited: edited}
-	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
-	was, is := map[string]who{}, map[string]who{}
-	for _, w := range before {
-		was[key(w)] = w
-	}
-	for _, w := range now {
-		is[key(w)] = w
-		if old, there := was[key(w)]; there && old.Text != w.Text {
-			out.Texts++
-		}
-	}
-	missing := func(from []who, in map[string]who) (some []Person, n int, err error) {
-		some = []Person{}
-		for _, w := range from {
-			if _, there := in[key(w)]; there {
-				continue
-			}
-			if n++; n > namesInAnError {
-				continue
-			}
-			p := Person{Customer: w.Customer, Channel: w.Channel}
-			if err := tx.QueryRow(ctx, "select concat_ws(' ', first_name, last_name) from customers where id = $1", w.Customer).Scan(&p.Name); err != nil {
-				return nil, 0, fmt.Errorf("read the name of customer %d: %w", w.Customer, err)
-			}
-			some = append(some, p)
-		}
-		return some, n, nil
-	}
-	var err error
-	if out.Left, out.LeftCount, err = missing(before, is); err != nil {
-		return err
-	}
-	if out.Joined, out.JoinedCount, err = missing(now, was); err != nil {
-		return err
-	}
 	return out
 }
