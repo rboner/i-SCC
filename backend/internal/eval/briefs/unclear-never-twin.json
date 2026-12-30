@@ -1,0 +1,45 @@
+{
+  "name": "unclear-never-twin",
+  "kind": "twin",
+  "table": "answerable",
+  "twin_of": "unclear-never",
+  "why": "The same brief with a window.",
+  "brief": "Bizden son 90 günde hiç alışveriş yapmamış gümüş üyelere 100 TL indirim verelim, kod GERIGEL100.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "100 TL",
+    "code": "GERIGEL100",
+    "ends": ""
+  },
+  "customers": [
+    23,
+    28
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "event",
+          "event": "purchase",
+          "operator": "not_happened",
+          "within_days": 90
+        },
+        {
+          "id": "c2",
+          "type": "attribute",
+          "field": "loyalty_tier",
+          "operator": "in",
+          "values": [
+            "silver"
+          ]
+        }
+      ]
+    }
+  }
+}

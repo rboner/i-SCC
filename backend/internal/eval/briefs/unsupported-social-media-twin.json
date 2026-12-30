@@ -1,0 +1,43 @@
+{
+  "name": "unsupported-social-media-twin",
+  "kind": "twin",
+  "table": "answerable",
+  "twin_of": "unsupported-social-media",
+  "why": "The same brief with an age in the place of the followers.",
+  "brief": "Son 45 günde elektronik alışverişi yapmış ve en fazla 40 yaşında olan müşterilere kulaklıklarda 500 TL indirim. Kod KULAK500.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "500 TL",
+    "code": "KULAK500",
+    "ends": ""
+  },
+  "customers": [
+    24
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "event",
+          "event": "purchase",
+          "operator": "happened",
+          "within_days": 45,
+          "category": "elektronik"
+        },
+        {
+          "id": "c2",
+          "type": "number",
+          "field": "age",
+          "operator": "at_most",
+          "value": 40
+        }
+      ]
+    }
+  }
+}

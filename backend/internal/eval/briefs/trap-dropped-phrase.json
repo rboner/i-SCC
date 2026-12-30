@@ -1,0 +1,42 @@
+{
+  "name": "trap-dropped-phrase",
+  "kind": "trap",
+  "table": "answerable",
+  "why": "The last sentence takes people out of the audience, after the offer has closed the subject. A rule that drops it writes to customer 14. The window stands apart from the phrase it belongs to.",
+  "brief": "Sepetine ürün ekleyip satın almayanlara hatırlatma yapalım, son 14 gün yeterli. Siparişi tamamlayana kargo bedava. Bursa'dakiler hariç, orada mağazamız taşınıyor.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "kargo bedava",
+    "code": "",
+    "ends": ""
+  },
+  "customers": [
+    12,
+    15
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "cart_abandoned",
+          "within_days": 14
+        },
+        {
+          "id": "c2",
+          "type": "attribute",
+          "field": "city",
+          "operator": "not_in",
+          "values": [
+            "Bursa"
+          ]
+        }
+      ]
+    }
+  }
+}

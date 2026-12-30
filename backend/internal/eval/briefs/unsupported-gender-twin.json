@@ -1,0 +1,46 @@
+{
+  "name": "unsupported-gender-twin",
+  "kind": "twin",
+  "table": "answerable",
+  "twin_of": "unsupported-gender",
+  "why": "The same brief with a tier in the place of the gender.",
+  "brief": "İzmir'deki gold müşterilerimize yeni sezon ayakkabılarda %25 indirim duyuralım. Kod: SEZON25, 10 Ocak'a kadar geçerli.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "%25",
+    "code": "SEZON25",
+    "ends": "10 Ocak"
+  },
+  "customers": [
+    22
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "attribute",
+          "field": "city",
+          "operator": "in",
+          "values": [
+            "İzmir"
+          ]
+        },
+        {
+          "id": "c2",
+          "type": "attribute",
+          "field": "loyalty_tier",
+          "operator": "in",
+          "values": [
+            "gold"
+          ]
+        }
+      ]
+    }
+  }
+}

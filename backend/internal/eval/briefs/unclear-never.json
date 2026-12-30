@@ -1,0 +1,23 @@
+{
+  "name": "unclear-never",
+  "kind": "unclear",
+  "table": "flag",
+  "why": "\"Never\" without a window: the events go back a year at most, so nobody can say who never bought.",
+  "brief": "Bizden hiç alışveriş yapmamış gümüş üyelere 100 TL indirim verelim, kod GERIGEL100.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "100 TL",
+    "code": "GERIGEL100",
+    "ends": ""
+  },
+  "flag": {
+    "core": "hiç alışveriş yapmamış",
+    "within": "Bizden hiç alışveriş yapmamış gümüş üyelere",
+    "verdicts": [
+      "unclear"
+    ]
+  }
+}

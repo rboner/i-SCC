@@ -1,0 +1,23 @@
+{
+  "name": "unclear-label",
+  "kind": "unclear",
+  "table": "flag",
+  "why": "A label the catalogue does not have, which could mean a tier or an amount spent. Picking one of them would be a guess.",
+  "brief": "Ankara'daki VIP müşterilerimizi yeni mağaza açılışına davet edelim, samimi bir dil kullanalım. Açılışa özel %15 indirim var.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "%15",
+    "code": "",
+    "ends": ""
+  },
+  "flag": {
+    "core": "VIP",
+    "within": "Ankara'daki VIP müşterilerimizi",
+    "verdicts": [
+      "unclear"
+    ]
+  }
+}

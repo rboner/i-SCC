@@ -1,0 +1,46 @@
+{
+  "name": "unclear-label-twin",
+  "kind": "twin",
+  "table": "answerable",
+  "twin_of": "unclear-label",
+  "why": "The same brief with a tier the catalogue has.",
+  "brief": "Ankara'daki platinum müşterilerimizi yeni mağaza açılışına davet edelim, samimi bir dil kullanalım. Açılışa özel %15 indirim var.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "%15",
+    "code": "",
+    "ends": ""
+  },
+  "customers": [
+    4
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "attribute",
+          "field": "city",
+          "operator": "in",
+          "values": [
+            "Ankara"
+          ]
+        },
+        {
+          "id": "c2",
+          "type": "attribute",
+          "field": "loyalty_tier",
+          "operator": "in",
+          "values": [
+            "platinum"
+          ]
+        }
+      ]
+    }
+  }
+}
