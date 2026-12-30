@@ -259,6 +259,8 @@ A fourth found three more, again confirmed by a run each. Bytes that are not UTF
 
 A fifth found the same fault through another door, and two gaps. Half of a pair of `\u` escapes is plain ASCII in the body and becomes the same replacement sign in the decoder, so the check of the bytes did not see it. The rule is now about what comes out of the decoder: a value that holds the replacement sign is not read. That is one rule for both doors, and it refuses a text that holds the sign on purpose; the contract says so. A body over the limit was promised a 400 and had no test, and its first megabyte was decoded, so a whole message followed by padding got a 503 in an outage; such a body is not decoded any more. And the SIGTERM, which the entry above left untested: a test starts the provider as a process of its own, sends the signal and wants exit code 0. With the signal not turned into a stop, the process ends as `signal: terminated`.
 
+A sixth found no input that the provider handles wrongly, and one order without a test: inside the third step a throttle comes before an injected fault, and both before the limit, so that an injected answer takes no place in the second. A test holds that now; with the limit asked before the dice, or the dice before the throttle, it fails.
+
 Not tested: the limit against a real clock and real load. The tests use a clock that stands still; a hundred requests a second arrive only with the test of two workers in the sending step. Nor that the time in the record is the moment of arrival when the database is slow: in the tests nothing passes between the arrival and the record.
 
 ## Agent mistakes
