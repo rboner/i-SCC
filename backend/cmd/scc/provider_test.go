@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"syscall"
 	"testing"
@@ -150,6 +151,38 @@ func TestTheProviderServesAndTakesItsCommands(t *testing.T) {
 	p.expect("a message after an outage that was refused", "k2b", http.StatusOK)
 	p.mustCommand("throttle", "all", "60")
 	p.expect("a message in the throttle", "k3", http.StatusTooManyRequests)
+}
+
+// The command brings its database when the server has none under that name, and
+// an outage that was switched on outlives a restart of the process.
+func TestTheProviderIsStartedTwice(t *testing.T) {
+	settings := map[string]string{"PROVIDER_DATABASE_URL": missingDatabase(t)}
+	first := startProvider(t, 200*time.Millisecond, settings)
+	first.mustCommand("outage", "sms", "60")
+	first.stop()
+	first.endsWell()
+	second := startProvider(t, 200*time.Millisecond, settings)
+	second.expect("a message in the outage, after a restart", "k", http.StatusServiceUnavailable)
+}
+
+// missingDatabase returns the address of a database that is not there yet, and
+// removes it when the test ends.
+func missingDatabase(t *testing.T) string {
+	t.Helper()
+	there := testdb.New(t)
+	address, err := url.Parse(there)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(address.Path, "/") + "_provider"
+	address.Path = "/" + name
+	admin := testdb.Connect(t, there)
+	t.Cleanup(func() {
+		if _, err := admin.Exec(context.Background(), "drop database if exists "+name+" with (force)"); err != nil {
+			t.Error(err)
+		}
+	})
+	return address.String()
 }
 
 // A connection on which no request ever comes. A server waits for such a one

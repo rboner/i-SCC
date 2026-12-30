@@ -15,6 +15,10 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/provider"
 )
 
+// providerPort is where the provider listens, and where the commands look for
+// it, when nothing else is set.
+const providerPort = "8080"
+
 // serveProvider runs the mock provider until ctx ends.
 func serveProvider(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	url := getenv("PROVIDER_DATABASE_URL")
@@ -43,7 +47,7 @@ func serveProvider(ctx context.Context, getenv func(string) string, out io.Write
 
 	addr := getenv("PROVIDER_ADDR")
 	if addr == "" {
-		addr = ":8080"
+		addr = ":" + providerPort
 	}
 	return serve(ctx, out, "provider", addr, server)
 }
@@ -106,7 +110,7 @@ func providerURL(getenv func(string) string) string {
 	if url := getenv("PROVIDER_URL"); url != "" {
 		return strings.TrimRight(url, "/")
 	}
-	return "http://127.0.0.1:8080"
+	return "http://127.0.0.1:" + providerPort
 }
 
 // providerHealth fails unless the provider answers. The image has no shell,
