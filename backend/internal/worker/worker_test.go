@@ -473,6 +473,19 @@ func TestAStaleMessageTakesNoTurn(t *testing.T) {
 	}
 }
 
+// beforeClaim is a database in which something happens right before the first
+// transaction that a worker opens, which is its claim.
+type beforeClaim struct {
+	DB
+	once sync.Once
+	do   func()
+}
+
+func (b *beforeClaim) Begin(ctx context.Context) (pgx.Tx, error) {
+	b.once.Do(b.do)
+	return b.DB.Begin(ctx)
+}
+
 // The row is taken between the look at it and the claim, as when a message is
 // in the queue twice and another handler has the other one. The claim finds
 // it stale: no call, and the message is acknowledged.
@@ -481,15 +494,19 @@ func TestAMessageThatIsStaleAtItsClaim(t *testing.T) {
 	sms, email := b.approve()
 	b.exec("update outbox set published_at = now() where delivery_id = $1", email)
 	b.flush()
-	db := &shaky{DB: b.db}
-	cfg := quick()
-	cfg.Hold = time.Second // between the look and the claim
-	w := b.run(cfg, db)
-	eventually(t, 5*time.Second, "the worker has looked at the row", func() bool { return db.looks.Load() == 1 })
-	if c, err := delivery.ClaimDelivery(context.Background(), b.db, delivery.Message{DeliveryID: sms, Channel: broker.SMS, AttemptNo: 1}, time.Now()); err != nil || c.Outcome != delivery.Claimed {
-		t.Fatal(c.Outcome, err)
+	taken := make(chan struct{})
+	db := &beforeClaim{DB: b.db, do: func() {
+		defer close(taken)
+		if c, err := delivery.ClaimDelivery(context.Background(), b.db, delivery.Message{DeliveryID: sms, Channel: broker.SMS, AttemptNo: 1}, time.Now()); err != nil || c.Outcome != delivery.Claimed {
+			t.Errorf("the other claim: %s, %v", c.Outcome, err)
+		}
+	}}
+	w := b.run(quick(), db)
+	select {
+	case <-taken:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the worker did not try to claim the row")
 	}
-	eventually(t, 5*time.Second, "the worker has tried to claim it", func() bool { return db.begins.Load() == 1 })
 	if err := w.stop(); err != nil {
 		t.Error(err)
 	}
