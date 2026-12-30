@@ -194,6 +194,39 @@ func TestAPausedChannelIsWaitedFor(t *testing.T) {
 	}
 }
 
+// The clock is set back while the worker waits, as the one of a virtual
+// machine is now and then, by less than a millisecond. The pause is over when
+// the clock says so, and the row is not asked for before that.
+func TestAClockThatIsSetBackDuringAPause(t *testing.T) {
+	b := start(t)
+	sms, email := b.approve()
+	const back = 300 * time.Millisecond
+	paused := time.Now().Add(800 * time.Millisecond)
+	if err := delivery.PauseChannel(context.Background(), b.db, broker.SMS, paused); err != nil {
+		t.Fatal(err)
+	}
+	b.flush()
+	db := &shaky{DB: b.db}
+	b.run(quick(), db)
+	b.until(email, delivery.Sent)
+	// The clock is set back when the SMS waits already: the claim and the
+	// result of the e-mail have begun a transaction each, and the claim of the
+	// SMS has begun the third.
+	eventually(t, 5*time.Second, "the SMS is being claimed", func() bool { return db.begins.Load() >= 3 })
+	time.Sleep(50 * time.Millisecond)
+	if !time.Now().Before(paused) {
+		t.Fatal("the pause is over already, so the test shows nothing")
+	}
+	b.ahead.Store(int64(-back))
+	b.until(sms, delivery.Sent)
+	if at := b.provider.got(sms)[0].at; at.Before(paused.Add(back)) {
+		t.Errorf("the SMS was called %v before the clock of the worker came to the end of the pause", paused.Add(back).Sub(at))
+	}
+	if n := db.looks.Load(); n != 3 {
+		t.Errorf("the worker looked at the rows %d times, want 3", n)
+	}
+}
+
 // A message that comes before its row is due waits for the rest of the time,
 // and is counted: the broker is meant to hold it.
 func TestAMessageThatComesEarlyWaits(t *testing.T) {
