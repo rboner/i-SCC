@@ -37,17 +37,13 @@ func (s *Server) Load(ctx context.Context) error {
 	return rows.Err()
 }
 
-// until returns the moment up to which a control is on for the channel of a
-// request.
-func (s *Server) until(controls map[string]time.Time, req request) time.Time {
+// left returns how much of an outage or a throttle was left when a request
+// arrived, and nothing when there was none. It is one look: a command can end
+// the control before a second one.
+func (s *Server) left(controls map[string]time.Time, req request) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return controls[req.message.Channel]
-}
-
-// isOn says whether a control was on when a request arrived.
-func (s *Server) isOn(controls map[string]time.Time, req request) bool {
-	return s.until(controls, req).After(req.arrived)
+	return max(0, controls[req.message.Channel].Sub(req.arrived))
 }
 
 // controlRequest is the body of a command: an outage or a throttle for some
