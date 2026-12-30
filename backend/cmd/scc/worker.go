@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/relay"
@@ -27,21 +28,15 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err != nil {
 		return err
 	}
-	need := func(name string) (string, error) {
-		if value := getenv(name); value != "" {
-			return value, nil
-		}
-		return "", fmt.Errorf("%s is not set", name)
-	}
-	databaseURL, err := need("DATABASE_URL")
+	databaseURL, err := setting(getenv, "DATABASE_URL")
 	if err != nil {
 		return err
 	}
-	amqpURL, err := need("AMQP_URL")
+	amqpURL, err := setting(getenv, "AMQP_URL")
 	if err != nil {
 		return err
 	}
-	providerAt, err := need("PROVIDER_URL")
+	providerURL, err := setting(getenv, "PROVIDER_URL")
 	if err != nil {
 		return err
 	}
@@ -55,7 +50,6 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("the database does not answer: %w", err)
 	}
-
 	// Two connections to the broker: one for the consumers and one for the
 	// relay, so that a publish that waits does not hold up an acknowledgement.
 	consuming, err := broker.Dial(amqpURL)
@@ -68,20 +62,11 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 		return fmt.Errorf("connect to the broker: %w", err)
 	}
 	defer within(closeWait, func() { _ = publishing.Close() })
-
-	// Every process that uses the broker declares the queues when it starts.
-	setup, err := consuming.Channel()
-	if err != nil {
-		return fmt.Errorf("open an AMQP channel: %w", err)
-	}
-	if err := broker.Declare(setup); err != nil {
+	if err := declareOn(consuming); err != nil {
 		return err
 	}
-	if err := setup.Close(); err != nil {
-		return fmt.Errorf("close the AMQP channel of the declaration: %w", err)
-	}
 
-	client, err := sender.New(providerAt, sender.Timeout, log)
+	client, err := sender.New(providerURL, sender.Timeout, log)
 	if err != nil {
 		return err
 	}
@@ -93,40 +78,64 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err != nil {
 		return err
 	}
+	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
+	// From a stop on, both halves have the time the calls on their way get,
+	// and a little more.
+	return runTogether(ctx, cfg.Grace+2*time.Second, log,
+		half{"the relay", func(ctx context.Context) error { return outbox.Run(ctx, pool, relay.Idle, log) }},
+		half{"the consumers", consumers.Run},
+	)
+}
 
+// declareOn declares the queues, as every process that uses the broker does
+// when it starts.
+func declareOn(conn *amqp.Connection) error {
+	ch, err := conn.Channel()
+	if err != nil {
+		return fmt.Errorf("open an AMQP channel: %w", err)
+	}
+	if err := broker.Declare(ch); err != nil {
+		return err
+	}
+	if err := ch.Close(); err != nil {
+		return fmt.Errorf("close the AMQP channel of the declaration: %w", err)
+	}
+	return nil
+}
+
+// half is one of the things a worker does at the same time as the other.
+type half struct {
+	name string
+	run  func(context.Context) error
+}
+
+// runTogether runs the halves until ctx ends or one of them ends by itself,
+// and then stops them all. A half that is not back within the grace is left
+// behind: a relay in a write to a broker that does not read, consumers that
+// wait for the broker's answer to their cancelling.
+func runTogether(ctx context.Context, grace time.Duration, log *slog.Logger, halves ...half) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	ended := make(chan error, 2)
-	go func() {
-		if err := outbox.Run(ctx, pool, relay.Idle, log); err != nil {
-			ended <- fmt.Errorf("the relay: %w", err)
-			return
-		}
-		ended <- nil
-	}()
-	go func() {
-		if err := consumers.Run(ctx); err != nil {
-			ended <- fmt.Errorf("the consumers: %w", err)
-			return
-		}
-		ended <- nil
-	}()
-	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
+	ended := make(chan error, len(halves))
+	for _, h := range halves {
+		go func() {
+			err := h.run(ctx)
+			if err != nil {
+				err = fmt.Errorf("%s: %w", h.name, err)
+			}
+			ended <- err
+		}()
+	}
 
-	// Until the worker is told to stop, or one of its halves ends by itself.
 	var first error
-	running := 2
+	running := len(halves)
 	select {
 	case first = <-ended:
 		running--
 	case <-ctx.Done():
 	}
 	stop()
-	// From that moment both halves have the time the calls on their way
-	// get, and a little more. A half that is still not back then is left
-	// behind: a relay in a write to a broker that does not read, consumers
-	// that wait for the broker's answer to their cancelling.
-	deadline := time.After(cfg.Grace + 2*time.Second)
+	deadline := time.After(grace)
 	for running > 0 {
 		select {
 		case err := <-ended:
