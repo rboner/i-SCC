@@ -82,7 +82,7 @@ jq -n --arg model "$MODEL" --arg note "$note" \
   --rawfile contract docs/review-contract.md \
   --rawfile request "$work/request.md" \
   --rawfile diff "$work/diff.patch" \
-  '{model: $model, max_tokens: 16000,
+  '{model: $model, max_tokens: 40000,
     output_config: {effort: "high"},
     fallbacks: "default",
     system: $system,

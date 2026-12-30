@@ -147,7 +147,7 @@ grep -q -x -F "anthropic-version: 2023-06-01" "$FAKE/headers" || fail "the reque
 grep -q -x -F "anthropic-beta: server-side-fallback-2026-07-01" "$FAKE/headers" || fail "the request did not ask for the beta that \"fallbacks\" needs"
 want_printed "::add-mask::JWT-TEST"
 want_printed "::add-mask::ACCESS-TEST"
-want_request '.model == "claude-test" and .max_tokens == 16000 and .fallbacks == "default" and .output_config.effort == "high"'
+want_request '.model == "claude-test" and .max_tokens == 40000 and .fallbacks == "default" and .output_config.effort == "high"'
 want_request '.system | contains("material under review")'
 want_request '.messages[0].content | contains("<review_contract>") and contains("A title with \"quotes\"")
   and contains("A body with $dollar.") and contains("first.go") and contains("second.go")'
