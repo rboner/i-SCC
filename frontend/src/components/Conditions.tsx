@@ -193,7 +193,7 @@ export function Conditions({
           )}
           {changed && wrong && (
             <Typography color="textSecondary" sx={{ alignSelf: 'center' }}>
-              {channels.length === 0 ? 'En az bir kanal seçin.' : 'Boş kalan alanı doldurun.'}
+              {channels.length === 0 ? 'En az bir kanal seçin.' : 'Boş alan kalmamalı, gün ve adet en az 1 olmalı.'}
             </Typography>
           )}
         </Stack>

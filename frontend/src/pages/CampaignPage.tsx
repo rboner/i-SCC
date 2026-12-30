@@ -163,6 +163,9 @@ function DraftCampaign({
   const [asking, setAsking] = useState(wanted || found !== undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  // Why nothing was sent. The campaign can come back with another brief and
+  // without an audience, and then the part that asked is gone with its message.
+  const [refused, setRefused] = useState<unknown>();
   const audience = campaign.audience;
   // The numbers are those of one version of the rule. With no rule there is nobody to count.
   const reach = useLoaded(
@@ -187,6 +190,7 @@ function DraftCampaign({
   const read = (fresh: boolean) => {
     setAsking(true);
     setError(undefined);
+    setRefused(undefined);
     setReading(undefined);
     return finish(readBrief(campaign.id, fresh));
   };
@@ -248,6 +252,7 @@ function DraftCampaign({
           </Box>
         )}
         <Failure error={error} onClose={() => setError(undefined)} />
+        {!(audience && !asking && ruled(audience)) && <Failure error={refused} onClose={() => setRefused(undefined)} />}
         {reading && !asking && <WhatCameOut reading={reading} />}
       </Box>
       {audience && !asking && (
@@ -281,7 +286,10 @@ function DraftCampaign({
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
                 reach={reach.value}
                 onRefused={() => void reach.reload()}
-                onChanged={onChange}
+                onChanged={(why) => {
+                  setRefused(why);
+                  return onChange();
+                }}
                 onApproved={onApproved}
                 onElsewhere={onElsewhere}
               />
@@ -574,8 +582,8 @@ function Approval({
   reach: Reach | undefined;
   /** The customers can be others than when they were counted, and then everybody needs the word. */
   onRefused: () => void;
-  /** What the page shows is not what the campaign has any more. */
-  onChanged: () => Promise<void>;
+  /** What the page shows is not what the campaign has any more, and why nothing was sent. */
+  onChanged: (why: unknown) => Promise<void>;
   onApproved: () => void;
   onElsewhere: () => void;
 }) {
@@ -612,7 +620,7 @@ function Approval({
       setReview(undefined);
       const code = e instanceof ApiError ? e.code : undefined;
       say({ error: e, ...(code === 'everyone' && { asked: true }) });
-      if (code === 'approved' || code === 'moved') await onChanged();
+      if (code === 'approved' || code === 'moved') await onChanged(e);
       else onRefused();
     }
     setBusy(false);
@@ -654,7 +662,7 @@ function Approval({
           campaign={campaign.id}
           review={review}
           onAgain={() => void open()}
-          onEdited={() => void onChanged()}
+          onEdited={(why) => void onChanged(why)}
           onClose={() => setReview(undefined)}
           onApproved={onApproved}
           onElsewhere={onElsewhere}

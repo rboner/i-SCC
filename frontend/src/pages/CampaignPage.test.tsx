@@ -536,6 +536,7 @@ describe('the approval', () => {
     await userEvent.click(await screen.findByRole('checkbox', { name: /^Kitle neredeyse herkes/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Önizle ve onayla' }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Kod' })).toHaveValue('ANKARA30'));
+    // Once, in the place that asked.
     expect(screen.getByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
     expect(await screen.findByRole('checkbox', { name: /^Kitle neredeyse herkes/ })).not.toBeChecked();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -722,6 +723,43 @@ describe('the approval', () => {
     // A new review, and nothing of the old one is ticked.
     await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('checkbox')).not.toBeChecked());
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: '9 SMS gönder' })).toBeDisabled();
+  });
+
+  const anotherBrief = () => {
+    campaign = { ...campaign, brief: 'Başka bir brief', rule: '', version: undefined, audience: undefined, texts: {} };
+  };
+
+  it('of a campaign with another brief still says that nothing was sent', async () => {
+    const difference = { left: [], left_count: 0, joined: [], joined_count: 0, texts: 0 };
+    answers['POST /api/campaigns/1/approve'] = () => {
+      anotherBrief();
+      return Response.json(
+        { error: 'x', code: 'changed', changed: { ...difference, edited: true, everyone: false, everyone_now: false } },
+        { status: 409 },
+      );
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    // This button is there once the campaign without an audience is loaded.
+    const read = await screen.findByRole('button', { name: 'Kitleyi bul', hidden: true });
+    expect(screen.getByText(/hiçbir şey gönderilmedi/)).toBeInTheDocument();
+    // The next reading is another matter.
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 });
+    await userEvent.click(read);
+    expect(await screen.findByText(/Claude cevap vermedi/)).toBeInTheDocument();
+    expect(screen.queryByText(/hiçbir şey gönderilmedi/)).not.toBeInTheDocument();
+  });
+
+  it('of a campaign with another brief says so also before the preview', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      anotherBrief();
+      return Response.json({ error: 'x', code: 'moved' }, { status: 409 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByRole('button', { name: 'Kitleyi bul' })).toBeInTheDocument();
+    expect(screen.getByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
   });
 
   it('of what was saved over shows what is there now, and says when it is not everyone any more', async () => {

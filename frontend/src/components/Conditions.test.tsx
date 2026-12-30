@@ -57,9 +57,14 @@ it('saves another window as one that a person chose', async () => {
   const days = screen.getByRole('textbox', { name: 'Son kaç gün' });
   await userEvent.clear(days);
   expect(save()).toBeDisabled();
-  expect(screen.getByText('Boş kalan alanı doldurun.')).toBeInTheDocument();
+  expect(screen.getByText('Boş alan kalmamalı, gün ve adet en az 1 olmalı.')).toBeInTheDocument();
+  // A field with a 0 is not empty, and is not right either.
+  await userEvent.type(days, '0');
+  expect(save()).toBeDisabled();
+  expect(screen.getByText('Boş alan kalmamalı, gün ve adet en az 1 olmalı.')).toBeInTheDocument();
+  await userEvent.clear(days);
   await userEvent.type(days, '14');
-  expect(screen.queryByText('Boş kalan alanı doldurun.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Boş alan kalmamalı, gün ve adet en az 1 olmalı.')).not.toBeInTheDocument();
   await userEvent.click(save());
   const sent = onSave.mock.calls[0]?.[0].segment.rule?.conditions[1];
   expect(sent).toMatchObject({ id: 'c2', within_days: 14 });
