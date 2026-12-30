@@ -484,7 +484,7 @@ func TestEveryCallIsWrittenDown(t *testing.T) {
 	before := count(t, conn, "select current_segment_version_id::int from campaigns where id = $1", id)
 
 	refused := &reader{answer: llm.Answer{StopReason: llm.Refusal, Refused: "cyber"}}
-	if r, err := campaign.ReadBrief(ctx, conn, refused.asker(), id, true, now); err != nil || r.Outcome != audience.Refused || r.Refused != "cyber" || r.Version != 0 || r.Warnings == nil || r.Channels == nil || r.Phrases == nil {
+	if r, err := campaign.ReadBrief(ctx, conn, refused.asker(), id, true, now); err != nil || r.Outcome != audience.Refused || r.Refused != "cyber" || !r.Current || r.Version != 0 || r.Warnings == nil || r.Channels == nil || r.Phrases == nil {
 		t.Errorf("a refusal: %+v, %v", r, err)
 	}
 	// An answer with a mistake whose correction has it too is shown, and is

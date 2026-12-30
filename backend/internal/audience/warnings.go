@@ -2,6 +2,7 @@ package audience
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
+
+// period is a length of time in a brief: "son 14 gün", "2 haftada".
+var period = regexp.MustCompile(`(?i)\d+ (?:gün|hafta|ay|yıl)`)
 
 // warnings are the checks 6 to 9: what a person should have seen, and what
 // is no reason to stop.
@@ -81,8 +85,12 @@ func warnings(r Reading, brief string) []Warning {
 		}
 		switch {
 		case c.WindowAssumed:
+			why := "Brief süre belirtmiyor"
+			if slices.ContainsFunc(r.Phrases, func(p Phrase) bool { return slices.Contains(p.ConditionIDs, c.ID) && period.MatchString(p.Text) }) {
+				why = "Brief'teki süre kurala geçmedi"
+			}
 			out = append(out, Warning{Kind: AssumedWindow, ConditionID: c.ID, Value: fmt.Sprint(*c.WithinDays),
-				Text: fmt.Sprintf("Brief süre belirtmiyor, sistem %d gün varsaydı", *c.WithinDays)})
+				Text: fmt.Sprintf("%s, sistem %d gün varsaydı", why, *c.WithinDays)})
 		case c.WithinDays != nil:
 			assumed("gün sayısı", int64(*c.WithinDays))
 		}
@@ -95,9 +103,9 @@ func warnings(r Reading, brief string) []Warning {
 	}
 
 	// 9. Two events that look like an abandoned cart and are not one.
-	if segment.HasCartPair(r.Segment.Rule) {
+	if days := segment.CartPairDays(r.Segment.Rule); days > 0 {
 		out = append(out, Warning{Kind: CartPair, Text: "“Sepete ekledi” ile “satın almadı” birlikte: sepeti terk edenlerden farklı kişileri seçer. " +
-			"Daha önce alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok."})
+			fmt.Sprintf("Son %d günde alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok.", days)})
 	}
 	return out
 }
@@ -121,6 +129,10 @@ func Holds(list []string, value string) bool {
 
 // StandsIn says whether a value stands in a text as words of their own.
 func StandsIn(brief, value string) bool { return standsIn(brief, value, false) }
+
+// Mentioned says whether words stand in a text, where they may have one more
+// ending: "ücretsiz kargo" is mentioned in "ücretsiz kargoyla".
+func Mentioned(text, words string) bool { return beginsIn(text, words) }
 
 // beginsIn is StandsIn for words that may have one more ending in the text:
 // "pazar günü" stands in "pazar gününe kadar". "Pazar" does not stand in

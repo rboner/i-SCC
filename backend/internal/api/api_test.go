@@ -471,6 +471,13 @@ func TestABriefIsWrittenAnew(t *testing.T) {
 	if said := b.log.String(); !strings.Contains(said, "529") {
 		t.Errorf("the log does not say what the model answered: %q", said)
 	}
+	// Another try helps against that, and not against a key that is refused.
+	b.expect("a brief for a key that is refused", "PUT", "/api/campaigns/1/brief", `{"brief": "mock:anahtar"}`, http.StatusOK)
+	answer = b.expect("a key that is refused", "POST", "/api/campaigns/1/audience", `{}`, http.StatusBadGateway)
+	b.code(answer, "key_refused")
+	if told, _ := answer["error"].(string); strings.Contains(told, "in a moment") || strings.Contains(told, "401") {
+		t.Errorf("the caller is told %v", answer)
+	}
 	b.expect("another brief", "PUT", "/api/campaigns/1/brief", `{"brief": "İstanbul'daki müşterilere yazalım."}`, http.StatusOK)
 	b.expect("no brief", "PUT", "/api/campaigns/1/brief", `{"brief": ""}`, http.StatusUnprocessableEntity)
 	b.expect("a brief for nobody", "PUT", "/api/campaigns/999/brief", `{"brief": "x"}`, http.StatusNotFound)

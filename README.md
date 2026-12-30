@@ -124,7 +124,7 @@ One function decides about a text of the model, one of a person and one that is 
 - `{{first_name}}` is the one variable. "Değerli müşterimiz" stands in its place for a customer without a first name, and for an address that several customers have.
 - No link, no HTML, no line break in a subject.
 - The system ends every SMS with "SMS iptal: RET yaz 0000" and every e-mail with the link of the shop. The number and the shop are made up.
-- A percentage, an amount or a code that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text.
+- A percentage, an amount, a code or a day that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text. So are an offer without a number, such as "ücretsiz kargo", when the text does not mention it, and a telephone number in the text.
 
 ### Who reads the brief and writes the texts
 
@@ -132,7 +132,7 @@ One function decides about a text of the model, one of a person and one that is 
 
 The mock speaks the same HTTP, so the real client and all the checks run, and it understands nothing. It finds these words:
 
-- a city or a tier of the catalogue, one or several, also with "hariç" behind a city: "Konya ve Adana'da yaşayan müşterilere", "gümüş ya da platin üyelere", "Kayseri'dekiler hariç"
+- a city or a tier of the catalogue, one or several, also with "hariç" or "olmayan" behind them: "Konya ve Adana'da yaşayan müşterilere", "gümüş ya da platin üyelere", "Kayseri'dekiler hariç", "gold olmayan üyelere"
 - "son N gün, hafta ya da ay", "en az N kez" and "hiç" before "alışveriş yapan/yapmayan", "satın alan/almayan", "siteye giren/girmeyen" and "sitemizi ziyaret eden/etmeyen"
 - "sepetini doldurup almayan", "sepetine ürün ekleyip alışveriş yapmayan", "sepetinde ürün bırakan"
 - "N yaş üstü", "N yaş altı", "en fazla N yaşında", "en az N TL harcayan"
@@ -141,7 +141,7 @@ The mock speaks the same HTTP, so the real client and all the checks run, and it
 
 A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used.
 
-`mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
+`mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul`, `mock:anahtar` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, refuse the key, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
 
 Four briefs to try with it. The first is the one of the task, word for word:
 
@@ -316,6 +316,8 @@ The API counts in the database when it is asked, so its numbers are right after 
 - Two people who approve the same review at the same moment are not told apart from one who clicks twice: the second is told that it was done.
 - The rate limit of a worker is exact for the turns it gives and not for the calls: a call follows its turn after the claim, and when one is later than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this.
 - The checks of a brief see whether the model quoted it and used all of it. They do not see a phrase that was put onto the wrong condition. The rule in words is shown for that, and reading it is a weak assurance.
+- An amount in a rule is a whole number of lira. "10.000 TL'den fazla" becomes at least 10,001, so a customer with 10,000.50 is left out.
+- Two conditions of the mock are joined with "all". For two with "ya da" between them it asks.
 - Outside of the phrases, these words of a brief are not reported as unused: ve, veya, ya da, ile, ama, ayrıca, de, da, ki, bu, bir, için, olarak, lütfen, the forms of gönder, yolla, at, ilet, duyur, bildir, haber ver, yap, yaz and tanıt that ask for the campaign, olsun, olan, olanlar, istiyoruz, istiyorum, kampanya, mesaj, and müşteri, kullanıcı and üye in the forms that address them. `smallWords` in `internal/audience` is the list.
 - The API checks nobody: whoever reaches its port can approve a campaign. Compose binds the port to this machine only. That keeps out other machines and not the pages a browser on this machine shows, so a request that changes something is refused when the browser says that it comes from another site, or from another port of this machine. A page that is to use the API therefore has to come from the API's own address, or be named in `internal/api` as a trusted origin; the frontend is not written yet. A browser from before 2023 that sends neither `Sec-Fetch-Site` nor `Origin` is taken for a program. A page whose own name is pointed at this machine after it was loaded is kept out by the names the API answers under, and by nothing else.
 - A readiness check that meets a broker which takes the connection and then says nothing gives up after five seconds, but its connection stays until the client's own limit for the handshake, thirty seconds, is over. The healthcheck asks every five seconds, so a handful of such connections can be open at once.

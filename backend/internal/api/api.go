@@ -19,6 +19,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/content"
+	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/metrics"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -429,6 +430,7 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *campaign.Invalid
 	var noAnswer *campaign.NoAnswer
+	var status *llm.StatusError
 	var changed *campaign.Changed
 	conflict := func(code string) {
 		answer(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": code})
@@ -463,6 +465,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		// under way was given up. That is no fault, and nobody reads the answer.
 		s.log.Info("a request was given up", "method", r.Method, "path", r.URL.Path, "error", r.Context().Err())
 		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the request was given up", "code": "given_up"})
+	case errors.As(err, &noAnswer) && errors.As(err, &status) && (status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden):
+		s.log.Error("Claude does not take the key", "method", r.Method, "path", r.URL.Path, "error", err)
+		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude does not take the key of this server; to try again does not help", "code": "key_refused"})
 	case errors.As(err, &noAnswer):
 		s.log.Error("Claude did not answer", "method", r.Method, "path", r.URL.Path, "error", err)
 		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude did not answer; try again in a moment", "code": "no_answer"})

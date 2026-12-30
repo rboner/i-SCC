@@ -70,6 +70,8 @@ func TestTheVocabulary(t *testing.T) {
 		"Kayseri'dekiler HARİÇ":                            {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
 		"Kayseri DIŞINDAKİ müşterilere":                    {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
 		"Kayseri dışındaki müşterilere":                    {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Gold olmayan üyelere":                             {{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.NotIn, Values: []string{"gold"}}},
+		"Konya'da olmayan müşterilere":                     {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Konya"}}},
 		"Kayseri'dekiler Hariç":                            {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
 		"Son 30 günde alışveriş yapMAYAN müşterilere":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
 		"Son 30 günde satın alma yapanlara":                {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},

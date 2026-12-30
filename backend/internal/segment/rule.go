@@ -338,17 +338,30 @@ func checkWindow(c Condition, bad func(id, kind, format string, args ...any)) Co
 // ago has an abandoned cart, and is not in the pair. The caller warns; the
 // pair is not wrong when the brief names a window of its own for the
 // purchase.
-func HasCartPair(r *Rule) bool {
+func HasCartPair(r *Rule) bool { return CartPairDays(r) > 0 }
+
+// CartPairDays returns the window of the purchase in such a pair: whoever
+// bought in that many days is not in it, whatever they did afterwards. It is
+// 0 when the rule has no pair.
+func CartPairDays(r *Rule) int {
 	if r == nil || r.Match != All {
-		return false
+		return 0
 	}
-	added, notBought := false, false
+	added, days := false, 0
 	for _, c := range r.Conditions {
 		if c.Type != Event {
 			continue
 		}
 		added = added || (c.Event == CartAdd && c.Operator == Happened)
-		notBought = notBought || (c.Event == Purchase && c.Operator == NotHappened)
+		if c.Event == Purchase && c.Operator == NotHappened {
+			days = max(days, DefaultWindowDays)
+			if c.WithinDays != nil {
+				days = *c.WithinDays
+			}
+		}
 	}
-	return added && notBought
+	if !added {
+		return 0
+	}
+	return days
 }

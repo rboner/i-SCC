@@ -195,7 +195,10 @@ func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, no
 	out := Reading{Outcome: result.Outcome, Stored: stored, View: view(result.Reading, now), Refused: result.Refused, Problems: result.Problems}
 	switch result.Outcome {
 	case audience.Refused, audience.Unusable, audience.Failed:
-		return out, nil // there is nothing the campaign could use
+		// There is nothing the campaign could use, and nothing that came too
+		// late for it either.
+		out.Current = true
+		return out, nil
 	}
 
 	err = within(ctx, db, func(tx pgx.Tx) error {

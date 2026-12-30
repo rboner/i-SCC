@@ -75,11 +75,12 @@ func writeText(r Request) Reply {
 // The words that make the mock fail in one of the ways the real API can.
 // They are written into the brief.
 var signals = map[string]Reply{
-	"mock:ret":    {StopReason: "refusal", Refused: "general_harms"},
-	"mock:kesik":  {StopReason: "max_tokens", Text: `{"criteria":[{"source_phrase":"`},
-	"mock:sema":   {StopReason: "schema_enforcement_failed"},
-	"mock:mesgul": {Status: 529},
-	"mock:kopuk":  {Text: `{"criteria":[],"scope":"filtered","rule":null}`, CutAfter: 1},
+	"mock:ret":     {StopReason: "refusal", Refused: "general_harms"},
+	"mock:kesik":   {StopReason: "max_tokens", Text: `{"criteria":[{"source_phrase":"`},
+	"mock:sema":    {StopReason: "schema_enforcement_failed"},
+	"mock:mesgul":  {Status: 529},
+	"mock:anahtar": {Status: 401},
+	"mock:kopuk":   {Text: `{"criteria":[],"scope":"filtered","rule":null}`, CutAfter: 1},
 }
 
 func signal(brief string) (Reply, bool) {
@@ -158,7 +159,7 @@ func everyName(field string) []string {
 func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)(?:['’]\p{L}+)?`
-	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + `` + excluded + `?`),
+	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
 		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
 }
 
@@ -167,7 +168,7 @@ func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 const excluded = `(?: har[iıİI]ç| d[iıİI]ş[iıİI]nda\p{L}*)`
 
 var (
-	excludes            = regexp.MustCompile(`(?i)` + excluded + `$`)
+	excludes            = regexp.MustCompile(`(?i)(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
 	cityWords, cityName = names(catalog.City)
 	tierWords, tierName = names(catalog.LoyaltyTier)
 )
