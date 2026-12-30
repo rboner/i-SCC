@@ -209,6 +209,11 @@ func TestAClockThatIsSetBackDuringAPause(t *testing.T) {
 	db := &shaky{DB: b.db}
 	b.run(quick(), db)
 	b.until(email, delivery.Sent)
+	// The clock is set back when the SMS waits already: the claim and the
+	// result of the e-mail have begun a transaction each, and the claim of the
+	// SMS has begun the third.
+	eventually(t, 5*time.Second, "the SMS is being claimed", func() bool { return db.begins.Load() >= 3 })
+	time.Sleep(50 * time.Millisecond)
 	if !time.Now().Before(paused) {
 		t.Fatal("the pause is over already, so the test shows nothing")
 	}
