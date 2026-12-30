@@ -605,6 +605,20 @@ Of what was only advised: what is wrong with a call is printed before the usage,
 
 Not in this step: the numbers that show a lost message or a full dead letter queue, `make reconcile`, and the tests with two workers and with a broker that is started again.
 
+### 2026-12-30 What the AI review found in the steps below
+
+The review job runs at every push, on each pull request by itself. Its last comments on the pull requests from the mock provider to the eval were read together and are answered in one change on top of the stack, not in each branch: seven branches would each have been merged into the next one. Behaviour that was wrong:
+
+- A phrase whose condition was gone counted as mapped again when a person later gave its old id to any other condition, and the approval no longer stopped for it. An id that a phrase names is never given to another condition now. The two reviewers of that step had found the first half of this, an edit that replaces the condition; the same edit sent twice went past the fix.
+- A correction of the model was refused in three cases in which it was right: it says that a phrase is unsupported because its condition cannot be written; one of two phrases for everyone goes; an open phrase of one word was misquoted. The brief then had to be written anew.
+- A last day or an offer without a number that the brief does not have was not told.
+- The mock read "Kayseri'dekiler HARİÇ" as the people of Kayseri: `(?i)` knows the capitals of ASCII only.
+- The report of the eval did not show marks next to the right one.
+
+And six tests that were missing: the provider started twice, on a database that does not exist yet; controls with a wrong channel or a time below zero; a message that goes stale between the look and the claim; a caller who leaves while a repeat waits; and a filter in the tests of the relay that could take away a confirmation the broker had sent, when the broker confirms two messages at once.
+
+Broken on purpose, each once, and a test failed for that reason: 23 guards, two of them only after a test was added. The filter was tried with a broker that confirms two messages at once: the old one fails, the new one passes.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

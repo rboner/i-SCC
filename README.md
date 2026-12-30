@@ -233,7 +233,7 @@ The three need the stack to run.
 ## Known limits
 
 - The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
-- A rule selects customers. Who of them may be written to, and the numbers per channel, come with the review step.
+- Who of the selected customers may be written to, and the numbers per channel, are in the answer to the approval. To see them before approving comes with the review step.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - The approval is the plain one: it is not bound to a review that the marketer saw, so two people who approve at the same moment are not told apart from one who clicks twice.
 - No test has two workers on one queue yet.
