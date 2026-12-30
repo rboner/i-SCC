@@ -125,6 +125,15 @@ it('lets a number of times be typed anew, and saves none that is empty', async (
   expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled();
 });
 
+it('says nothing about a rule that was not counted', async () => {
+  open();
+  expect(screen.getByText('Bu koşul olmasa 1.200 müşteri daha eklenirdi.')).toBeInTheDocument();
+  await userEvent.click(screen.getAllByRole('button', { name: 'Koşulu çıkar' })[1] as HTMLElement);
+  expect(screen.queryByText(/1\.200 müşteri/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(screen.getByText('Bu koşul olmasa 1.200 müşteri daha eklenirdi.')).toBeInTheDocument();
+});
+
 it('says what the two boxes are for', () => {
   open();
   expect(screen.getByRole('group', { name: 'Kanallar' })).toBeInTheDocument();

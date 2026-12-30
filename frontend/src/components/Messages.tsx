@@ -56,6 +56,7 @@ export function Messages({
   channels,
   waits,
   catalog,
+  onTyped: tell,
   onChange,
 }: {
   campaign: Campaign;
@@ -63,6 +64,8 @@ export function Messages({
   /** A phrase of the brief waits for a decision, and a text for it. */
   waits: boolean;
   catalog: Catalog | undefined;
+  /** Says whether something is typed into a text and not saved. */
+  onTyped: (channel: Channel, is: boolean) => void;
   /** Loads the campaign again, and is over when it is here. */
   onChange: () => Promise<void>;
 }) {
@@ -71,9 +74,13 @@ export function Messages({
   const [asking, setAsking] = useState<Channel[]>();
   // Where somebody has typed something and not saved it.
   const typed = useRef<Partial<Record<Channel, boolean>>>({});
-  const onTyped = useCallback((channel: Channel, is: boolean) => {
-    typed.current[channel] = is;
-  }, []);
+  const onTyped = useCallback(
+    (channel: Channel, is: boolean) => {
+      typed.current[channel] = is;
+      tell(channel, is);
+    },
+    [tell],
+  );
   // The server writes on when the page is closed; only the listening stops.
   const stop = useRef(new AbortController());
   useEffect(() => {
@@ -474,9 +481,21 @@ function Editor({
           </Typography>
         )}
         {changed && (
-          <Button type="submit" variant="outlined" size="small" disabled={saving} sx={{ ml: 'auto' }}>
-            Metni kaydet
-          </Button>
+          <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
+            <Button
+              size="small"
+              disabled={saving}
+              onClick={() => {
+                setSubject(text.subject);
+                setBody(text.body);
+              }}
+            >
+              Vazgeç
+            </Button>
+            <Button type="submit" variant="outlined" size="small" disabled={saving}>
+              Metni kaydet
+            </Button>
+          </Stack>
         )}
       </Stack>
       {catalog && <Preview channel={channel} subject={subject} body={body} text={catalog.text} />}

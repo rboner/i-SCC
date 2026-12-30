@@ -16,6 +16,7 @@ import {
   type Audience,
   type Campaign,
   type Catalog,
+  type Channel,
   CHANNELS,
   type Reach,
   readBrief,
@@ -168,6 +169,15 @@ function DraftCampaign({
     void finish(under ?? readBrief(campaign.id, false));
   }, [wanted, navigate, finish, campaign.id]);
 
+  // What is changed on the page and not saved. A new reading would throw it
+  // away, and an approval would send something else than what is seen here.
+  const [typed, setTyped] = useState<Partial<Record<Channel | 'rule', boolean>>>({});
+  const onTyped = useCallback((what: Channel | 'rule', is: boolean) => {
+    setTyped((t) => ({ ...t, [what]: is }));
+  }, []);
+  const onRuleTyped = useCallback((is: boolean) => onTyped('rule', is), [onTyped]);
+  const unsaved = Object.values(typed).some(Boolean);
+
   const change = async (what: () => Promise<unknown>) => {
     setBusy(true);
     setError(undefined);
@@ -186,6 +196,7 @@ function DraftCampaign({
         <Brief
           campaign={campaign}
           disabled={asking || busy}
+          unsaved={unsaved}
           onRead={() => void read(audience !== undefined)}
           onSave={async (brief) => {
             await api.setBrief(campaign.id, brief);
@@ -209,6 +220,8 @@ function DraftCampaign({
             reach={reach}
             catalog={catalog}
             busy={busy}
+            typed={typed.rule === true}
+            onTyped={onRuleTyped}
             onChange={(what) => void change(what)}
           />
           {ruled(audience) && (
@@ -219,12 +232,14 @@ function DraftCampaign({
                   channels={audience.channels}
                   waits={audience.criteria.some((p) => p.open)}
                   catalog={catalog}
+                  onTyped={onTyped}
                   onChange={onChange}
                 />
               </Box>
               <Approval
                 campaign={campaign}
                 audience={audience}
+                unsaved={unsaved}
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
                 onRefused={() => void reach.reload()}
                 onApproved={onApproved}
@@ -239,14 +254,19 @@ function DraftCampaign({
 
 const ruled = (audience: Audience) => audience.segment.scope === 'everyone' || !!audience.segment.rule;
 
+/** What has to be done before the page may begin again or send. */
+const UNSAVED = 'Önce değişikliği kaydedin ya da vazgeçin.';
+
 function Brief({
   campaign,
   disabled,
+  unsaved,
   onRead,
   onSave,
 }: {
   campaign: Campaign;
   disabled: boolean;
+  unsaved: boolean;
   onRead: () => void;
   onSave: (brief: string) => Promise<void>;
 }) {
@@ -257,13 +277,23 @@ function Brief({
       <>
         <Hidden component="h1">Kampanya {campaign.id}</Hidden>
         <AnnotatedBrief brief={campaign.brief} phrases={campaign.audience?.criteria ?? []} />
-        <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-          <Button size="small" disabled={disabled} onClick={() => setEditing(campaign.brief)}>
+        <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center' }}>
+          <Button size="small" disabled={disabled || unsaved} onClick={() => setEditing(campaign.brief)}>
             Brief&apos;i değiştir
           </Button>
-          <Button size="small" variant={campaign.audience ? 'text' : 'contained'} disabled={disabled} onClick={onRead}>
+          <Button
+            size="small"
+            variant={campaign.audience ? 'text' : 'contained'}
+            disabled={disabled || unsaved}
+            onClick={onRead}
+          >
             {campaign.audience ? 'Yeniden okut' : 'Kitleyi bul'}
           </Button>
+          {unsaved && (
+            <Typography variant="body2" color="textSecondary">
+              {UNSAVED}
+            </Typography>
+          )}
         </Stack>
       </>
     );
@@ -339,6 +369,8 @@ function Who({
   reach: { value: reach, error },
   catalog,
   busy,
+  typed,
+  onTyped,
   onChange,
 }: {
   campaign: Campaign;
@@ -346,12 +378,14 @@ function Who({
   reach: Loaded<Reach | undefined>;
   catalog: Catalog | undefined;
   busy: boolean;
+  /** The rule is changed and not saved. */
+  typed: boolean;
+  onTyped: (is: boolean) => void;
   onChange: (what: () => Promise<unknown>) => void;
 }) {
   const version = campaign.version ?? 0;
   // The version somebody has saved over.
   const [saved, setSaved] = useState<number>();
-  const [typed, setTyped] = useState(false);
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
   // Those about a condition stand next to it.
@@ -412,7 +446,7 @@ function Who({
               catalog={catalog}
               focus={saved !== undefined && saved !== version}
               busy={busy}
-              onTyped={setTyped}
+              onTyped={onTyped}
               onSave={(edit) => {
                 setSaved(version);
                 onChange(() => api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer));
@@ -460,12 +494,14 @@ function Unreachable({ reach }: { reach: NonNullable<Awaited<ReturnType<typeof a
 function Approval({
   campaign,
   audience,
+  unsaved,
   everybody,
   onRefused,
   onApproved,
 }: {
   campaign: Campaign;
   audience: Audience;
+  unsaved: boolean;
   /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
   everybody: boolean;
   /** The customers can be others than when they were counted, and then everybody needs the word. */
@@ -482,7 +518,9 @@ function Approval({
     ? 'Önce karar bekleyen ifadeye karar verin.'
     : missing.length > 0
       ? `Önce ${missing.join(' ve ')} metnini yazdırın.`
-      : undefined;
+      : unsaved
+        ? UNSAVED
+        : undefined;
 
   const open = async () => {
     setBusy(true);

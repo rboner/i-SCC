@@ -72,13 +72,27 @@ afterEach(() => vi.useRealTimers());
 
 const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), waits = false) => {
   const page = render(
-    <Messages campaign={campaign} channels={['sms']} waits={waits} catalog={catalog} onChange={onChange} />,
+    <Messages
+      campaign={campaign}
+      channels={['sms']}
+      waits={waits}
+      catalog={catalog}
+      onTyped={vi.fn()}
+      onChange={onChange}
+    />,
   );
   return {
     onChange,
     again: (next: Campaign) =>
       page.rerender(
-        <Messages campaign={next} channels={['sms']} waits={false} catalog={catalog} onChange={onChange} />,
+        <Messages
+          campaign={next}
+          channels={['sms']}
+          waits={false}
+          catalog={catalog}
+          onTyped={vi.fn()}
+          onChange={onChange}
+        />,
       ),
   };
 };
@@ -194,6 +208,15 @@ it('saves what a person writes, and gives the keyboard back', async () => {
   expect(box()).toHaveFocus();
 });
 
+it('goes back to the text as it was', async () => {
+  show(withText(written({})));
+  const box = screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box, ', selam');
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(box).toHaveValue('Merhaba {{first_name}}');
+  expect(screen.queryByRole('button', { name: 'Metni kaydet' })).not.toBeInTheDocument();
+});
+
 it('can be written by hand before there is a text', async () => {
   show(withText(null));
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'Merhaba');
@@ -252,6 +275,7 @@ it('saves nothing when nothing was changed, and shows the subject with a name', 
       channels={['email']}
       waits={false}
       catalog={catalog}
+      onTyped={vi.fn()}
       onChange={() => Promise.resolve()}
     />,
   );
