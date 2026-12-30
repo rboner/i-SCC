@@ -39,8 +39,9 @@ var (
 	ErrApproved = errors.New("the campaign is approved, and nothing of it can be changed")
 	// ErrEmpty: nobody would get a message.
 	ErrEmpty = errors.New("nobody would get a message: a campaign without a recipient cannot be approved")
-	// ErrEveryone: the audience is every customer, and the approval did not say so.
-	ErrEveryone = errors.New("the audience is every customer: the approval has to say that this is meant")
+	// ErrEveryone: the audience is every customer, and the request for the
+	// review did not say so.
+	ErrEveryone = errors.New("the audience is every customer: the request for the review has to say that this is meant, with \"everyone\": true")
 )
 
 // Invalid is a request that cannot be taken as it is, with what is wrong
@@ -444,11 +445,13 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}, Texts: map[string]ChannelTexts{}}
 	var rule, criteria, offer, warnings, texts []byte
 	var version *int64
-	// What was approved is the audience of the moment of its review.
+	// What was approved is the audience of the moment of its review. A
+	// campaign from before there were reviews has the moment of its rows.
 	var approved *time.Time
 	err := db.QueryRow(ctx,
 		`select c.brief, c.status, s.id, s.rule, s.criteria, s.offer, s.warnings, coalesce(s.channels, '{}'),
-		        (select r.as_of from reviews r where r.campaign_id = c.id and r.approved_at is not null),
+		        coalesce((select r.as_of from reviews r where r.campaign_id = c.id and r.approved_at is not null),
+		                 (select min(d.created_at) from deliveries d where d.campaign_id = c.id)),
 		        coalesce((select jsonb_object_agg(by_channel.channel, by_channel.states)
 		                  from (select by_state.channel, jsonb_object_agg(by_state.state, by_state.n) as states
 		                        from (select d.channel, d.state, count(*) as n from deliveries d

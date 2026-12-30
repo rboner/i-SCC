@@ -111,8 +111,8 @@ type Review struct {
 // it for ReviewLasts. everyone has to be set when the audience is every
 // customer: no sentence of a brief stands in for that word.
 func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Review, error) {
-	// PostgreSQL keeps a moment to the microsecond, and the fingerprint is
-	// made of the moment that is read back.
+	// PostgreSQL keeps a moment to the microsecond, and the approval works
+	// with the moment that it reads back.
 	r := Review{AsOf: now.Truncate(time.Microsecond), ExpiresAt: now.Add(ReviewLasts).Truncate(time.Microsecond)}
 	err := within(ctx, db, func(tx pgx.Tx) error {
 		c, err := locked(ctx, tx, id)
@@ -210,16 +210,15 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 
 		p, err := prepare(ctx, tx, c, asOf)
 		edited := !sameVersion(c.segment, versions.segment) || versions.sms != nil && !sameVersion(c.sms, versions.sms) || versions.email != nil && !sameVersion(c.email, versions.email)
-		if err != nil {
+		if err != nil && !p.complete {
 			var wrong *Invalid
 			if edited && errors.As(err, &wrong) {
 				return &Changed{Edited: true, Left: []Person{}, Joined: []Person{}}
 			}
-			if !errors.Is(err, ErrEmpty) {
-				return err
-			}
-			// Nobody is left. That is a difference like any other one.
+			return err
 		}
+		// Nobody is left, or a text has become too long for somebody. That is
+		// a difference like any other one, and is told like one.
 		if err != nil || p.fingerprint(c) != fingerprint {
 			return changed(ctx, tx, before, p.who(), edited)
 		}
@@ -289,6 +288,9 @@ type prepared struct {
 	counts     map[string]Counts
 	recipients []delivery.Recipient
 	names      []string // of the recipients, to greet with
+	// complete is set when the recipients are all there. An error next to it
+	// is about them: there is nobody, or a text does not fit one of them.
+	complete bool
 }
 
 // prepare works out what a campaign would send, with what its customers had
@@ -362,6 +364,7 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 	if err != nil {
 		return p, fmt.Errorf("work out the audience of campaign %d: %w", c.id, err)
 	}
+	var unfit error
 	for _, channel := range reading.Channels {
 		counts, chosen, err := reach(ctx, tx, channel, ids)
 		if err != nil {
@@ -370,8 +373,10 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 		p.counts[channel] = counts
 		// Once more, for the people of this moment: somebody with a longer
 		// name may have come to the audience since the text was written.
-		if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil {
-			return p, err
+		// The people are gathered all the same: an approval says who has
+		// changed, and not only that a text does not fit any more.
+		if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil && unfit == nil {
+			unfit = err
 		}
 		for _, one := range chosen {
 			subject, body := content.Render(texts[channel], one.name)
@@ -379,10 +384,11 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 			p.names = append(p.names, one.name)
 		}
 	}
+	p.complete = true
 	if len(p.recipients) == 0 {
 		return p, ErrEmpty
 	}
-	return p, nil
+	return p, unfit
 }
 
 func channelName(channel string) string {
