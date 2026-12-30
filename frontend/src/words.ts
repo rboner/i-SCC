@@ -1,11 +1,11 @@
-// The words of the page, and how numbers and times are written in Turkish.
-
-import { ApiError, type Campaign, type Channel, type Role, type State } from './api';
+import { ApiError, type Audience, type Campaign, type Channel, type Role, type State } from './api';
 
 const numbers = new Intl.NumberFormat('tr-TR');
+
 export const count = (n: number) => numbers.format(n);
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR');
+
 export const day = (iso: string) =>
   new Date(iso).toLocaleString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
@@ -98,3 +98,9 @@ export const EXAMPLES: { name: string; brief: string }[] = [
   { name: 'Herkes', brief: 'Bütün müşterilere %10 indirim, kod HERKES10.' },
   { name: 'Küçük kitle', brief: "Eskişehir'deki platin üyelere 250 TL indirim, kod ESK250." },
 ];
+
+/** Whether an audience has a rule to run, or is every customer. */
+export const ruled = (audience: Audience) => audience.segment.scope === 'everyone' || !!audience.segment.rule;
+
+/** What has to be done before the page may begin again or send. */
+export const UNSAVED = 'Önce değişikliği kaydedin ya da vazgeçin.';

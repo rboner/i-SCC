@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
-	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
@@ -44,63 +43,84 @@ func Check(ctx context.Context, db segment.Beginner, briefs []Brief) (Checked, e
 	out := Checked{apart: map[string][]int64{}}
 	names := map[string]bool{}
 	for _, b := range briefs {
-		bad := func(format string, args ...any) {
-			out.Problems = append(out.Problems, b.Name+": "+fmt.Sprintf(format, args...))
-		}
 		if names[b.Name] {
-			bad("the name is there twice")
+			out.bad(b, "the name is there twice")
 		}
 		names[b.Name] = true
-		b.fits(known, bad)
+		b.fits(known, func(format string, args ...any) { out.bad(b, format, args...) })
 		if b.Reference == nil || b.Table != Answerable {
 			continue
 		}
-		if b.Reference.Rule == nil {
-			bad("its rule is empty")
-			continue
-		}
-		if _, problems := segment.Check(*b.Reference); len(problems) > 0 {
-			bad("the rule language refuses its rule: %v", problems)
-			continue
-		}
-		selected, err := segment.Audience(ctx, db, *b.Reference, AsOf)
+		right, err := out.checkRule(ctx, db, b)
 		if err != nil {
-			return out, fmt.Errorf("run the rule of %s: %w", b.Name, err)
+			return out, err
 		}
-		if !slices.Equal(selected, b.Customers) {
-			bad("its rule selects %v, and its brief means %v", selected, b.Customers)
+		if !right {
 			continue // every neighbour would be measured against the wrong people
 		}
-		list := neighbours(*b.Reference)
-		if len(list) == 0 {
-			bad("its rule has no neighbour")
-		}
-		seen := map[string]bool{}
-		for _, n := range list {
-			seen[n.what] = true
-			out.Neighbours++
-			selected, err := segment.Audience(ctx, db, n.segment, AsOf)
-			if err != nil {
-				return out, fmt.Errorf("run a neighbour of the rule of %s: %w", b.Name, err)
-			}
-			apart := difference(selected, b.Customers)
-			out.apart[b.Name+": "+n.what] = apart
-			switch listed := b.Same[n.what] != ""; {
-			case listed && len(apart) > 0:
-				bad("%q is listed as meaning the same, and customers %v tell it from the rule", n.what, apart)
-			case listed:
-				out.Same++
-			case len(apart) == 0:
-				bad("%q selects %v too, so nothing tells it from the rule", n.what, b.Customers)
-			}
-		}
-		for what := range b.Same {
-			if !seen[what] {
-				bad("%q is listed as meaning the same, and is no neighbour", what)
-			}
+		if err := out.checkNeighbours(ctx, db, b); err != nil {
+			return out, err
 		}
 	}
 	return out, nil
+}
+
+func (out *Checked) bad(b Brief, format string, args ...any) {
+	out.Problems = append(out.Problems, b.Name+": "+fmt.Sprintf(format, args...))
+}
+
+// checkRule says whether the rule written by hand selects whom the brief means.
+func (out *Checked) checkRule(ctx context.Context, db segment.Beginner, b Brief) (right bool, err error) {
+	if b.Reference.Rule == nil {
+		out.bad(b, "its rule is empty")
+		return false, nil
+	}
+	if _, problems := segment.Check(*b.Reference); len(problems) > 0 {
+		out.bad(b, "the rule language refuses its rule: %v", problems)
+		return false, nil
+	}
+	selected, err := segment.Audience(ctx, db, *b.Reference, AsOf)
+	if err != nil {
+		return false, fmt.Errorf("run the rule of %s: %w", b.Name, err)
+	}
+	if !slices.Equal(selected, b.Customers) {
+		out.bad(b, "its rule selects %v, and its brief means %v", selected, b.Customers)
+		return false, nil
+	}
+	return true, nil
+}
+
+// checkNeighbours looks for customers that tell each neighbour from the rule.
+func (out *Checked) checkNeighbours(ctx context.Context, db segment.Beginner, b Brief) error {
+	list := neighbours(*b.Reference)
+	if len(list) == 0 {
+		out.bad(b, "its rule has no neighbour")
+	}
+	seen := map[string]bool{}
+	for _, n := range list {
+		seen[n.what] = true
+		out.Neighbours++
+		selected, err := segment.Audience(ctx, db, n.segment, AsOf)
+		if err != nil {
+			return fmt.Errorf("run a neighbour of the rule of %s: %w", b.Name, err)
+		}
+		apart := difference(selected, b.Customers)
+		out.apart[b.Name+": "+n.what] = apart
+		switch listed := b.Same[n.what] != ""; {
+		case listed && len(apart) > 0:
+			out.bad(b, "%q is listed as meaning the same, and customers %v tell it from the rule", n.what, apart)
+		case listed:
+			out.Same++
+		case len(apart) == 0:
+			out.bad(b, "%q selects %v too, so nothing tells it from the rule", n.what, b.Customers)
+		}
+	}
+	for what := range b.Same {
+		if !seen[what] {
+			out.bad(b, "%q is listed as meaning the same, and is no neighbour", what)
+		}
+	}
+	return nil
 }
 
 // fits says what in a case does not go with its brief: it has to have what
@@ -129,171 +149,46 @@ func (b Brief) fits(known map[int64]bool, bad func(format string, args ...any)) 
 	}
 	switch b.Table {
 	case Answerable:
-		if len(b.Customers) == 0 || b.Reference == nil || b.Flag != nil {
-			bad("it is answerable, and needs customers and a rule, and nothing to mark")
-		}
-		for _, id := range b.Customers {
-			if !known[id] {
-				bad("it expects customer %d, who does not exist", id)
-			}
-		}
+		b.fitsAnswerable(known, bad)
 	case Flagged:
-		if b.Flag == nil || len(b.Customers) != 0 || b.Reference != nil || b.Tolerated != "" {
-			bad("it is to be marked, and needs only what to mark")
-			return
-		}
-		in("text to mark", b.Flag.Within)
-		if b.Flag.Core == "" || !strings.Contains(b.Flag.Within, b.Flag.Core) {
-			bad("%q is not inside %q", b.Flag.Core, b.Flag.Within)
-		}
-		// A mark on the whole brief is no mark.
-		if len(b.Flag.Within) >= len(b.Brief) {
-			bad("a mark on the whole brief would be right")
-		}
-		if len(b.Flag.Verdicts) == 0 {
-			bad("no verdict is right")
-		}
-		for _, verdict := range b.Flag.Verdicts {
-			if verdict != "unsupported" && verdict != "unclear" {
-				bad("%q does not mark anything", verdict)
-			}
-		}
+		b.fitsFlagged(bad)
 	default:
 		bad("it is in no table: %q", b.Table)
 	}
 }
 
-// difference returns the ids that are in one of the two lists only.
-func difference(a, b []int64) []int64 {
-	var apart []int64
-	for _, id := range a {
-		if !slices.Contains(b, id) {
-			apart = append(apart, id)
+func (b Brief) fitsAnswerable(known map[int64]bool, bad func(format string, args ...any)) {
+	if len(b.Customers) == 0 || b.Reference == nil || b.Flag != nil {
+		bad("it is answerable, and needs customers and a rule, and nothing to mark")
+	}
+	for _, id := range b.Customers {
+		if !known[id] {
+			bad("it expects customer %d, who does not exist", id)
 		}
 	}
-	for _, id := range b {
-		if !slices.Contains(a, id) {
-			apart = append(apart, id)
-		}
-	}
-	return apart
 }
 
-type neighbour struct {
-	what    string
-	segment segment.Segment
-}
-
-// neighbours returns the rules that are one step away from a rule: a
-// condition left out or turned around, a window or a bound moved by one, at
-// least for at most, all for any, another value, another event, and for an
-// abandoned cart the pair of conditions that looks like one, and the half of
-// it that says nothing about buying. Only what the rule language accepts is
-// returned.
-func neighbours(s segment.Segment) []neighbour {
-	var out []neighbour
-	add := func(what string, change func(r *segment.Rule)) {
-		n := clone(s)
-		change(n.Rule)
-		if _, problems := segment.Check(n); len(problems) == 0 {
-			out = append(out, neighbour{what, n})
+func (b Brief) fitsFlagged(bad func(format string, args ...any)) {
+	if b.Flag == nil || len(b.Customers) != 0 || b.Reference != nil || b.Tolerated != "" {
+		bad("it is to be marked, and needs only what to mark")
+		return
+	}
+	if b.Flag.Within != "" && !strings.Contains(b.Brief, b.Flag.Within) {
+		bad("the text to mark %q is not in the brief", b.Flag.Within)
+	}
+	if b.Flag.Core == "" || !strings.Contains(b.Flag.Within, b.Flag.Core) {
+		bad("%q is not inside %q", b.Flag.Core, b.Flag.Within)
+	}
+	// A mark on the whole brief is no mark.
+	if len(b.Flag.Within) >= len(b.Brief) {
+		bad("a mark on the whole brief would be right")
+	}
+	if len(b.Flag.Verdicts) == 0 {
+		bad("no verdict is right")
+	}
+	for _, verdict := range b.Flag.Verdicts {
+		if verdict != "unsupported" && verdict != "unclear" {
+			bad("%q does not mark anything", verdict)
 		}
 	}
-	if len(s.Rule.Conditions) > 1 {
-		add("the other match", func(r *segment.Rule) {
-			r.Match = map[segment.Match]segment.Match{segment.All: segment.Any, segment.Any: segment.All}[r.Match]
-		})
-	}
-	for i, c := range s.Rule.Conditions {
-		at := func(what string, change func(c *segment.Condition)) {
-			add(c.ID+", "+what, func(r *segment.Rule) { change(&r.Conditions[i]) })
-		}
-		// The only condition of a rule cannot be left out: that would be
-		// everyone, and Check refuses it.
-		add(c.ID+", left out", func(r *segment.Rule) { r.Conditions = slices.Delete(r.Conditions, i, i+1) })
-
-		switch c.Type {
-		case segment.Attribute:
-			at("turned around", func(c *segment.Condition) {
-				c.Operator = map[string]string{segment.In: segment.NotIn, segment.NotIn: segment.In}[c.Operator]
-			})
-			for j, value := range c.Values {
-				at("without "+value, func(c *segment.Condition) { c.Values = slices.Delete(c.Values, j, j+1) })
-				for _, other := range catalog.Values(c.Field) {
-					if !slices.Contains(c.Values, other) {
-						at(other+" for "+value, func(c *segment.Condition) { c.Values[j] = other })
-					}
-				}
-			}
-		case segment.Number:
-			swapped := map[string]string{segment.AtLeast: segment.AtMost, segment.AtMost: segment.AtLeast}[c.Operator]
-			at("the other bound", func(c *segment.Condition) { c.Operator = swapped })
-			at("turned around", func(c *segment.Condition) {
-				value := *c.Value - 1
-				if c.Operator == segment.AtMost {
-					value = *c.Value + 1
-				}
-				c.Operator, c.Value = swapped, &value
-			})
-			for _, step := range []int64{-1, 1} {
-				at(fmt.Sprintf("%+d", step), func(c *segment.Condition) { value := *c.Value + step; c.Value = &value })
-			}
-		case segment.Event:
-			at("turned around", func(c *segment.Condition) {
-				c.Operator = map[string]string{segment.Happened: segment.NotHappened, segment.NotHappened: segment.Happened}[c.Operator]
-				c.MinCount = nil
-			})
-			for _, event := range []string{segment.Visit, segment.CartAdd, segment.Purchase} {
-				if event != c.Event {
-					at(event+" for "+c.Event, func(c *segment.Condition) {
-						if c.Event = event; event == segment.Visit {
-							c.Category = "" // a visit has none
-						}
-					})
-				}
-			}
-			if c.Operator == segment.Happened {
-				count := 1
-				if c.MinCount != nil {
-					count = *c.MinCount
-				}
-				for _, step := range []int{-1, 1} {
-					at(fmt.Sprintf("count %+d", step), func(c *segment.Condition) { n := count + step; c.MinCount = &n })
-				}
-			}
-			if c.Category != "" {
-				at("without its category", func(c *segment.Condition) { c.Category = "" })
-				for _, other := range catalog.Categories {
-					if other != c.Category {
-						at(other+" for "+c.Category, func(c *segment.Condition) { c.Category = other })
-					}
-				}
-			}
-		case segment.CartAbandoned:
-			at("only the cart", func(c *segment.Condition) {
-				*c = segment.Condition{ID: c.ID, Type: segment.Event, Event: segment.CartAdd, Operator: segment.Happened, WithinDays: c.WithinDays}
-			})
-			add(c.ID+", the pair that looks like it", func(r *segment.Rule) {
-				r.Conditions = append(slices.Delete(r.Conditions, i, i+1),
-					segment.Condition{ID: "added", Type: segment.Event, Event: segment.CartAdd, Operator: segment.Happened, WithinDays: c.WithinDays},
-					segment.Condition{ID: "not bought", Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: c.WithinDays})
-			})
-		}
-		if c.WithinDays != nil {
-			for _, step := range []int{-1, 1} {
-				at(fmt.Sprintf("window %+d", step), func(c *segment.Condition) { days := *c.WithinDays + step; c.WithinDays = &days })
-			}
-		}
-	}
-	return out
-}
-
-// clone copies a segment deep enough for one of its conditions to be changed.
-func clone(s segment.Segment) segment.Segment {
-	r := *s.Rule
-	r.Conditions = slices.Clone(r.Conditions)
-	for i := range r.Conditions {
-		r.Conditions[i].Values = slices.Clone(r.Conditions[i].Values)
-	}
-	return segment.Segment{Scope: s.Scope, Rule: &r}
 }

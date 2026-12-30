@@ -1,7 +1,6 @@
 package audience
 
 import (
-	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -9,61 +8,6 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
-
-// written is an answer as the model writes it, built from the parts a test
-// is about.
-func written(t *testing.T, scope, rule string, phrases ...Phrase) answer {
-	t.Helper()
-	for i := range phrases {
-		if phrases[i].Verdict == "" {
-			phrases[i].Verdict = Mapped
-		}
-		if phrases[i].Role == "" {
-			phrases[i].Role = RoleAudience
-		}
-		if phrases[i].ConditionIDs == nil {
-			phrases[i].ConditionIDs = []string{}
-		}
-	}
-	criteria, err := json.Marshal(phrases)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := decode(`{"criteria":` + string(criteria) + `,"scope":"` + scope + `","rule":` + rule + `,"channels":["email","sms"],"offer":{"discount":null,"code":null,"ends":null}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
-}
-
-func all(conditions ...string) string {
-	return `{"match":"all","conditions":[` + strings.Join(conditions, ",") + `]}`
-}
-
-const (
-	konya   = `{"id":"c1","type":"attribute","field":"city","operator":"in","values":["Konya"]}`
-	silver  = `{"id":"c2","type":"attribute","field":"loyalty_tier","operator":"in","values":["silver"]}`
-	bought  = `{"id":"c3","type":"event","event":"purchase","operator":"happened","within_days":20,"min_count":3,"category":null}`
-	notSoon = `{"id":"c4","type":"event","event":"purchase","operator":"not_happened","within_days":null,"min_count":null,"category":null}`
-)
-
-func p(text string, ids ...string) Phrase { return Phrase{Text: text, ConditionIDs: ids} }
-
-func codesOf(faults []Fault) []string {
-	var out []string
-	for _, f := range faults {
-		out = append(out, f.Code)
-	}
-	return out
-}
-
-func kinds(warnings []Warning) []string {
-	var out []string
-	for _, w := range warnings {
-		out = append(out, w.Kind)
-	}
-	return out
-}
 
 // An answer that is in order has no fault, and its channels are in the
 // order of the rest of the code.

@@ -29,9 +29,9 @@ func redrive(ctx context.Context, getenv func(string) string, out io.Writer, arg
 	if err != nil {
 		return err
 	}
-	amqpURL := getenv("AMQP_URL")
-	if amqpURL == "" {
-		return errors.New("AMQP_URL is not set")
+	amqpURL, err := setting(getenv, "AMQP_URL")
+	if err != nil {
+		return err
 	}
 	return withDatabase(ctx, getenv, func(conn *pgx.Conn) error {
 		back, err := delivery.Redrive(ctx, conn, id, time.Now())
