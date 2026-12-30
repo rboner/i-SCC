@@ -14,13 +14,15 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/relay"
 	"github.com/rboner/i-SCC/backend/internal/sender"
+	"github.com/rboner/i-SCC/backend/internal/sweeper"
 	"github.com/rboner/i-SCC/backend/internal/worker"
 )
 
-// serveWorker runs the two halves of a worker until it is told to stop: the
-// relay, which moves the outbox into the broker, and the consumers, which
-// call the provider. When one of the two cannot go on, the other is stopped
-// too, and the command ends with the error. Compose starts it again.
+// serveWorker runs the parts of a worker until it is told to stop: the relay,
+// which moves the outbox into the broker, the consumers, which call the
+// provider, and the sweeper. When the relay or the consumers cannot go on,
+// the others are stopped too, and the command ends with the error. Compose
+// starts it again.
 func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	log := slog.New(slog.NewTextHandler(out, nil))
 	cfg, err := workerConfig(getenv)
@@ -96,7 +98,11 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	ended := make(chan error, 2)
+	ended := make(chan error, 3)
+	go func() {
+		sweeper.Sweeper{DB: pool, Backoff: cfg.Backoff, Log: log}.Run(ctx)
+		ended <- nil
+	}()
 	go func() {
 		if err := outbox.Run(ctx, pool, relay.Idle, log); err != nil {
 			ended <- fmt.Errorf("the relay: %w", err)
@@ -113,17 +119,17 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	}()
 	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
 
-	// Until the worker is told to stop, or one of its halves ends by itself.
+	// Until the worker is told to stop, or one of its parts ends by itself.
 	var first error
-	running := 2
+	running := 3
 	select {
 	case first = <-ended:
 		running--
 	case <-ctx.Done():
 	}
 	stop()
-	// From that moment both halves have the time the calls on their way
-	// get, and a little more. A half that is still not back then is left
+	// From that moment every part has the time the calls on their way
+	// get, and a little more. One that is still not back then is left
 	// behind: a relay in a write to a broker that does not read, consumers
 	// that wait for the broker's answer to their cancelling.
 	deadline := time.After(cfg.Grace + 2*time.Second)
@@ -133,7 +139,7 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 			first = errors.Join(first, err)
 			running--
 		case <-deadline:
-			log.Warn("the worker ends although one of its halves has not stopped")
+			log.Warn("the worker ends although one of its parts has not stopped")
 			return first
 		}
 	}
