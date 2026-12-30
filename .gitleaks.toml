@@ -1,6 +1,6 @@
 # Secret scan configuration, read by scripts/secret-scan.sh.
 # The commit hook, `make check` and CI all scan with this one file.
-# An allowlist entry needs a DECISIONS.md entry that says why.
+# An allowlist entry needs a docs/decision-log.md entry that says why.
 
 [extend]
 useDefault = true

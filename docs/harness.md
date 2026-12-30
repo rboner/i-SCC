@@ -13,7 +13,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 5. The developer reads the replies and decides on each blocking finding, as `docs/triage.md` says. Only then is code changed.
 6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
 7. CI runs `make check` and `make audit`. For a pull request from a branch of this repository, a second workflow asks Claude for a review by the same contract and posts it as comments.
-8. A choice that had an alternative, or a mistake an agent made, gets an entry in `DECISIONS.md`.
+8. A choice that had an alternative, or a mistake an agent made, gets an entry in `docs/decision-log.md`.
 
 ## Files
 

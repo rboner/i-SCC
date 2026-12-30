@@ -1,6 +1,6 @@
 # Provider contract
 
-**Draft, written by the agent.** Section 15 of the plan reserves this document for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`DECISIONS.md`, "From step 2 on"). The developer has not read it yet. The rules are those of section 11 of `docs/design-plan.md`, "Sağlayıcı sözleşmesi"; what the agent added is marked as such.
+**Draft, written by the agent.** Section 15 of the plan reserves this document for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`docs/decision-log.md`, "From step 2 on"). The developer has not read it yet. The rules are those of section 11 of `docs/design-plan.md`, "Sağlayıcı sözleşmesi"; what the agent added is marked as such.
 
 The provider is the third party that takes an SMS or an e-mail and delivers it. In this project it is a mock that we write ourselves, with a database of its own. The sending code may rely on what stands here and on nothing else about the provider.
 

@@ -5,7 +5,7 @@
 #
 # The PostgreSQL password and RabbitMQ's guest user are development defaults.
 # They protect nothing and are not meant to: PostgreSQL publishes no port, and
-# RabbitMQ only its management UI, on 127.0.0.1. DECISIONS.md has the reason.
+# RabbitMQ only its management UI, on 127.0.0.1. docs/decision-log.md has the reason.
 
 services:
   postgres:

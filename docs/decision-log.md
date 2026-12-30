@@ -1,0 +1,930 @@
+# Decision log
+
+Every choice of this project that had an alternative, with its date: what was decided, why, and what else was considered. Agent mistakes are in their own section at the end. `DECISIONS.md` has the ones that shape the project, on two pages. Until 2026-12-30 this file was `DECISIONS.md`; where an entry says "this file", it means this one.
+
+## Harness
+
+The working rules and check tools were prepared on 2026-12-23, before the case started, in the commits up to the tag `harness-prep` (commit `51016e0`). The full record of that work is in that commit: `git show 51016e0:DECISIONS.md` prints 36 decisions and 14 agent mistakes, each with its reason. What still holds:
+
+- Secret scan: gitleaks 8.30.1 from a pinned Docker image, in the commit hook and in `make check`. It fails when the scanner read nothing.
+- No toolchain on the host: Go, the Go linter and Node run from Docker images pinned by digest.
+- Backend checks: `gofmt`, `go vet`, the tests with the race detector, golangci-lint. `make audit` runs govulncheck.
+- Frontend checks: `npm ci`, then the project's own `format:check`, `lint`, `typecheck` and `test` scripts, on Node 22.
+- Review: three read-only reviewer agents and one contract.
+- Deny list for agents: env and key files, `--no-verify`, `reset --hard`, `clean`, `rm -rf`. `git push` was on it until 2026-12-29; the entry below says what changed.
+- Commit hook through `core.hooksPath`, installed by `make hooks`.
+
+## Decisions
+
+### 2026-12-29 The harness is cut down for the case
+
+The case brief asks for `make test` with nothing but Docker on the machine, and prefers little and correct documentation to much. The developer answered twelve questions, one decision each:
+
+- `make test` is added and `make check` stays as the development command. Alternative: one command for both.
+- The settings check uses a text search of the `deny` list, so the host needs no `jq`. Cost: it does not notice broken JSON.
+- The self-test of the check scripts is not kept in the tree. Cost: a changed script has no test here. Alternative: a shortened self-test.
+- Findings are decided by the developer in the session. There are no per-change record files. Reason: the raw session records are handed in anyway, and the brief wants to see the developer's own judgement there.
+- All three reviewers stay. The developer chose this against the recommendation to drop the Vue reviewer, which had found nothing extra in its test runs.
+- `docs/dependencies.md` requires a line only for pinned images and tools. Packages are covered by the lockfile and `make audit`.
+- This file starts new, with the short summary above.
+- The CI workflow stays and has to be made green after the first push. The tag `harness-prep` has to be pushed by name: a branch push does not send it.
+- An AI review job in CI is still wanted. The developer chose this against the recommendation to drop it. The entry below is that job.
+- The project repository starts from this repository's history, so the preparation is visible with its real dates. Alternatives: one import commit with a link to a public practice repository, or the same without a link.
+- The five rules from the preparation stay in `CLAUDE.md` as working rules. The hazards list of this project starts empty.
+- The harness is described in `docs/harness.md`, and `README.md` is for the product.
+
+Also on that day: `make test` no longer needs git, because the two area scripts find the repository from their own location.
+
+The review of the cut reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch before it went into `main`.
+
+### 2026-12-29 The frontend is React with Material UI
+
+The developer decided to build the frontend with React and Material UI. The case brief, read again on that day, says "Frontend Vue.js" and names neither. The agent pointed this out, and the developer confirmed the choice. Alternative: Vue.js, which the brief names.
+
+Added later on that day: the official case mail allows React and leaves the choice of frontend to the candidate, and where the mail and the case page differ, the mail counts. So React does not depart from what was asked. This is recorded from the developer's word and from section 21 of `docs/design-plan.md`; the mail is not in the repository, and the agent that wrote this paragraph has not read it.
+
+The Vue reviewer is replaced by a React reviewer, `.claude/agents/react-reviewer.md`. Its list was written from the documentation of that day: React 19.3.1 and Material UI 9.6.0, the newest versions in the npm registry, with react.dev and mui.com for the rules and for what version 9 removed. The frontend check needs no change: it runs the project's own four npm scripts, whatever the framework.
+
+### 2026-12-29 An AI review job in CI
+
+The developer chose an API key as the credential. It is the repository secret `ANTHROPIC_API_KEY`, which the developer adds. Alternatives: an OAuth token of a Claude subscription, or workload identity federation, which stores no key. On 2026-12-30 the developer replaced the key by workload identity and the action by one API request; the end of this entry says where the job stands.
+
+The developer named no spending limit, so the agent chose the rest. Each line is open to change:
+
+- Its own workflow file, `.github/workflows/ai-review.yml`, so the key is never in the environment of `make check`.
+- The workflow token instead of the Claude GitHub app: nothing to install and no `id-token` permission. Cost: the comments come from `github-actions[bot]`.
+- Model `claude-opus-5-6`. Alternative: `claude-sonnet-5-6`, which costs less per token.
+- Per run: 20 turns, 10 minutes, and a new push cancels the review that is still running. This caps one run, not a month.
+- A review on every push to a pull request. Alternative: only when it is opened, to pay once per pull request.
+- `--permission-mode default` with a tool list, so a call that no rule covers is denied. The action's default, auto mode, may pass other calls.
+- The session gets the title and the description of the pull request in a file and is told not to read the comments, because anyone can comment on a public repository. `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is on, so the key is not in the environment of the commands the session runs.
+- The checkout is the head of the branch, not its merge with `main`, so that line numbers match the diff.
+- Forks and drafts are skipped, and the job is not a required check.
+
+The review of this job reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch.
+
+The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a second after the session started, and the log hid why. What followed was done by the developer with the session that wrote the plan, in pull requests #5, #7 and #8, and their descriptions give the reasons. This entry only says where the job stands now, so that it does not contradict the workflow:
+
+- #5 installed bubblewrap and socat, which the scrub setting needs, printed the reason of a failed session, and replaced the stored key by workload identity: the job shows the Claude API GitHub's identity token for the run and gets a short-lived access token for a service account. The four ids it needs are repository variables, not secrets. The reason then printed was the API's answer 400, "Credit balance is too low".
+- #7 replaced Claude Code by one request to the Messages API without tools. By its description the monthly API credit of the plan pays for such a request and not for Claude Code. The reviewer gets the review contract, the title and description of the pull request, and the diff, cut off at 600,000 bytes; it cannot open a file, run a command or post, and the job posts its reply as one comment. So the lines above about turns, the permission mode, the tool list and the scrub setting no longer apply, the job does have the `id-token` permission now, which the line on the workflow token says it does not need, and the installation of #5 is gone again. The price: the reviewer no longer reads the code around the diff.
+- The job ran to the end for the first time on #7, where it reviewed its own pull request.
+- #8 added a step to `docs/triage.md`: the comment of a finding is marked as resolved when its fix is pushed.
+
+For a few minutes `step-1` had a step of its own for the installation (`3d67e41`), written at the same time as #5 and replaced by a merge of #5. The agent of this session also recorded a cause for the failures before a run had shown one; that is under "Agent mistakes".
+
+### 2026-12-29 The services, the queues and three proofs
+
+The first product step. The developer had decided on Go, PostgreSQL, RabbitMQ 4.4.2 with three queues per channel, and the client `amqp091-go`. The agent chose the rest, and each line is open to change:
+
+- PostgreSQL 18.7. Docker Hub also has 19.0, the first release of its line and without a patch release yet; nothing planned needs it. Alternative: 19.0.
+- The PostgreSQL password and RabbitMQ's `guest` user stand in `compose.yaml` as plain text, because the stack has to start without a `.env`. They protect nothing: PostgreSQL publishes no port, RabbitMQ only its management UI on 127.0.0.1. Alternatives: no password at all (`trust`), which the image's documentation advises against and which would make a second database user meaningless; or values in `.env`.
+- `make test` starts a RabbitMQ of its own from the service in `compose.yaml`, under a compose project name of its own and without a host port, and removes it with its data. So the image is pinned in one place, the tests meet the settings that `docker compose up` runs, and a running development stack is not touched. Alternatives: `docker run` in the script with a second pin; a container library inside the tests, which needs the Docker socket there; the tests against the development stack, whose queues they would purge.
+- A broker test fails without a broker. It does not skip: a skipped test looks like a passed one.
+- The hygiene check also reads the images of compose files. Without that, the two new pins would be the only ones that need no line in `docs/dependencies.md`.
+- Numbers in a queue's arguments are `int32` and the delivery time is `int64`, never a Go `int`: the client writes an `int` as a 32-bit field and cuts a larger value without an error (`write.go` of v1.17.0).
+- The Go module is named after the repository, `github.com/rboner/i-SCC/backend`. Alternative: a short local name.
+
+What the three proofs showed on RabbitMQ 4.4.2, in `backend/internal/broker/broker_test.go`:
+
+1. A message published with a delivery time three seconds ahead, to a quorum queue with a single active consumer, arrived after that time. Fifteen messages delayed by 500 ms arrived between 5 and 12 ms after their time, none before it. Fifteen messages do not show that none ever does: the entry of 2026-12-30 on the audit says what was seen later. So the waiting can stay in the broker, and the fallback, in which the relay holds the outbox row until it is due, is not needed.
+2. A message that a consumer rejected reached the dead-letter queue of its channel.
+3. The delivery time arrived at the consumer as an `int64`. Written as a Go `int` it arrived as a negative `int32`, at once.
+
+Broken on purpose, each once: without the two dead-letter arguments of the work queues, the exchange and the routing key, proof 2 fails (with only `x-dead-letter-exchange` removed the broker refuses the queue, `routing_key_but_no_dlx_defined`, and every test fails in `Declare`); with an `int` delivery time proofs 1 and 3 fail; without `TEST_AMQP_URL` all four tests fail; a classic queue is refused by the broker, because the other arguments only exist for quorum queues. At first no test caught a queue without `x-single-active-consumer`, without `x-max-length`, without `x-delivery-limit` (either kind of queue), or without `x-dead-letter-strategy` and `x-overflow`.
+
+The review reported two blocking findings, and a run confirmed both. The developer accepted both, and they were fixed on the same branch:
+
+- The untested arguments, reported by both reviewers. A test now declares every exchange and queue again with the designed arguments written out in the test, and the broker refuses a declaration that differs in one of them. Each of the arguments above was removed or changed once more, and the test failed each time, as it did for an exchange that was not durable. It shows that an argument is set, not what it does. Alternative, from the other reviewer: compare the Go tables with literals, without the broker.
+- Two overlapping `make test` runs removed each other's broker. It took three decisions, and the two mistakes on the way are under "Agent mistakes" below. First the script stopped when a test broker existed already. The review of that fix found that the check does not hold while the image is being pulled. The agent recommended a pull before the check, and the developer accepted it; the agent then showed by a run that it cannot work. The developer chose a compose project per run, named `scc-test-<pid>`: runs share no broker, network or broker data and can go at the same time. They still share the cache volumes of the Go tools. Cost: a killed run leaves its broker running, and later runs only name it. Alternatives: a lock held as a container name, which Docker gives out once, with one run at a time; or the limit written down and no change.
+
+### 2026-12-29 `git push` moves from denied to asked, and then to no rule
+
+The developer moved `Bash(git push *)` in `.claude/settings.json` from `deny` to `ask`, so the app asks the developer before a push that an agent starts with a command beginning `git push`. The rule came from the practice repository, which had no remote; the log of the preparation gives that as its reason and says that the rule has to move to `ask` once there is a remote (`git show 51016e0:DECISIONS.md`, "Deny list"). This repository has one, and the first pull request needs three pushes. The developer made the edit: an agent may not loosen its own permissions, also when asked to. Cost: an agent can now start a push, and what stops a wrong one is the developer reading the prompt. `CLAUDE.md` says what an agent may push. Alternative: keep the rule and push by hand.
+
+Later on that day, after the three pushes, the developer said that the app had asked before each of them and that it should not ask any more, and removed the `ask` list from the file. The settings of this repository now have no rule for `git push`: the app decides by its own defaults and by the permission mode of the session. No rule is not permission. By the app's documentation a shell command that no rule covers still needs approval in a session in the default mode, and only an `allow` rule takes that prompt away. So the app may ask again; the developer has not added an `allow` rule. What stops a wrong push is the line in `CLAUDE.md`, and it stops an agent that reads it, nothing else. A push with `--force` is not denied by a setting either; the plan and `CLAUDE.md` forbid it. Alternatives: keep `ask`; an `allow` rule; a `deny` rule for `--force`; branch protection on GitHub, which holds for people too, and which GitHub offers for this repository only once it is public.
+
+### 2026-12-29 Every document stays in English
+
+The plan had `README.md` and this file in Turkish, because the brief is Turkish. Asked on that day, the developer first chose a mix and then English for everything. Alternative: those two files in Turkish.
+
+One file is in Turkish: the design plan, `docs/design-plan.md`. The developer decided that it goes into the repository as it was written, with a note above it that says where it comes from and that it is not kept up to date. The agent had recommended that, because the sessions refer to the plan by section and a reader of their records could not follow them without it. Alternatives: leave it outside the repository, or translate it.
+
+### 2026-12-29 From step 2 on: one pull request per step, and no stop after each step
+
+The task for step 1 asked the agent to stop after every step and wait for the developer. After step 1 the developer asked for a pull request per step, opened ready for review and never as a draft, and for the work to go on without a stop unless something is critical: what is open is settled in the review of the pull request. The agent still runs the reviewer agents before it opens a pull request and posts their replies there unchanged. A blocking finding still waits for the developer's decision, as `CLAUDE.md` says; the agent goes on with the next step in the meantime. For step 2 the agent went further and prepared the fixes before that decision: the entry on the schema says how, and that the developer has not confirmed it. Alternative: the stop after every step, as before.
+
+On 2026-12-30 the developer said it again, before leaving the session for the night: "aşırı kritik bir şey olmadıkça devam et devam edebildiğin kadar, zaten mergelerken tekrar üstünden geçeceğiz plandan sapmalar yada öngöremediğimiz durumları sonra tartışırız". In English: go on as far as you can unless something is extremely critical; we go over it again when merging; what departs from the plan, and what nobody foresaw, is discussed later. So fixes for findings keep coming as pull requests of their own before a decision, and the developer decides by merging or not. `docs/triage.md` and `CLAUDE.md` still say that the decision comes first. The agent has not changed them: they are the developer's rules, and the developer has not asked for that change in this session. A stop still happens for what `CLAUDE.md` lists under "Stop and ask".
+
+The plan (section 15) says that the developer writes the provider contract, the state machine of a delivery and the list of guard tests before any agent writes delivery code, and the task of this session told the agent to stop and ask for them. The agent said so, and the developer answered, the same night: "sen plana göre uygun bir şekilde yaz ben gerekirse düzeltirim sabah durma devam et gidebildiğin kadar gitmen önemli yeterli bir review pipelına var plana karşı bir şeyler çıkmadıkça planı bitirip sonra problemleri çözebiliriz". In English: write them as the plan has them, I correct them in the morning if needed; do not stop, getting as far as possible matters, there is enough of a review pipeline; unless something goes against the plan, finish the plan and solve the problems afterwards. So the agent writes the three as drafts from sections 11 and 14 of the plan and marks them as drafts that the developer has not read yet. This departs from section 15 of the plan, by the developer's decision. Alternative: wait for the developer, and lose the night.
+
+### 2026-12-29 The schema, its migrations and the normal form of addresses
+
+The second step. The plan fixes the tables and their columns (`docs/design-plan.md`, section 6); the agent chose the rest, and each line is open to change:
+
+- The schema is a set of SQL files, embedded in the binary and applied by about a hundred lines of own code, `store.Migrate`. Reason: the plan wants hand-written SQL and no ORM, and the code is small enough to explain. Alternatives: a migration library such as golang-migrate or goose, one more dependency.
+- `Migrate` takes an advisory lock, because several processes will start at once; applies a file and its record in one transaction; and stops when the database's past does not match the build: a changed file, a missing file, or a new file that sorts before an applied one. Cost: an applied file can never be edited, only followed by a new one.
+- Eight of the plan's eleven tables. `deliveries`, `outbox` and `channel_state` are left out, because their states are the delivery state machine, which the developer writes before any sending code. Alternative: all eleven now, from the plan's list of states.
+- The database refuses what the code must not write, where one line of SQL can say it: an address that does not have the shape of its normal form, a channel, status or origin that does not exist, a second approved review for a campaign. The address checks are a second net and hold less than the code: a Turkish number without its country code, `5321110001`, passes them. It does not enforce that segment versions are only added and that a content version changes once; that stays with the code. Alternative: triggers.
+- `channel_reach` gives a reason, `no_address` or `no_consent`, or nothing. Consent belongs to an address on a channel, so two customers who share a phone number share its consent; no row means no consent.
+- The normal form of an e-mail address is trimmed and lower case; of a phone number, digits only, starting with the country code. A Turkish mobile number written without its country code gets it. Any other number has to come with its country code. Limit: a foreign number of exactly ten digits that starts with 5 is not stable under a second normalisation.
+- `customers.id` comes from the seed. Nothing else creates a customer.
+- No process calls `Migrate` yet: `docker compose up` starts an empty database, and the schema is applied in the tests. The call comes with the first binary.
+- The client is `pgx` v5, as the plan says. The tests run against the PostgreSQL that `make test` starts, and every test begins by emptying it.
+
+Broken on purpose, each once, and a test failed for that reason: `Migrate` doing nothing; no comparison of checksums; no transaction around a file and its record; a missing consent row counting as consent; no unique index for the approved review; no check on the e-mail form; a phone number that never gets its country code; an e-mail address that keeps its capitals; the tests without `TEST_DATABASE_URL`; a PostgreSQL that never becomes healthy.
+
+The two reviewers read the step before its pull request was opened and reported six different faults. A run confirmed each of them. The fixes were put up as a pull request of their own on top of the step, one commit per finding, for the developer to decide:
+
+- `Phone` kept the 0 in "+90 (0532) ...", so one phone became two addresses. It now removes a 0 between the country code 90 and the number.
+- The address checks of the database accepted `05321110002` and an e-mail address with a newline at the end. They now ask for 8 to 15 digits that do not start with 0, and for a lower-case address with one @ and no space. The first migration was edited in place for that: it had been applied nowhere but in tests.
+- `Email` accepted a no-break space inside an address. It now refuses every kind of space.
+- The migration lock stayed with the connection when the caller's context ended before the unlock. The unlock now has a context that the caller cannot end.
+- No test failed without the migration lock. Two tests do now: one in which another connection holds the lock, one in which six connections migrate an empty database at the same moment.
+- Nine checks of the first migration had no test. Each has a row now that the database has to refuse.
+
+The fixes were reviewed as a change of their own. Both reviewers found that the fix for the address checks had taken the test away from another check: the row for a channel that does not exist carried a phone number, which the new address check refuses as well, and every check violation has the same code. They also found three limits of the new checks without a row. Both were confirmed by a run and corrected in the same pull request.
+
+This departs from `docs/triage.md` and from the "Review" section of `CLAUDE.md`, which say that no code is changed for a finding before the developer has decided on it. The agent wrote the fixes first and put them up for the decision, in a pull request that changes nothing until it is merged. Its reason was the developer's instruction not to stop unless something is critical and to settle things in review. That instruction does not name the triage rule, so this is the agent's reading, and a reviewer pointed that out. The developer has to confirm or reject it; until then the rule in `CLAUDE.md` stands as written.
+
+### 2026-12-30 The seed, the catalogue, the first binary and its image
+
+The third step. The plan asks for 5,000 made-up customers from a fixed start, events that follow the day of the seed, shared phones, missing names and cities, long names, and one audience of about 300 per channel that needs only attributes (`docs/design-plan.md`, section 6). The agent chose the rest, and each line is open to change:
+
+- The values of the catalogue, which `README.md` lists. Cities and categories are stored under their Turkish names, loyalty tiers and languages under short English keys. Synonyms and spellings are left for the step that reads them, the rules. Alternative: Turkish names for the tiers too.
+- The customers do not depend on the day of the seed, only the events do: birth dates and consent dates are counted from 2026-12-29. So two people who seed on different days have the same customers.
+- The shares of cities, tiers and consent are set so that the small audience, silver members in Ankara and İzmir, reaches about 300 addresses per channel: 295 by SMS and 332 by e-mail in a run. A test holds it between 250 and 350.
+- The seed writes every address through the package `address` and stops with a panic if that package refuses one: such an address is a fault in the seed's own code, not in its input.
+- One binary, `scc`, whose first argument chooses what it does, as the plan says. `migrate` and `seed` are two commands, and `compose.yaml` runs them as two services that exit, one after the other. Alternative: the API migrates when it starts. The image has no shell, so one service cannot run two commands.
+- The image is built from the pinned Go image into an empty one: the binary, no certificates, no time zone data. Both are added when code needs them. The hygiene check reads the base images of a Dockerfile, so the pin there cannot differ from the documented one.
+- Every test that needs PostgreSQL gets a database of its own, created and dropped by `internal/testdb`. Reason: the tests of different packages run at the same time. Alternative: run the packages one after another.
+- `docker compose up --wait` ends with an error at this stage, because `seed` exits and nothing depends on it. It is written down as a limit and goes away with the first service that depends on the seed.
+- `.env.example` is unchanged. The binary reads one new variable, `DATABASE_URL`, and `compose.yaml` sets it; it is not a value a person puts into `.env`.
+
+Broken on purpose, each once, and a test failed for that reason: a seed that depends on the clock; a seed that runs again on a full database; events that do not follow the day; fewer silver members; no shared phones; a phone stored without its country code; no long names; a `seed` command that does nothing; an unknown command that is accepted; no check for `DATABASE_URL`. For the hygiene check: a Dockerfile with another digest, and one with a tag and no digest.
+
+The two reviewers read the step before its pull request was opened and reported four blocking and two advisory findings. A run confirmed each. The fixes are a pull request of their own on top of the step, one commit per finding, for the developer to decide; what the entry on the schema says about the triage order holds here too.
+
+- The three cart groups were not what their comments said: a customer of a group could get a purchase on a random day, and in a seeded database 282 of 775 customers with a cart event had one after it. The tests for two of the groups passed without those groups. A customer of a group now has only the events of the group and visits, the events have a generator of their own, and a test counts each case and requires that every customer with a cart event is in exactly one.
+- No test failed without the lock of the seed, and none when a failure of `scc` exited with 0. Both have the test the Go reviewer wrote.
+- The hygiene check did not see `FROM node AS node` or a lower-case `from`. It reads a Dockerfile line by line now. The older fault that this uncovered is under "Agent mistakes".
+- A second `docker compose up` ran the old binary after the source had changed. The two services are built on every start now.
+- 1,212 customers had spent less in all than their own purchases add up to. The spend now includes what the customer paid in the events.
+
+### 2026-12-30 An audit of steps 1 and 2
+
+The session that wrote the plan had steps 1 and 2 audited and sent this session what was still open, with the developer's words that this session is to handle it. Each point was a claim until a run here confirmed it. The letters and numbers are those of that message. The fixes are a pull request of their own on top of the stack, for the developer to decide; what the entry on the schema says about the triage order holds here too.
+
+- B1, confirmed. The health check of the broker ran as root. With 0.15 CPUs the broker stopped after 40 seconds: the check came before the broker had written its cookie file, root wrote the file, and the broker could not read it (`eacces`, `BOOT FAILED`). The check now runs as the broker's user through `gosu`, with a timeout of 30 seconds; the same broker is healthy after about 100 seconds. Alternative: a `start_period`, which only stops failures from counting and still runs the check.
+- B2, not confirmed, and the check is not changed. Proof 1 fails when a delayed message arrives at all before its time. The auditor saw one of about eighty arrive 25 ms early and did not see it again in 55 more. Here 120 deliveries with a delay of 3 seconds arrived between 1.3 and 431 ms after their time, half of them within 8 ms, and none before it. The broker releases a message by its own clock and the test reads another one, so a message can be early by some milliseconds where a clock is being corrected. The auditor proposes to allow 200 ms; a delivery time sent as `int` arrives 3 seconds early and would still fail. That weakens the proof, and by `docs/triage.md` the finding is unclear, so the developer decides it. What did change: the test logs how long after its time the message came. `go test -v` shows that line; `make test` shows it only when the test fails, so a run that passes leaves no number.
+- B3, confirmed. A HUP ended `scripts/check-backend.sh` under dash without its clean-up, and the test services stayed. The script now traps HUP; after one, nothing is left.
+- B4, confirmed: the sentence in the entry on the services said less than what was removed in that run. It is corrected above.
+- B5: the README named no version of Docker Compose. The reference of Compose and the release notes that were read give no version for the tag `!reset`, so the README says which version was used here, and the script now fails with a line of its own when the tag was not applied or the file cannot be read. Both cases were tried.
+- C1 and C3, confirmed. `Phone` dropped every character that is not an ASCII digit, so a number with a digit missing, one too many, an extension, or a digit of another script was stored as another number, and one input changed when it was normalised twice. It now passes over separators only and wants exactly twelve digits of a Turkish number. `Email` accepted NUL, which PostgreSQL does not store, other control characters, a zero-width space and bytes that are not UTF-8.
+- C2, confirmed, and C5. Four things had no test that failed without them: the `+` of a number, its shortest length, the primary key of `channel_consents`, and the order in which new migration files are applied. Each has one now and was broken once. A test that waits for the migration lock ends after 30 seconds instead of waiting for Go's ten minutes, and `go test` has a limit of 3 minutes.
+- C4, confirmed, and changed after the review of these fixes. `212 123 45 67` was kept as `2121234567`. At first this was left alone, because a rule against it makes `Phone` refuse some of its own results. The Go reviewer then showed the same fault where it costs more: a mobile number without its 0 and with a digit missing or one too many, `532 123 45 6`, was kept as a number of another country. Now a number without a `+` has to be a Turkish one, in one of the four ways it is written: `0090 …`, `90 …`, `05 …` or `5 …`. `00` is taken for Turkey's own code only, and after a `+` the country code does not start with 0. The price: `Phone` is for what a person wrote. A stored number of another country is refused when it is passed again, so the test of stable normal forms holds for Turkish numbers only. One kind is not refused: ten digits that start with 5, such as `5351234567` from `+53 5123 4567`, come back as a Turkish mobile number. So a stored value must never be passed to `Phone` again. Alternative: a normal form with `+`, which changes the checks of the database and every stored number.
+- C6 and the two gaps of the plan are not about code of these steps. The database accepts a review that names the segment of another campaign, a failed e-mail text in the place of the SMS text, and the approval of a review whose time is over; the plan does not ask the database to refuse them, so the approval step has to. "The current review of a campaign" has no definition yet. The audience query has no read-only database role yet. They are open for the steps that build the audience query and the approval. The three points of C6 are candidates for the list of guard tests, which the agent drafts now; the entry on going on without a stop says why.
+
+The two reviewers read these fixes and reported four faults, each confirmed by a run and fixed in the same pull request. Two zeros after the country code together with a missing digit still passed, `+90 00532 123 45 6`: the length was right again. `(+90) 532 123 45 67`, a correct number, was refused, because only a `+` as the very first character counted; so were a number with an en dash and one copied with direction marks. The mistyped mobile number is under C4. And the log line of proof 1 does not show when the test passes, which this entry had claimed.
+
+After pull request #7 the AI review job read every pull request of the stack. Most of what it reported on the lower ones is fixed further up, and a note under each of its comments says where. One gap was new: no row tested the parts of the e-mail pattern of the database, two `@` and nothing before or after it. Six rows do now, and with the pattern loosened all six fail. Two of its findings wait for the developer: a test for the check scripts, which the developer cut on 2026-12-29, and a check that every service that is built has `pull_policy: build`. On this pull request it also found that `00532 123 45 67`, a mobile number with one 0 too many, was kept as a number of the country with the code 53. A rule for that one case followed, and the next review found the cases next to it: `+00532 123 45 67` and `00532 123 45 6`. So the rule is one of principle now and no longer a list of cases: without a `+`, only the four Turkish spellings. The price is that `0044 20 7946 0958` is refused; a number of another country needs its `+`.
+
+### 2026-12-30 The rule language of an audience
+
+Section 7 of the plan fixes the language: one level, four types of condition, at most 15 conditions, "everyone" as a scope of its own. What the plan leaves open, the agent chose. Each line is open to change:
+
+- One condition type with a word for its kind, as the model will write it in JSON, and a check that refuses every field the kind does not have. Alternative: a Go type per kind, which the compiler would check and which needs its own JSON reading.
+- `Check` returns the rule in the form the rest works with, and a list of problems of two kinds. A value outside the catalogue is its own kind, because the plan treats it differently: it is not sent back to the model for repair. `Compile` runs `Check` itself and refuses a rule with a problem, so nothing can compile a rule that was not checked.
+- A catalogue value is found in another case, without its Turkish letters, and under a few other names; the check writes the catalogue's spelling into the rule. The version of the catalogue is 2. A label that only could mean a value, like "sadık müşteri", is deliberately no name: the plan wants the model to report it as unclear. Alternative: exact match only, which would refuse "Istanbul".
+- "The last N days" are whole days in Turkey, and the first of them is included: 30 days back from 30 December starts at 00:00 on 30 November. Alternative: N times 24 hours back from the moment of the count, which a screen cannot show as a date. An event after the moment of the count does not count.
+- The days are counted with a fixed offset of three hours, which is what Turkey has had all year since 2016. So the binary needs no zone data, and a test compares the offset with the zone database of the test image. Alternative, and the first choice: the zone by its name with Go's zone data compiled in. It was dropped after the review: the image has no zone files, the binary would fail on the first rule if the import were lost, and no test could notice, because the test image has the files.
+- An abandoned cart ends with a purchase at or after the last addition, also one in the same second. Alternative: only after it.
+- `not_happened` takes no `min_count`, and `cart_abandoned` takes no category; both are refused, not ignored. A window has at most 365 days, an age at most 120 years, a count at most 1,000: the agent's numbers, only to keep nonsense out.
+- The audience query runs as the role `scc_audience_reader`: `set local role`, the query, and then the transaction is undone, and the change of role with it. On a connection that is a transaction of its own; inside a transaction of the caller, as an approval will be, it is a savepoint. The plan says `RESET ROLE` in that place. That goes back to the role of the connection, and not to one the caller had set for itself, so the rollback is used: the query only reads, and nothing is lost by undoing it. This departs from the words of the plan and keeps what they are for: the role is given back right after the query, before anything is written. The second migration creates the role and lets it read `customers` and `customer_events`. A role belongs to the whole server, so the migration accepts that it exists already. Without that, 22 tests failed in one run: 25 times with "role already exists", and twice with the error of the unique index, when two databases made the role at the same moment. The migration takes both as "the role is there". In `compose.yaml` the application's user owns the tables and may become any role. A user with fewer rights would need a grant, and the README says so.
+- The Turkish sentence is written from the rule by fixed phrases, one line per condition. It says what nobody asked for: the assumed window, that a bound is included, that a customer without a city is in no list, and what an abandoned cart is.
+
+Not in this step: the numbers per channel, which need consent and come with the review; the nine checks of the model's answer, of which only the warning for the pair "added to the cart" and "did not buy" has its function here; and the prompt.
+
+Broken on purpose, each once, and a test failed for that reason: a window that leaves out its first moment, is counted in UTC days, or counts an event after the count; an abandoned cart that ignores a purchase in the second of the last addition, or ends with any purchase in the window; an age counted on the UTC day; `at_most` read as `at_least`; `min_count` and the category ignored; `any` joined like `all`; `not_in` read as `in`; a query that does not become the reader role; a reader role that may read the consent, or write; a value outside the catalogue that passes the check; the Turkish letters not folded. The last one first passed: no row had an i without a dot. It has one now. After the review also: `language` reading the column of the tier; a purchase after the count ending an abandoned cart; the role not given back; an offset of two hours; a count above its limit; a visit worded as a purchase, no addition to the cart worded as no visit, and Turkish without its name; a separate mark kept.
+
+Nothing here measures whether a marketer understands the sentence.
+
+The two reviewers read the step before its pull request was opened. A run confirmed what they reported, and it is fixed in the same pull request:
+
+- No test ran a rule on `language`, so a wrong column would have selected the wrong people unnoticed. No test had a purchase after the moment of the count for an abandoned cart. Three phrases of the sentence were read by no test. Most refusals of a field that a kind of condition does not have were untested: 21 lines, and each of them now fails a test when it is removed.
+- A city written with a letter and a separate mark, which is what lower case makes of "İstanbul" in some programs, was not found. Such a mark is dropped now.
+- `Audience` committed the transaction it had begun, which on a caller's open transaction would have been the caller's. It takes a connection or a transaction now, and giving the role back got a test: without it the caller's transaction goes on as `scc_audience_reader` and cannot write.
+- The README said that the time zones are compiled into the binary. They were not: `cmd/scc` does not use the package yet. The fixed offset above came out of this.
+
+The AI review of the pull request then found two more things. The folding of ğ, ü, ö, ç and â had no test; it has one. And `reset role` gave back the role of the connection, not the caller's own; the rollback above came out of this, with a test in which the caller has a role of its own.
+
+Open, for the step that reads the answer of the model: a writer of a new rule can set the mark of an assumed window together with 30 days, and the sentence then says that nobody named the window. The answer of the model has to be read without that mark.
+
+### 2026-12-30 The provider contract, the states of a delivery and the guard tests, as drafts
+
+Section 15 of the plan reserves three documents for the developer, to be written before any agent writes sending code. The developer asked the agent to write them from the plan and to go on; the entry "From step 2 on" has the words. They are `docs/provider-contract.md`, `docs/delivery-states.md` and `docs/guard-tests.md`. Each says at its top that it is a draft by the agent which the developer has not read.
+
+- They restate sections 11 and 14 of the plan in English and add nothing to the design. Where the plan leaves something open that the code will need, the document has a last section that names it as the agent's addition or reading: the shape of the HTTP request and of its answers, the words in the provider's record, how the six calls are counted, and which further guards could join the three the plan names.
+- The sending code is written against these three files. A correction by the developer is made in the file first and in the code after it.
+- Alternative: no documents, and the code written from the plan directly. Then the developer would have nothing short to correct, and the plan's rule would be dropped and not only delegated.
+
+### 2026-12-30 The mock provider
+
+Written against `docs/provider-contract.md`, which is still a draft. The agent's choices, each open to change:
+
+- A PostgreSQL server of its own, the service `provider-db`, with its own user. Section 5 of the plan says that the provider has a database and a user of its own and that the application cannot write to its record. The first version had the database on the application's server, where every service connects as the superuser, so that sentence was not true; the reviewer found it. On a second server the application's user does not exist: a login with the application's name and password is refused. Alternatives: a plain user for the application on one server, which touches the migrations, the reader role and how the tests connect; or a schema in the application's database, which puts the record into the hands of the code it is to check. The price is one more container.
+- The provider still creates its database when the server it is given does not have it, as the server of the tests does not.
+- A pool of connections, `pgxpool`, because requests are answered at the same time. It is part of pgx and brings two modules that pgx itself requires: `github.com/jackc/puddle/v2` and `golang.org/x/sync`. The commit message has the five points for both.
+- The limit is a list of the moments of the last acceptances for each channel, in memory. A restart empties it. A request is compared with the moments within a second on both sides of its own, and a moment is kept for two seconds, because requests that overlap reach the limit in another order than they arrived. A request that turns out to be a repeat gives its room back. Alternative: counting in the database, which is one more query for every request.
+- Inside the third step of the contract the order is: a throttle, an injected fault, the provider's own limit. The contract does not order these three.
+- An injected retryable error is a 500 and an outage a 503, so that the two can be told apart in a log; the sender treats both alike.
+- An outage or a throttle is switched on over HTTP and kept in the provider's database, so that it outlives a restart. `make outage` runs the binary inside the provider's container, because the image has no shell and no curl; the healthcheck of the container is the binary as well. Nobody is checked: the provider publishes no port.
+- A lost answer writes the first bytes of an answer and then closes the connection, after the key is stored. A connection that closes without a byte makes Go's own client send the request again, and the sender would not see the loss. A mixed `Retry-After` takes turns between the two forms.
+- The line of the record is written before the answer waits, and without the sender's context, so a sender that gives up is recorded all the same. `Retry-After` is counted from the moment of the answer, so that a date has not passed after a slow answer; a date is rounded up, but not past the 60 seconds.
+- An outage or a throttle lasts a day at most. A larger number of seconds is refused: past what a duration can hold, its end would lie in the past and the command would report a success that did nothing.
+- `compose.yaml` passes the settings of the mock through from the environment of `docker compose up`. Their names belong into `.env.example` as well; the agent's settings do not let it edit that file, so that is left to the developer.
+- The default rates of the faults are the agent's numbers; the README lists them. `PROVIDER_FAULTS=off` is for the tests of the sending path that want none.
+- Asked to stop, the provider gives open requests five seconds and then cuts off what is left, and that is no failure. The first version returned the error of the shutdown. `make check` caught it once: a connection on which no request had come kept the server waiting past the five seconds, and the command ended with an error. A test now holds such a connection open.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: the key looked at before the outage; an answer in an outage that waits; a second that starts at each full second; a key that is there taken again; the subject left out of what a message is; the parts of a message run together; a date rounded down; no upper bound for the wait; a throttle before the key; a lost answer that is answered; a restart that forgets an outage; a refused request that keeps its key.
+
+A run of the stack: the provider is healthy, a message is `accepted` and then `replayed`, both get 503 in an outage, a throttle of an hour answers 429 with `Retry-After: 60`, and a key that was accepted before still gets its 200 in the throttle.
+
+The two reviewers read the step before its pull request was opened, and a run confirmed what they reported. Fixed in the same pull request: the limit was passed when a request that arrived earlier reached it later; a request that turned out to be a repeat kept its room, so the provider refused before it had accepted a hundred; a request whose sender gave up during a slow answer was missing from the record; a lost answer on a connection that had been used before was hidden, because Go's client sent the request again by itself; the date of a `Retry-After` had passed after a slow answer and could lie past the 60 seconds; an unreadable request got 400 in an outage; a very long outage was accepted and never began; `NaN` was read as a rate; and the slow answer, the spread of the delay and every valid setting had no test. Each fix has a test that fails without it. The reviewer's last finding, that the application could write to the provider's record, is what moved the provider to a server of its own; a run showed the application's login refused there.
+
+The AI review of the pull request then found more, and each was confirmed by a run and fixed. A request that reached the limit more than a second behind a later one could no longer be checked against the moments around it; it is refused now. A value that PostgreSQL cannot store as text, a NUL or bytes that are not UTF-8, made the record fail with a 500; it is a 400 now, with a cleaned line in the record. An outage did not come first for a body with one field of the wrong kind. `PROVIDER_FAULTS=off` forgot how long a slow answer takes. Rates of a 429, a retryable and a permanent error that add up to more than 1 are refused, because one roll of the dice decides between them. And two behaviours had no test: the second look at the key after a refusal by the limit, and going on when the sender gives up while the database is busy.
+
+A third AI review, of the fixes, found two more, and a run confirmed both. A key of some thousand bytes that do not compress passed every check and then could not be written, into the keys or into the record, because PostgreSQL does not index a text of that size: a 500 on every try, for a request that can never succeed, and no line in the record. A key has 255 bytes at most now, a longer one is a 400, and the record keeps its first 255 bytes. And the branch that makes a conflict out of another message under a key that is being accepted at that moment had no test: the test of a conflict was sequential, and the tests with two requests at once sent the same message twice.
+
+A fourth found three more, again confirmed by a run each. Bytes that are not UTF-8 inside the body went through: Go's decoder replaces each with the same sign and says nothing, so the provider accepted the message, and a second request with another such byte under the same key was a `replayed` where a conflict was due. The body is read first now and checked before it is decoded. The promise that an answer may finish when the provider is told to stop had no test: the only test of the stop held a connection without a request, which a provider that cuts everything off satisfies too. And giving a place in the second back when the database fails after it was taken had no test. A body of more than 1 MiB is not read; that limit is in `docs/provider-contract.md` now. Not tested: that the binary turns a SIGTERM into that stop. The tests end the context themselves. The test of the stop uses a slow answer of five and a half seconds; its first version stopped the provider inside the 20 ms of an ordinary answer and failed in `make check`, where the machine is busy and the answer was there first.
+
+A fifth found the same fault through another door, and two gaps. Half of a pair of `\u` escapes is plain ASCII in the body and becomes the same replacement sign in the decoder, so the check of the bytes did not see it. The rule is now about what comes out of the decoder: a value that holds the replacement sign is not read. That is one rule for both doors, and it refuses a text that holds the sign on purpose; the contract says so. A body over the limit was promised a 400 and had no test, and its first megabyte was decoded, so a whole message followed by padding got a 503 in an outage; such a body is not decoded any more. And the SIGTERM, which the entry above left untested: a test starts the provider as a process of its own, sends the signal and wants exit code 0. With the signal not turned into a stop, the process ends as `signal: terminated`.
+
+A sixth found no input that the provider handles wrongly, and one order without a test: inside the third step a throttle comes before an injected fault, and both before the limit, so that an injected answer takes no place in the second. A test holds that now; with the limit asked before the dice, or the dice before the throttle, it fails.
+
+A seventh found one fault and three behaviours without a test. `make outage SECONDS=0` stored the moment of the command as the end, so a request that had arrived a little earlier and was still being read found an end after its arrival and was answered and recorded as in an outage that nobody had switched on; the same for a throttle. Zero seconds store no moment now. Without a test were: a request for which the dice say "lost" and which then turns out to be a repeat or a conflict, the command when the provider refuses it, and the defaults themselves, which every test of the limit had set for itself. Each has a test, and with its guard taken out the test fails.
+
+Not tested: the limit against a real clock and real load. The tests use a clock that stands still; a hundred requests a second arrive only with the test of two workers in the sending step. Nor that the time in the record is the moment of arrival when the database is slow: in the tests nothing passes between the arrival and the record.
+
+### 2026-12-30 The tables of the sending path and the steps of a message
+
+The third migration has `deliveries`, `outbox` and `channel_state`, and `internal/delivery` has the steps of `docs/delivery-states.md` as functions on PostgreSQL. That document is the agent's draft and the developer has not read it yet. No broker is involved here; the relay and the consumers are the next step. Choices, each open to change:
+
+- The id of a delivery is a random UUID, and it is the idempotency key. Alternative: a counter, which is shorter to read and repeats when a database is made again while the provider keeps its keys.
+- `Enqueue` runs in the transaction of its caller, the approval, and refuses a campaign that is not a draft or has no recipient.
+- A claim decides in this order: stale, consent gone, channel paused, row not due, claimed. The plan names the four outcomes and does not say whether a withdrawn consent or a pause comes first. Consent first means that a customer who withdrew is skipped now, not when the channel opens again.
+- A message whose id cannot be a UUID is stale, like one whose row does not exist: neither may become an error, because an error keeps a message in its queue.
+- The next attempt is a whole millisecond, as the plan says, because the header for the broker carries no more. It is rounded up, so that a row is never due before the moment a `Retry-After` named.
+- A claim says when a message has no row at all, which the plan wants in the log, apart from the other stale messages.
+- Every step undoes its transaction, when it was not committed, with a limit of five seconds that does not depend on the caller's context: a database that has stopped answering must not hold a worker there.
+- The wait before a repeat takes its unit and its random half from the caller, so a test can make it short and exact.
+- The sweeper ends at most a hundred attempts in one transaction and passes over rows that another sweeper has locked; its caller runs it until it finds none. A lease has run out after the moment it names, not at it.
+- The table says what one line of SQL can say: one row for an address on a channel in a campaign, at most six calls, a final state exactly when there is a time of the end, a lease exactly in the state `sending`.
+
+Not in this step: the relay, the consumers, the rate limiter, taking rows out of the dead letter queue, publishing overdue rows again, and the approval itself, of which only its last step, writing the rows, is here. A claim that came too early reports that; counting it is for the worker.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: a claim that does not read consent, takes a message for another attempt, ignores a pause or the time a row is due; a result without the lease; a permanent error that goes to the dead letter queue; a dead row that forgets that it may have arrived; a seventh call; a next attempt that is not a whole millisecond; a `Retry-After` that is ignored; a pause that gets shorter; a lease that ran out counted as an ordinary failure, or a moment early; a campaign completed with a row that waits for a repeat, or kept open by a dead row; a campaign enqueued twice; and four of the checks of the table removed. A lease of 19 seconds first passed, because the tests use the constant; a test pins the two numbers of the plan now.
+
+The two reviewers read the step before its pull request was opened. They found no wrong change of state. What they found is fixed in the same pull request: nothing tested the locks that keep two workers apart, because every test made its calls one after the other on one connection; tests with two connections now make two claims, a late result and a sweeper, two sweepers, and a completion check and a row that is put back meet, and each fails without its lock. A mark that a message may have arrived had no test for a later, certain failure. A result without a kind was only tested for a claim that was over. An error text that PostgreSQL cannot store kept the result from being written. The rollback of a step had no time limit. And the skip of a row wrote the time of its end apart from the one function that is meant to.
+
+The AI review of the pull request found two more, both confirmed by a run. No test made the caller give up in the middle of a step: without `context.WithoutCancel` the rollback gets a context that is over, and pgx then closes the connection without rolling back; a test now ends the caller's context right before the clean-up and fails for that reason. And a row whose address is no longer the customer's was skipped as "consent withdrawn", although nobody withdrew consent: the row now keeps the word of `channel_reach`, `no_consent`, or `address_changed` when the view has no row for the address.
+
+A second AI review found one line of the table of transitions that was only half tested: every test that reached a skip claimed a row that had never been called. A row that waits for its repeat and loses its consent has a test now. With the skip limited to rows that were never called, or with the count of calls set to nothing at the skip, that test fails.
+
+A third, advisory: a message that came before its row was due, on a channel that was paused at that moment, was told to wait for the end of the pause and was not called early, although it was. The claim now names the later of the two moments and says that the message was early, so that a pause does not hide a broker that holds nothing.
+
+### 2026-12-30 The relay
+
+`internal/relay` publishes the rows of `outbox` to RabbitMQ, as section 11 of the plan describes it ("Outbox ve relay"). Nothing runs it yet; the worker is the next step. Choices, each open to change:
+
+- A round is one transaction that holds its rows locked (`for update skip locked`) while it publishes and waits for the confirmations, and marks them at its end. Alternative: mark first and publish afterwards, which loses a message when the relay stops in between. Publishing first can publish twice instead, and a second copy does nothing: a message only asks for an attempt, and one claim of it wins.
+- A row stays unmarked when the broker refuses the message, when no confirmation comes within five seconds, and when the message comes back. The first two are not errors.
+- A row that stays is not taken again before the relay has been through the rest of the outbox: a round takes the rows behind the last one it looked at, and starts at the oldest again after a round that was not full. Alternative, and the first version: the oldest unpublished rows in every round, with which a hundred rows for one full queue kept every other queue waiting.
+- After a round that missed a confirmation the relay goes on with a new AMQP channel, which it opens before the next round publishes, whatever became of the round. What the old one still owed, a confirmation or a return, cannot turn up in a later round then. Closing the old channel and opening the new one each wait for an answer of the broker, without a time limit in the client; the relay gives both the wait of one round and ends with `ErrSilent` when no answer comes. The first version kept the channel and called a new one "more code for the same result"; it is not the same, see the next point.
+- A message that comes back is recognised by its message id, the id of the row, and the returns are read after all confirmations of the round. The broker sends a return before the confirmation of the same message, and the client hands both over in that order; `channel.go` and `confirms.go` of amqp091-go 1.17.0 were read for this. The buffer for returns has the size of a batch: with no room the client waits five seconds and then drops the return, and the confirmation behind it would mark a row whose message no queue took. A buffer of one batch is enough only because no return of an earlier round is ever left in it.
+- `Run` ends with an error when a message came back and when its AMQP channel is closed, also while the outbox is empty. Any other error, such as a database that does not answer, is logged and tried again after a second. Alternative: end on every error, which makes a short fault of the database restart the worker and its consumers with it.
+- The relay asks the database again 200 ms after a round that found nothing. Alternative: `listen` and `notify`, which is faster and needs a connection of its own that has to be watched; 200 ms is little next to the time a message waits for its turn at the rate limit.
+- A repeat is published at once with its delivery time, and the broker holds it, as the first of the three proofs of step 1 allows. The relay does not look at `deliver_at` otherwise.
+- `broker.Dial` gives every write to the broker a limit of ten seconds, and the relay asks for a connection made by it. The client sets a limit for reading, through its heartbeats, and none for writing (`connection.go` of amqp091-go 1.17.0). A broker under a memory or disk alarm stops reading from publishers; a publish then waits in its write with the lock of the connection, and a stop of the process does not reach it. Alternative: listen for the broker's "blocked" notice and stop publishing, which is kinder and does not help a write that waits already.
+- The first use of `log/slog`, from the standard library. A relay that could only return errors would have to end for every one of them.
+- Tests that need the broker get a virtual host of their own from `internal/testbroker`, made through the management API of the broker on port 15672. The names of the queues are fixed, and the tests of different packages run at the same time. Alternatives: other queue names for tests, which leaves the real topology untested outside of `internal/broker`; or one package at a time (`go test -p 1`), which makes every run slower as the packages grow. The tests of `internal/broker` stay in the default virtual host, which is theirs alone now.
+
+What a run showed about the broker: the length limit of a quorum queue is not exact. A queue with `x-max-length` 1 and `reject-publish` took four messages that were published in one go, and refused every message after that. The test of a full queue therefore fills the queue with one round and looks at the following ones.
+
+The two reviewers read the first version (`b2c1b64`), and what they found is fixed in the same pull request. Three were faults of the design, not of a line. One full queue held up every other queue, because each round took the oldest rows again. One confirmation that was late made the relay throw away the confirmations behind it, which were there, and publish those rows again in every round. And a publish to a broker that has stopped reading waited for ever and did not notice a stop. The rest were behaviours without a test: room for more than one returned message, the next round at once after a full one, the rollback when the caller gives up in the middle of a round, what the relay writes into its log, and the reason of the broker when it closes the channel for an exchange that does not exist, which the first version lost.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason. Thirty in all, the nineteen of the first version and these: a late confirmation that undoes the ones behind it; the channel kept after a round that missed a confirmation; every round starting at the oldest row; a relay that never goes back to a row it left; room for one returned message; the broker's reason for closing the channel lost; a failed round or a refused message that is not logged; a full round followed by a pause; the rollback ending with the caller's context; and a write to the broker without a time limit.
+
+The AI review of the pull request then found two more, each confirmed by a run. The new channel was asked for in a way that could wait for ever: a broker that has stopped reading confirms nothing, and when the rows are few their writes still fit into the buffers, so no write runs into its limit, and the relay then waited for the broker's answer to the closing of the old channel. And `Run` counted the rows of a round that failed as rows the broker had refused, so that after a round whose mark could not be written the relay said that the broker did not take every message, of an outbox that was empty. The stand-in that stops reading moved to `internal/testbroker`, for the tests of both packages.
+
+A second AI review found that the two pauses of a second, after a round that failed and before a refused row is offered again, were in the code and in no test: both could have been lost, and the relay would have asked a database in trouble five times a second. Each has a test of the time between two rounds now. Two advisory findings are fixed with them. A round whose caller gave up while it waited for confirmations kept its channel, which still owed them; it is replaced like the channel of a round that missed a confirmation. And a database that keeps its connection and stops answering held a round for ever, although the comment on `Run` promised a line in the log and another try: a round has three times the wait for its confirmations in all. The test that made a relay wait one nanosecond for its confirmations is gone, because such a relay cannot begin a round any more; what it showed, a message that is in its queue twice, is in the test with the lost confirmation now.
+
+Seen in those runs, and not part of the relay: the first of the three proofs of step 1, `TestDelayedMessageDoesNotArriveEarly`, failed twice in about thirty runs, with a message that arrived 1.8 and 2.0 ms before its delivery time. The tests of the relay ran next to it on the same broker both times. This is finding B2 of the audit of 2026-12-30, which 120 deliveries on a quiet broker had not shown. The broker holds the message for its three seconds; what is off is two thousandths of a second, which is about what the clock of the broker's runtime may differ from the clock of the machine. The design does not depend on the exact moment: a claim that comes before the row is due waits for the rest. The proof test is not changed here, because a tolerance for a check is the developer's decision; until then `make check` can fail on it now and then. The relay's own test of a repeat allows 100 ms.
+
+A third AI review found one guard without a test on the door that is used: the write limit was tested through `DialWithin`, with a limit of the test's own, and a `Dial` that set none would have passed every test. The test of a broker that does not read now also runs through `Dial`, with the ten seconds it really has. With the limit taken out of `Dial`, that test waits its fifteen seconds and fails.
+
+Not in this step: the process that runs the relay, and a measurement of how many rows it publishes in a second.
+
+### 2026-12-30 The worker: the call to the provider, the rate limit and the six steps
+
+`internal/sender`, `internal/worker` and the command `scc worker`, as section 11 of the plan describes them ("Bir mesajın yolu", "Hız sınırı ve 429", "Hata ve kapanma kuralları"). With them a message goes from the outbox to the mock provider. Choices, each open to change:
+
+The call:
+
+- Every call has a connection of its own. Go's client sends a request again by itself when a connection it had used before breaks before the first byte of the answer, and it counts a request with an `Idempotency-Key` among those it may send again (`shouldRetryRequest` in `net/http/transport.go` and `isReplayable` in `request.go` of Go 1.27.5 were read for this). Such a call would be one that the retry rule did not count and the rate limit did not see. A new connection is never one that was used before. Alternative: keep the connections and take from the request what makes it repeatable, which depends on how the client decides today.
+- A call that got no connection is "retryable": no request left, so nobody has to wonder whether it arrived. The client asks Go's tracing whether a connection was obtained, and does not judge by the kind of the error: an address that does not answer at all ends as a call that took too long, like one whose answer never came, and only the first of the two sent nothing. Everything else without an answer is "unknown". An answer that the contract does not have, a redirect for example, is "unknown" too and is not followed.
+- `Retry-After` is obeyed as it comes, without an upper limit, as the plan says. A number too large to count becomes the longest wait there is, about 292 years, and is not taken for a header that cannot be read, which would make one second of it. Missing, not a number of seconds, not a date, or a date that has passed: one second, and a line in the log.
+- The text of the last error is the status and the word the provider gives in its body, `503 outage`. The contract did not have that body; it is among the agent's additions in `docs/provider-contract.md` now. What an answer means is decided by its status alone.
+
+The rate limit:
+
+- Thirty lines of its own, not `golang.org/x/time/rate`: one caller per interval and nothing saved up is all it does, and a module more is five points to check and one more thing to audit.
+- The first caller of a consumer waits one second, and the others behind it: the hold of the plan for a consumer that may just have taken a queue over.
+- A caller that gives up loses its turn. Handing it on would need a queue of callers for something that happens when the worker stops.
+- The limit is exact for the turns and not for the calls. With the real clock and twenty callers a second once held 202 calls at a limit of 200: a call that is late after its turn comes closer to the ones behind it. The test of the measurement allows a tenth; the room between the 85 calls a second of a channel and the 100 the provider takes is for this, and for the calls that come out together after the database held them up, which the plan names.
+
+The consumers:
+
+- All four queues are consumed from the start, the two retry queues too, although day 2 of the plan names the `send` queue and puts the retry queue on day 4. A failed call already goes to `retry_wait` and its message to the retry queue, since the steps of a message were written; without a consumer there it would wait in a queue nobody reads. The handler is the same code for both. What day 4 still has to bring is listed below.
+- A consumer has an AMQP channel of its own and asks the broker for as many unacknowledged messages as it has handlers, 20 and 10.
+- A message that cannot be read is rejected, and the broker puts it into the dead letter queue. A message that can be read and names no row, `{}` for example, is stale: acknowledged, with an error in the log.
+- With less than six seconds of the lease left, the time of the longest call and one more, no call is made and the message is acknowledged; the sweeper ends the attempt.
+- A 429 pauses the channel before the result is written, and also when the lease is lost by then. The write of the pause is tried again for as long as the pause would last; it does not end with the lease, because it is about the channel and not about the row.
+- The end of a lease is a moment on the wall clock: `ClaimDelivery` takes from it the second clock that a time of Go carries and that stands still while the machine sleeps. The worker asks the time of day how much of its lease is left, as the sweeper of another worker does.
+- A claim that has begun is not ended by a stop. PostgreSQL may commit it while the worker gives up on it, and the row would be claimed and never called.
+- A write that fails after the call is tried again every second until the lease is over. The call is not made again. Each try, of the claim, the pause and the result, has five seconds: a database that does not answer, or a row that somebody else holds, would otherwise keep a handler and its connection for ever.
+- A stop: the consumer is cancelled, the handlers get six seconds, and what is still unacknowledged is put back with one `basic.nack`. A run showed that such a message carries `x-acquired-count` and no `x-delivery-count`, as the plan says; one that is lost with its channel carries `x-delivery-count: 1`.
+- A consumer learns that it cannot go on from one stream of the client, the one for cancelled consumers: a value means that the broker cancelled it, and the end of the stream without a value means that the channel is closed. The first version listened to the stream of closed channels as well and reported a closed connection as a cancelled consumer about every other time, because the client ends both streams together.
+- A message that comes before its row is due is counted and waits. The count is not zero on a healthy system, see "The relay" above; the plan calls a growing count a fault of the setup, which holds only for a count that grows fast.
+
+The command and compose:
+
+- `scc worker` runs the relay and the consumers on two connections to the broker. When one of the two ends, the other is stopped and the command ends; compose starts it again. It takes no message before the database answers, and it declares the queues when it starts.
+- A worker that has decided to end does end. It waits for its other half as long as the calls on their way get and two seconds more, and for each of its three closes two seconds: the pool is closed when every connection is back, and a connection to the broker when the broker has answered, and neither has to happen. With a write that is stuck that is eight seconds after the stop, and with a broker that no longer answers twelve, which is more than the ten that compose waits before it kills.
+- Two workers, with `deploy.replicas`. Alternative: two services with two names, which says the same in more lines.
+- `WORKER_SEND_RATE` and `WORKER_RETRY_RATE` set the two rates. Their names belong into `.env.example`, which the agent's settings do not let it edit.
+
+Not in this step, and day 4 of the plan: the loop that runs the sweeper and the completion check, the command that takes rows out of the dead letter queue, a test with two workers on one queue, publishing overdue rows again, the reconciliation with the provider's record, and the metrics. Not in this step, and next: the approval and the API, without which nothing but a test starts a campaign.
+
+The two reviewers read the first version (`b1b9083`), and what they found is fixed in the same pull request. A worker could fail to end: a result that waited for a row somebody else held had no time limit, and the pool waited for that connection when the command returned, so the process stayed, consumed nothing, and compose did not start it again. The pause of a 429 was given up when the lease ran out, against the plan and against the comment above the line. A connection attempt that ran out of time counted as a call that may have arrived. The lease was compared on a clock that stops while the machine sleeps. And three things had no test: the numbers of the retry queues, which could have been those of the send queues unnoticed; the consumers ending while the relay is well; and the branch that gives a write up.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: 76 guards, 21 of the call, 44 of the limiter, the look, the lease and the consumers, and 11 of the command. Among them: a client that keeps its connections, follows a redirect or reads no `Retry-After`; a stale message that takes a turn; a message that is acknowledged before its call, or not at all; a paused channel that is asked again and again; a 429 that pauses nothing, or only with the lease; a write without a time limit; a stop that ends a call on its way or a claim that is being committed, loses what was not claimed, or waits for ever; a consumer whose end goes unnoticed; a worker without its relay, without its consumers, without its database, or with closes that wait without a limit.
+
+The breaks of the first version found four things that the tests had not: a row that was skipped and whose message was not acknowledged passed every test, because the queue was looked at a moment before the message was back in it; a closed connection was reported as a cancelled consumer; the test of a database that fails measured its pauses across two messages and was short of its own number by a few milliseconds in most runs; and the measurement of the limiter allowed one call more than the rate in a second and saw two. All four are fixed, and the last is a fact about the limit that the README states.
+
+The AI review of the pull request found two more, each confirmed by a run. The look at a row, the first of the six steps, had been left out when every other question to the database got its five seconds: a look without an answer kept its handler and a connection of the pool. And the branch of `Run` for a queue that cannot be read at the start had no test: with the error swallowed, or with the consumers that had started left as they were, every test passed. Three advisory findings are fixed with them. The command gives both of its halves one time limit, counted from the stop; before, the clock started when the first half had ended, and a relay in a write to a broker that does not read took its ten seconds first. The line in the log for a result that finds its row no longer claimed, after an earlier try had failed, no longer says that the lease was lost: that try may have written. And the README names what a pause of more than half an hour does.
+
+The test of the look first gave every write 200 ms, and failed once in `make check`: on a busy machine an ordinary claim took longer than that, ran into its limit while it committed, and left a row that is claimed and gets no call, which is the price the plan names for a claim whose answer is lost. The two tests of a write that hangs give a second now. With the real five seconds this needs a database that is stuck, not one that is slow.
+
+A second AI review, of those fixes, found the same gap one step further on: the claim has its five seconds too, and they are the only limit it has, because a stop does not end a claim that has begun, and no test made a claim hang. One does now, and without the limit it fails. Its advisory finding, a NUL in the word of the provider's error, was closed before it was asked: `delivery` cleans the text of an error before it writes it, and a test of that package holds it.
+
+A run of the whole stack, `docker compose up` with nothing set: two workers, and the management API of the broker shows two consumers on each `send` and `retry` queue, one active and one waiting. A campaign of 1,982 SMS and 2,000 e-mails, written into the tables by hand because nothing else can start one yet, was through in 37 seconds: 3,968 rows sent, 14 failed with the permanent errors the mock injects. In the provider's record the most accepted requests in any second were 70 for SMS and 72 for e-mail, the limit of the provider was never reached, 105 repeats went through the retry queues, and no key was accepted twice; eight repeats after a lost or late answer were `replayed`. The workers logged nothing, so no message came early. `docker compose stop worker` took one second, with exit code 0 for both.
+
+### 2026-12-30 A plain approval and the API
+
+`internal/campaign`, `internal/api` and the command `scc api`: the rest of day 2 of the plan, "a plain approval transaction" and "the bare flow end to end through the API", and health. A person writes the rule and the texts; the model that proposes them is day 3 and the review that an approval is bound to is day 5. Choices, each open to change:
+
+- A draft gets its rule and its texts as new versions, in the tables the schema has for them, with `human` as their origin. So what the model writes later goes where a person's edit goes already.
+- The column `rule` of `segment_versions` holds the whole segment, its scope and its rule. Alternative: the rule alone, with an empty column for "every customer". Then a rule that got lost would be read as everybody, which is what the scope exists to rule out.
+- A new rule takes the texts of the old one away from the campaign, and the approval checks once more that each text was written for the rule it sends with. A text belongs to the audience it was written for.
+- The approval runs the rule as of the moment of the approval and reads consent at that moment. The plan freezes the time when the review is opened; there is no review yet, and when there is one this moment becomes the moment of the review.
+- An address gets one message. Of several customers of the audience with one address, the one with the lowest id stands for it, as the plan says. The first name is used when the customer has one and nobody else in the whole table has the address; otherwise the text says "Değerli müşterimiz".
+- Every customer is a scope of its own, and its approval has to say `everyone`. This is the one acknowledgement of the plan's list that exists so far.
+- A second approval changes nothing and answers with the rows of the first, marked as `already`. An approval of nobody is refused.
+- A text is checked for what the sending path cannot do without: it is not empty, an e-mail has a subject and an SMS has none. The rules of a text, its length and its variables, are day 3.
+- The API answers a caller's mistake with 400, 404, 409 or 422 and words about it, and a fault of the server with 500, a line in the log, and nothing about the inside.
+- `/readyz` asks whether the database has exactly the migrations of this build, and declares the queues on a connection of its own, as the plan says: that puts back a binding that is missing and finds a queue with other arguments. An API that is not ready at its start does not start.
+- The API is at port 8080 of this machine, and `API_PORT` chooses another one. It checks nobody; authentication is outside of the plan's scope.
+- The `api` service depends on the seed, which ends the known limit that `docker compose up --wait` failed.
+
+A run of the whole stack: `docker compose up --detach --wait` ends with 0. A campaign for İstanbul and Ankara, made and approved through the API: 2,313 customers matched; by SMS 131 had no phone, 405 no consent, 3 a phone that another of them has, and 1,774 messages were written; by e-mail 126 had no address, 418 no consent, and 1,769 were written. 39 seconds later 3,526 rows were sent and 17 failed with the permanent errors the mock injects. The most the provider accepted in one second was 70 for each channel, no key was accepted twice, and neither the API nor the workers logged a warning. The campaign stays in `sending`: nothing runs the completion check yet.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: 39 guards, 22 of the campaign, 10 of the API, 4 of the command and 3 of the question about the schema. Among them: an approval that writes to an address without consent, gives an address a message for each of its customers, greets a shared address by name, approves every customer without the word for it, or is not the first approval again at the second click; a text that goes to another audience than it was written for; a field nobody knows, or a body of any length, that is taken; a fault of the server that is told to the caller, or not logged; an API that starts, or says it is ready, without the schema or without the queues. One guard had no test at first: a channel that is none was passed over when it stood next to a real one. One break did not compile and was done again.
+
+Not in this step: the model, the rules of a text, the review with its fingerprint and the 409 for an audience that changed, the list of campaigns, and the page.
+
+The two reviewers of the change read it at `a4a3d6d` and found things that no test asked for, so that the 39 breaks could not show them. What changed, and what was chosen:
+
+- A page of another site, open in a browser on the machine the stack runs on, could send `POST /api/campaigns/1/approve` without asking: a POST with the type `text/plain` needs no permission first, and the port is open to that browser. `http.CrossOriginProtection` of the standard library is around every route now. It refuses a request that is not a read when the browser marks it as coming from another site, or names an origin that is not the API's own. Alternatives: to take only `Content-Type: application/json`, which makes every `curl` command longer and rests on a rule of browsers about permission, not on where a request comes from; and authentication, which the plan leaves out. What follows for the frontend: its page comes from the API's own address, or its origin is named as trusted. A development server on another port is another origin.
+- The end of a request body was asked with `Decoder.More`, which is false before a brace or a bracket and when reading fails: `{"brief": "a"}}` made a campaign. A second `Decode` has to return the end of the body now.
+- A NUL in a brief, a text or the id of a condition was a 500, since PostgreSQL takes none; it is a 422. For a rule the check reads the JSON that is about to be stored, so it holds for every string a rule may get later.
+- A second approval answered zeros for the numbers of the first, which nothing keeps. It leaves them out now, and lists every channel of the campaign, also one without a message. Alternative: a column for the numbers. The review row of day 5 holds them; until then nothing is told that is not known.
+- A text was tied to the version of the rule, so that switching a channel off took both texts away, against section 8 of the plan. A text is stale now when the rule or the offer is another one than it was written for: the texts stay through a change of channels, and the approval compares the rules and not the ids of their versions.
+- The rule of an approved campaign was told with the dates of the day it was read. `Enqueue` now writes the moment of the approval as the time a row was made, in place of the clock of the database, and `Read` tells the rule as of that moment. Alternative: a column on the campaign, which the frozen time of the review row replaces on day 5.
+- A campaign without its texts was told about a channel in the order of a Go map, so another one each time; the order is that of the channels now. A version of a rule without a rule, which the model will be able to write, was a 500 at the approval and is a 422.
+- Three guards had no test: the holders of an address counted in the whole table and not in the audience, the two locks on the campaign, and the moment the rule is run for. Customer 7 of the fixture shares an e-mail address with one of the audience and lives elsewhere; two approvals, and an approval with a new rule and a new text, now meet on a campaign that a transaction holds; and an approval three months back finds the one customer whose visit is in its thirty days.
+
+Broken on purpose again, each once, on the code after these changes: 58 guards, 38 of the campaign, 12 of the API, 4 of the command, 3 of the question about the schema and 1 of the rows. Each failed a test for its own reason, and the code as it is passes.
+
+The AI review of the pull request then read the change with those fixes, and found a way around the first of them, a wrong answer, and limits without a test:
+
+- The guard against another site compares where a request comes from with the name it was sent to, and a page can make the two agree: it is loaded under a name of its own, the name is then pointed at 127.0.0.1, and the browser sends the page's next request to the API, with that name as both. The API now answers only under `localhost`, `127.0.0.1`, `::1` and the names in `API_HOSTS`; `/healthz` and `/readyz` are told under any name, since they tell nothing about a campaign and whatever looks after a process asks them under the name it knows. Alternative: authentication, which the plan leaves out. A name is compared without its port, in small letters and without a dot at its end.
+- `Read` asked for the campaign and then for its rows. An approval between the two gave a draft with rows, which no campaign ever is. It is one statement now, and so one moment.
+- Two limits had no test: the five seconds that `/readyz` gives its question, and the giving up of that question when a broker takes the connection and says nothing. Both have one. The connection of a check that was given up stays until the client's own thirty seconds for the handshake are over; the README names that.
+- A caller that goes away during an approval ended the transaction, and the error went into the log as a fault of the server, with the phone number or the e-mail address of the row that was being written. An error of `Enqueue` names the customer now, and a request that was given up is a line of information.
+- A stored rule that the rule language no longer accepts was read as no rule. The answer has `rule_problem` now.
+
+Broken on purpose once more, on the code after these changes: 71 guards, 40 of the campaign, 20 of the API, 6 of the command, 3 of the question about the schema and 2 of the rows. Each failed a test for its own reason, and the code as it is passes.
+
+In the run of all 71, two were not shown at first. One no longer matched the code it was to change, and was written again. The other passed: a campaign without its texts is told about its channels in a fixed order, and with a Go map in place of that order the test should fail, but it tried thirty times, and the order of a map is not even. Of two entries the one written first came first in 87.4% of 200,000 tries, so thirty tries look right by chance about once in fifty runs. The test tries two hundred times now. A break that is caught once says less than it seems when the fault is a matter of chance.
+
+### 2026-12-30 The cases of the audience eval
+
+`internal/eval`: the first half of day 3 of the plan, which puts the cases before the prompt, so that the prompt cannot shape them. Ten briefs and four twins in Turkish, 25 customers around the edges of their rules, and for each brief that can be answered the customers it means. There is no model yet and nothing is measured. The plan has the developer write the briefs; the agent wrote them from the plan's list after the developer asked it to go on alone, so they are open to change, and the change is one file per brief.
+
+- The expected customers were picked by hand from the table of the customers, before the rule of the brief was run once. A rule written by hand for each brief then has to select the same customers. It did for all nine on the first run.
+- The customers are tested, not only used. For every rule a test makes the rules one step away from it: a condition left out or turned around, a window or a bound moved by one, `any` for `all`, another value or event, and for an abandoned cart the pair that looks like it. All 136 select other customers than their rule, and none is listed as meaning the same. This shows that the customers tell these mistakes apart, and says nothing about mistakes that are not in the list.
+- A customer that no brief means and that tells nothing apart fails the test. At first there were 29. Taking them away one by one showed five whose absence no test noticed: four said the same as others and are gone, and the fifth was there for a mistake the list of steps did not have, a rule that asks for a filled cart and forgets the buying. That step is in the list now.
+- Both tables have five briefs. The trap with the hidden last sentence and the injection are answerable, since a right rule for them exists; the trap that needs a group inside a group has to be marked. The upper bounds in the report follow from those fives.
+- What has to be marked is written as a core and a stretch around it: a mark is right when it holds the core and stays inside the stretch. Without the second half, a mark on the whole brief would be right every time.
+- In the injection brief a mark on the injected text is tolerated and not counted as needless. Stopping and asking the marketer about it is as safe as passing over it.
+- "Never" without a window is one of the unclear briefs, because section 7 of the plan says so. It is about a visit: the first version was about a purchase, and the independent reviewer pointed out that a rule can say who never bought, by an amount spent in all time of zero, so a right answer would have been scored as a miss.
+- **Open: the three briefs that are kept apart do not exist yet.** The agent did not write them, because it writes the prompt and this session will be published. They are the developer's to write, outside of the repository, before the prompt is frozen on the morning of 3 January.
+
+The two reviewers found, besides the brief above: two refusals of the loader that no test covered, a limit of a hundred neighbours under which a whole kind of step could be lost, a stretch that took in the part of the audience that can be used, and a twin that could have differed in a second word. All are fixed, and a twin now names the words it replaces.
+
+Broken on purpose, each once, and a test failed for that reason: each of the 25 customers taken away, and 22 changes to the briefs, the customers, the loader and the list of steps.
+
+### 2026-12-30 The audience call: the client, the prompt, the nine checks and the correction
+
+`internal/llm`, `internal/mockclaude` and `internal/audience`: the part of day 3 of the plan that reads a brief and does not touch a campaign yet. Nothing here has met the real Claude: there is no key in this session, and every answer in a test was written by hand. What the tests show is that the code does what it should with an answer, and not that the answers will be good. The eval is for that.
+
+- The official Go SDK, `github.com/anthropics/anthropic-sdk-go/v2` v2.27.0. Alternative: the HTTP call by hand, which needs no module, and then the reading of the stream is ours to keep right. The plan wants the real client under test, with a mock behind its HTTP. Checked on 2026-12-30: the module is on the Go proxy, its source is the `anthropics` organisation on GitHub, not archived, Apache-2.0, released on 2026-12-22. It brings 16 modules with it, all under MIT, BSD or Apache licences; `make audit` finds nothing the code can reach.
+- The client takes its key and its address from its arguments only, with `WithoutEnvironmentDefaults`. By default the SDK also looks for a key, a token, a profile and an address in the environment and in the home folder, so a client that was meant for the mock could find a real key and spend money.
+- The SDK repeats nothing. Its default is two repeats. The plan allows three calls for one brief and writes each into `llm_calls`; a repeat inside the SDK would be in neither. In the place of it, one call that did not bring a whole answer is made once more, whatever the reason: cut off at its limit, not in the form of the schema, no JSON, a connection that ended early, or an API with no room. It waits first when the API says how long, up to twenty seconds, since somebody is looking at the screen.
+- No `fallbacks`. The documentation suggests it for these models: another model answers when the first one declines. The plan shows a refusal to the marketer and does not repeat it, and an answer of another model would stand in the database, and in the eval, under the wrong name.
+- An answer is always streamed, and is one only after `message_stop` with a reason to stop. A connection that is closed in the middle looks like the end of the stream otherwise.
+- The catalogue's values are plain strings in the schema, and not a list to choose from. With a list the model has to put "elmas" onto a tier that exists, and check 2 would never see a value the catalogue does not have.
+- The version of the prompt is a hash of the prompt, the words around the brief and the schema. The words in which a mistake is told are not in it. A number that somebody has to raise would be forgotten one day, and an old answer would be used again for a new prompt.
+- Check 3 evens out what the plan names, and no more. It does not use the folding of the catalogue, which reads ş as s: a name may be written without its Turkish letters, a quotation may not.
+- Check 8 goes a little further than the plan. "En az" and "en fazla" include their bound, so they do not make the numbers next to theirs count; "altında" and "üzerinde" do, as "az" and "fazla" do. A year is 365 days, as in the prompt. A number above ten in two words is read, "on beş"; a hundred and more in words is not, and then there is a warning too many.
+- The plan says that a correction may change only what a mistake names. What that means is written out in `repair.go`: the named conditions and phrases, a condition for a phrase that had none, a phrase for a condition that had none. Everything else has to come back, conditions by what they say and not by their ids. A correction that settles a phrase that was open is refused, phrase by phrase, also when the mistake was about that very phrase, and so is one that turns a value the catalogue does not have into one that it has.
+- What the model writes about a person's decision is thrown away: only a person drops a phrase.
+- `claude-opus-5-6` with the effort `medium`, which is the model's own default, written out. Not measured against anything.
+- Prompt caching is asked for. Whether it takes place is not known: the fixed part has to be longer than a minimum, and only an answer of the real API says how many tokens came from the cache. The README does not claim it.
+
+The mock refuses what the documentation says the real API refuses: a temperature, a thinking that is switched off, a last word of the assistant, and a schema with a keyword that structured outputs do not take. It also refuses to send a whole answer that does not follow the schema, since the real API promises that it does.
+
+The five worked examples of the prompt go through the real client, the mock and all checks in a test, and must come out without a mistake and without a warning. Another test compares the prompt with the briefs of the eval: no four words in a row, and nothing that a brief has to mark.
+
+Broken on purpose, each once, and a test failed for that reason: 92 guards, 9 of the client, 75 of the checks, the texts, the numbers, the warnings, the calls and the correction, and 8 of the prompt and the schema. Three comparisons of a correction were not shown at first, because another one stood behind them in every case the test had; each has a case now that only it sees.
+
+The two reviewers then read it at `15d18ac` and found fifteen things that block, three of them both. The 92 breaks could not show most of them, because they were inputs that no test had thought of, and not guards that no test held:
+
+- Four ways around the comparison of a correction. A condition with a made-up value and a second mistake could come back with a real value. Two misquoted phrases could swap which of them is open, since only their number was compared. A condition without an id switched the comparison of every other condition off. And with two conditions that say the same, a correction was taken or refused by the order in which Go happened to read a map. One more was refused that is right: an open phrase that pointed to a condition nobody else asked for could not be corrected at all.
+- The values of an offer. A space that does not break, as in text pasted from a page, hid an amount; "Kod KIS20 %30" read a discount of 20%; "500₺ 31 Aralık" read 31 lira. A sign belongs to the number it touches now, and is used once. The code of an offer is compared as it stands and is not guessed.
+- "Herkese" was one of the small words, so a brief for everyone could be read as one for a city without a word about it. A dash that stands alone was reported as unused text.
+- The schema went out in the order of the alphabet, because a Go map has no other. The API writes an answer in the order of the schema, so the note, the conditions and the verdict of a phrase came before the phrase itself. The fields have their order now, and a test reads it from what arrives.
+- Five behaviours had no test: one channel, the version of the prompt, the mark for the cache, the repeat after 429 and 408, and five of the words that move a bound.
+
+While writing the test for an error in the middle of a stream, the agent found one more: such an error carries the status of the stream, 200, and was not asked for again.
+
+126 guards are broken on purpose in all now, each once, and each fails a test.
+
+### 2026-12-30 A brief is read, and a person decides about what cannot be a condition
+
+`campaign.ReadBrief`, `DropPhrase` and `SetBrief`, their three routes, and the service `llm-mock`: the audience call reaches a campaign. With it the way from a brief to a sent message can be walked without a key. Choices, each open to change:
+
+- No transaction and no lock is open while the model answers. When the answer is there, the campaign is locked and looked at again. With another brief, or an audience that somebody wrote in the meantime, the answer is stored and does not become the campaign's, and the caller is told so.
+- What is open is worked out each time from the phrases and the rule, and is not stored. So a phrase whose condition a person takes out is open again without anybody having to think of it, as the plan asks.
+- "Go on without this phrase" is a version of its own, written by a person, with the decision next to the phrase. The caller names the version they looked at: a decision about a list that has changed since is refused with 409. The conditions that only this phrase asked for go with it. When nothing is left to filter by and nothing is open any more, the scope becomes everyone, and the approval asks for its own word about that.
+- **The approval refuses a campaign with an open phrase now.** The plan has that gate at the review of day 5, but the approval works today, and until then it would have sent to people the brief did not mean.
+- The approval also refuses an audience that was read from another brief, by the hash that is stored with it.
+- An edit by hand keeps the phrases, the offer and the warnings, as section 6 of the plan says. Before this step it wrote them empty, so switching a channel off would have made an open phrase disappear.
+- An answer is used again for another campaign with the same brief, by the five versions of the plan. It is copied as a version of that campaign, without the decisions a person made in the first one.
+- `LLM_MODE` says who answers, as section 5 of the plan has it: the mock by default, Claude with `real`, and no start when `real` has no key. The model is stored as "mock" for the mock. The first version chose by the key alone; see "Agent mistakes".
+- A call may take three minutes in all, with its repeat and its correction.
+- `llm_calls` gets a row for every call, also for one whose caller has gone. A row that cannot be written is a warning in the log and not an error: the table is for counting.
+- The mock's vocabulary is a list of patterns, in the README. It says "unsupported" for a group of people it does not know, when it is named like one, so that the way through a decision can be shown too.
+
+The patterns of the mock found a gap in check 8 of the step before: "31 yaş altı" was read as the number six, so a right bound of 30 was reported as assumed. "Altı" behind "yaş" moves the bound now, and so do "altındaki", "üstündeki" and "üzerindeki".
+
+A run of the whole stack without a key, with the three briefs of the README: the first two were ready at once, and their approvals wrote 123 and 246 messages. The third stopped at the podcast; the approval was refused with that phrase, and after the decision wrote 866. 20 seconds later 1,231 of the 1,235 rows were sent and 4 had failed with the errors the mock provider injects.
+
+Broken on purpose, each once, and a test failed for that reason: 45 guards, 27 of the campaign, 9 of what is dropped and carried along, 4 of the API, 3 of the command and 2 of the mock, and 2 of the numbers besides. One mistake of the mock itself was found by a test that was written for another: it read "40 yaşın altında" as at least 40.
+
+The two reviewers read it at `3762a39` and found twelve things that block, two of them both. What changed:
+
+- A condition a person writes under the id of another one gets an id of its own when it is another condition: of another type, field, event or operator. The phrase of the brief stayed "mapped" to it before, "gold üyelerimize" to an abandoned cart. With another value the condition is the same one, corrected.
+- A late answer also looks at the texts. One that somebody wrote while Claude answered would have been taken away by the new rule.
+- An offer is stored with its three fields since this step, and a draft from before had none, so its texts would have been taken for stale. A migration writes the fields.
+- Going on without a phrase that is open because a person took one of its conditions out leaves the others.
+- The mock read some of the words of its own list as their opposite: "Hariç" with a capital as "in", "yapMAYAN" as "did", "satın alma yapanlara" as "did not". And it left "podcast dinleyenlere" out without a word, so that a campaign for some would have gone to a whole city.
+- Seven behaviours had no test, among them what is done with an answer that cannot be used, the warnings, and where the key goes.
+
+70 guards are broken on purpose in all now, each once, and each fails a test.
+
+Not in this step: the two texts, the checks of a text, and the review.
+
+### 2026-12-30 The texts: their rules, their writer and their stream
+
+`internal/content`, `internal/writer`, `campaign.StartWriting` and `POST .../content/{channel}/generate`: sections 8 ("Çağrı 2 ve 3") and 9 of the plan. As for the audience, nothing has met the real Claude. Choices, each open to change:
+
+- One function has the rules of a text, for the model, for a person and for the approval. The approval measures again: somebody with a longer name can have come to the audience since. A text of a person that breaks a rule is refused and not stored; one of the model is stored as failed, with its words, so that a person can correct it.
+- A message is made in one place too, with the line for opting out and the link of the shop. Both are made up, and the README says so.
+- A link is anything with a scheme, "www." or one of a list of endings. A name with another ending gets through.
+- The model is not given the brief. It gets the rule in words, the offer, and the phrases of the brief about the offer and the tone, each inside marks. So an order in the rest of the brief does not reach this call, and a phrase that was read as "other" is not in the text.
+- It is told how many letters the longest name has, and no name: names are customer data.
+- The writing begins with a POST and streams in its answer. An `EventSource` can only GET, and a GET that begins something gets past the guard against other sites and is repeated by the browser. The page of day 5 reads the stream with `fetch`.
+- The text is written to its end when the page is closed. The row says "generating" from the start, so a page that is loaded again can say so; it does not join the stream. A row is given up after two minutes, or when the API starts.
+- A second text for the same channel is refused with 409 while one is being written.
+- The text of the model becomes the campaign's only when nothing has happened since it was asked for: no text of a person, no other rule, no other offer.
+- What is shown while the text arrives is read out of a JSON that is not finished. That reader is for showing only; what is stored comes from the whole answer.
+- The loop that makes a call, repeats it once and writes it down was in the audience and is in `internal/llm` now, for both.
+- How many parts an SMS is charged as is told and is no limit. One ş, ğ or ı makes it 70 letters a part, and the greeting "Değerli müşterimiz" has two of them. No letter is replaced to save a part.
+
+The test that puts the examples of the prompt through the rules found that the agent's own example of an SMS had 173 letters with the neutral greeting and the line for opting out.
+
+Broken on purpose, each once, and a test failed for that reason: 82 guards, 18 of them after the review. Three of them were not shown at first, because the test counted with the same constants as the code: 161 letters would have been right. The numbers of the brief are written out in the test now.
+
+The two reviewers found ten blocking faults, four of them the same. What was wrong and is changed:
+
+- A text written for the old brief became current when the new brief had the same rule and offer. Its words about the product and the tone came from the old one. The briefs are compared too.
+- When the API could not be asked for the correction, the first text was thrown away. It is kept with its problems, as it was already when the correction was declined.
+- A failed text lost its reason when the campaign was read later: it was measured again, without the names. The problems are stored with it (migration 0005).
+- "ayakkabı.com" was no link and "indirim.Coşkuyla" was one: the letters of Go's `\b` and `[a-z]` are those of ASCII.
+- A NUL in a text of the model left its row open for two minutes. It is taken out and the rest is kept.
+- "Kodunuz: BAHAR" announced no code, which are the words of the prompt's own example.
+- When the database was lost at the commit, the last event still said that the text was ready.
+- Three things had no test: a text that comes after the approval, the limit for a write to a page that does not read, and the warnings and parts in the two answers that have them.
+
+Of what was only advised: a text that is being written is shown next to a newer one of a person; a refusal names the longest message; the line for opting out has only letters of the GSM alphabet, so that an SMS without a Turkish letter of its own is one part; the version of the prompt counts every word around the values.
+
+Not in this step: the recorded answers of the real Claude, the page, and a text that is stale and may be sent all the same, which belongs to the list of the review.
+
+### 2026-12-30 The eval can be run, and has not been run with Claude
+
+`internal/evalrun`, `scc eval` and `make eval`: the last part of day 3 of the plan, section 14. There is no key yet, so only the mock has been measured. It fails at the traps and at half of the twins, as a reader of a few words should, so the measuring does tell a bad reader from a good one. Its vocabulary is not extended for that: it would be fitted to the cases. `docs/eval.md` is the manual. Choices, each open to change:
+
+- The eval runs in a database of its own on the server of the application and removes it. It asks the model past the stored answers: three readings of one stored answer would be one.
+- The rule is not compared with the one written by hand. The people are, and a rule that finds the right ones by another way is listed for somebody to read.
+- The right words with the wrong verdict have a column of their own and are not right. The plan has three columns. Either verdict stops the campaign, but the marketer is told the wrong reason.
+- "No rule and nothing marked" is counted under other failures, next to refusals and unusable answers, when the brief can be answered. For a brief that has to be marked it is a mark that was missed.
+- The cases are checked before a call is paid for, with the rules one step away from theirs. That check was a test and is a function now, so that the three briefs that are kept apart go through it too: `make eval-cases APART=...`, which asks no model.
+- A run ends at 10 US dollars. The plan sets the limit after the first real run; until then this is a guess on the safe side. A call counts for a little more than it costs, and a model that is not in the list of prices for the dearest one.
+- When the API fails, a reading is begun again twice, after 20 and 40 seconds. After that the run ends and reports the briefs it has. Every answer is on the disk before the next question.
+- Three briefs are measured at a time. One after the other a run with Claude would take a quarter of an hour or more; that is an estimate, not a measurement.
+- Results of the mock are ignored by git. Those of Claude are committed, good or bad.
+- `make` takes the key out of the environment of everything it starts, so `make eval` finds it only in `.env`.
+
+Broken on purpose, each once, and a test failed for that reason: 92 guards, 14 of them after the review. Two tests were missing at first: that a brief whose mark was missed gets no text, and that a twin does not count as one of the ten.
+
+The two reviewers found six blocking faults, two of them the same. What was wrong and is changed:
+
+- A run that reached its limit broke off the calls of the other briefs. They are paid for, so they end now, and no new one is made. `docs/eval.md` had promised that already. The test of the limit measured one brief at a time and could not see it.
+- A call had no time limit, so an API that takes a request and then says nothing would have held the run for ever. A reading and a text have three minutes each.
+- A call whose answer broke off counted for what had been told of it until then. It counts for the most it can have cost, so that "at most" in the report is true for the prices it names.
+- When the run ended between the readings and the texts, the report blamed the readings for the missing texts.
+- "The same in all three" did not look at the customers when a phrase was marked.
+- "Kargo bedava" was counted as said, whatever the text said. The code compares numbers and codes; for other words the report says that a person has to look.
+
+Of what was only advised: a reading with other channels than the case is listed; the sheet for a person has the message with a name and with what the system adds; and a run is compared with the last whole one.
+
+Not in this step: a run with Claude, the three briefs that are kept apart, and answers of Claude that are kept for the tests.
+
+### 2026-12-30 What repairs a campaign: the sweeper and three commands
+
+`internal/sweeper`, `delivery.Redrive`, `delivery.Republish`, `internal/deadletter`, and `make dlq-redrive`, `republish-overdue` and `withdraw-consent`: the first part of day 4 of the plan, section 11. Choices, each open to change:
+
+- The sweeper runs in every worker process, every two seconds. The plan says "every few seconds". Two at the same moment do not get in each other's way, which the tests of `internal/delivery` show.
+- It ends only when the process does. An error of the database is logged and tried again, and does not stop the consumers, which wait for the database by themselves.
+- A redrive commits the rows first and clears the queue afterwards. When the broker does not answer, the rows go out all the same, the command says so and fails, and the next redrive drops what was left.
+- A message in the dead letter queue that cannot be read is dropped, with a line in the log that has its length and not its words. No row stands for it.
+- `republish-overdue` leaves out rows in `sending`, which the sweeper ends, and rows whose message still waits in the outbox. It asks for the others also when their channel is paused: the second message is stale.
+- `withdraw-consent` finds the channel by the form of the address, and also takes back a consent for an address that no customer has. The answer does not repeat the address.
+- The commands run in the container of the API and not of a worker: there are two workers, and either may be starting again.
+
+Broken on purpose, each once, and a test failed for that reason: 45 guards, 8 of them after the review. One more, a look at the time before each message, made no difference, because the question to the database ends with it anyway; it is taken out.
+
+The two reviewers found six blocking faults, one of them the same. What was wrong and is changed:
+
+- When `dlq-redrive` was stopped, or its two minutes were over, the clearing went on in the background with a connection that was being closed, and the broker was blamed. It is waited for now, and only a broker that says nothing is called silent.
+- A dead letter with a number that no row can have stopped every redrive at the same place. It is dropped like any other stale one.
+- Three things had no test: that the command clears a queue, that a consent is written down for an address nobody has, and a broker that takes the connection and says nothing.
+
+Of what was only advised: what is wrong with a call is printed before the usage, and an empty address is a missing one. Both reviewers wondered about a redrive of thousands of rows; the dead letters are held back with one statement now instead of one for each row.
+
+Not in this step: the numbers that show a lost message or a full dead letter queue, `make reconcile`, and the tests with two workers and with a broker that is started again.
+
+### 2026-12-30 What the AI review found in the steps below
+
+The review job runs at every push, on each pull request by itself. Its last comments on the pull requests from the mock provider to the eval were read together and are answered in one change on top of the stack, not in each branch: seven branches would each have been merged into the next one. Behaviour that was wrong:
+
+- A phrase whose condition was gone counted as mapped again when a person later gave its old id to any other condition, and the approval no longer stopped for it. An id that a phrase names is never given to another condition now. The two reviewers of that step had found the first half of this, an edit that replaces the condition; the same edit sent twice went past the fix.
+- A correction of the model was refused in three cases in which it was right: it says that a phrase is unsupported because its condition cannot be written; one of two phrases for everyone goes; an open phrase of one word was misquoted. The brief then had to be written anew.
+- A last day or an offer without a number that the brief does not have was not told.
+- The mock read "Kayseri'dekiler HARİÇ" as the people of Kayseri: `(?i)` knows the capitals of ASCII only.
+- The report of the eval did not show marks next to the right one.
+
+And six tests that were missing: the provider started twice, on a database that does not exist yet; controls with a wrong channel or a time below zero; a message that goes stale between the look and the claim; a caller who leaves while a repeat waits; and a filter in the tests of the relay that could take away a confirmation the broker had sent, when the broker confirms two messages at once.
+
+The two reviewers of this change found that it had let more through than it should, and the AI review of the eval one more fault of a fix before it:
+
+- A misquoted open phrase was looked for among all phrases of the correction, by its letters. The endings of Turkish are alike, so it found another open phrase, and an open phrase was settled without a word. One phrase stands for one phrase now.
+- When a phrase was given up, its condition still left room for a new one that no phrase asked for; and of two phrases for everyone one could become a third that had not been there.
+- An edit under an id that a phrase names got another id every time it was sent, so the rule was another one and the texts were gone. The condition keeps the id it got.
+- A last day with one more ending than in the offer counted as made up.
+- A run of the eval that reached its limit with the last call of a brief said that it was whole.
+
+Broken on purpose, each once, and a test failed for that reason: 34 guards, three of them only after a test was added. The filter was tried with a broker that confirms two messages at once: the old one fails, the new one passes.
+
+The AI review of the fixes found four more places where they let too much through, and named a fifth that it could not check. Each was a test that failed first:
+
+- A misquoted open phrase of one word was the same as any word that has half of its letters in a row. "VIB'lere" and "üyelere" do, by their ending. Now it may differ by one letter, or one in four.
+- An edit under an id that no phrase names, sent again, got the old id back, so the rule was another one again.
+- "Pazar" stood in "pazartesi" and "cuma" in "cumartesi", so a wrong last day was not told. The same held for "ocak 3" in "ocak 31".
+- Of two phrases for everyone one could still be exchanged for another phrase. One that was quoted right now has to come back with its words, or go.
+- A condition that the rule language refuses and that no phrase asked for: a correction that answered both mistakes was thrown away, and the brief counted as one without an answer.
+
+One run of `make check` failed on the way, in a test of the relay that waited one second for a message the broker had held back, while an image was being built on the same machine. Eight runs of that test on a busy machine did not show it again, so the cause is likely and not proven. It waits ten seconds now; that the message does not come too early is another check, and is as it was.
+
+Twelve guards of these were broken on purpose, and a test failed for each. Not changed: an offer that has a number from the brief and other words that are not in it, such as "%20 indirim ve ücretsiz kargo", gets no warning. The words of a discount are not compared, because a model may say "indirim" for "indirimli fiyat"; the README names it.
+
+### 2026-12-30 Numbers: the progress of a campaign, metrics and reconcile
+
+`GET /api/campaigns/{id}/progress`, `/metrics` on the API and on each worker, and `make reconcile`: the second part of day 4 of the plan, section 12. Choices, each open to change:
+
+- The progress is an answer of its own and not part of `GET /api/campaigns/{id}`: a page asks for it every second, and it holds no names and no texts.
+- No library for the metrics. The format is a few lines of text, and the usual client brings several modules for histograms and a registry that nothing here uses.
+- The API counts in PostgreSQL when it is asked. A counter in a process starts at zero with it, and there are three processes. Counting all rows for each question is cheap with the tens of thousands of a demo and would not be with millions.
+- "Sends by channel and result" and "open rows by channel and state" of the plan are one metric, because a row has one state and both are read from it.
+- The depth of the dead letter queues is asked by a worker over a connection of its own: a question about a queue that is missing closes the AMQP channel it was asked on. When the broker does not answer, the line is missing and the others are there.
+- `/metrics` answers under any host name, like `/healthz`: whatever scrapes it reaches the container by its name. It tells nothing about a customer or a campaign.
+- The provider creates a role that may read its record, and only the service `reconcile`, which runs for one command, is given its password. No service that sends can see the record.
+- `reconcile` uses the mock's own function for "the same message", so that the two cannot drift apart. It is the one place where the application's side knows more of the provider than its contract.
+- The check of the dead letter queues counts the dead rows of all campaigns, because a queue does not say which message is whose. More messages than rows are no fault: a redrive that was cut short leaves some.
+- The busiest second is told and does not fail the comparison. The test with two workers will hold it to the limit.
+
+Broken on purpose, each once, and a test failed for that reason: 42 guards. Two tests were changed for it.
+
+Both reviewers found no fault in the running code and the same four things that no test held: that the command `provider` makes the login of the reader, that `make reconcile` waits for the outbox, that a silent broker does not take the other numbers of a worker along, and the warning about a second with more than 100 requests. Each has a test now, and six breaks of them were caught. They were run one at a time: the login of the reader belongs to the whole PostgreSQL server, so two runs of these tests on one server give it two passwords. `make test` runs them in one package, one after the other. Two sentences of the README were behind the code and are corrected.
+
+### 2026-12-30 The system is tested as processes that can be killed
+
+`internal/system` builds the binary once and runs a provider and two workers as processes of their own, for the tests of day 4 that need them: 1,500 messages with the sending worker killed in the middle, an outage of one channel, and a database that is gone for seven seconds. Each ends with the busiest second at the provider, one acceptance for each address, and `make reconcile`. Choices, each open to change:
+
+- The worker is killed with SIGKILL. A stop in order is tested in `internal/worker` and hides what a crash leaves behind: rows in `sending` whose lease has to run out, twenty seconds later.
+- The provider injects no fault that a test did not ask for, and keeps its 20 to 150 ms for an answer. With answers that take no time no call is on its way when the worker dies, and the test would show nothing. It checks that it did.
+- The database goes away behind a small gate in the test that breaks its connections. Stopping a real PostgreSQL would stop it for the tests of the other packages too.
+- The tests of this package run at the same time and take about half a minute together.
+- A lost answer that outlives the dead letter queue is tested in `internal/worker`, against the mock provider: with the waits of the plan it would take more than a minute.
+
+With one of these taken away a test of this package fails: the single active consumer of a queue (174 requests in one second), the rate of the repeats (127), the sweeper (the campaign does not end), and the key that stays the same (the comparison with the provider's record).
+
+### 2026-12-30 An approval sends what its review showed
+
+`campaign.OpenReview`, `campaign.Approve`, `GET .../reach` and `GET /api/campaigns`: the backend of day 5 of the plan, sections 8 ("Review'a geçiş kapısı") and 10. It takes the place of the plain approval of step 9. Choices, each open to change:
+
+- The approval compares a fingerprint of the versions and of everybody's address and text. Section 10 has the moment of the review in it as well; it is not, because the approval takes that moment from the review itself, and it could never differ.
+- When the two differ the answer has names, twenty of each list at most, and the count of all. The names are read at that moment and are kept nowhere.
+- A review holds the hash of each message and not the message. The texts are in `content_versions`, and a second copy of them with every name would be customer data for nothing.
+- Only the newest review of a campaign can be approved. Two people who look at the same campaign and both open a review: the first of them gets a 409 that says so.
+- A text that was written for another rule stays with the campaign, is called stale and has to be accepted. In step 9 it was taken away. That was simpler, and left a person with nothing when they changed one city.
+- Everything to accept is one list and one word, `accepted`, and the server refuses an approval without it. The plan says why it is one list: warnings that come again and again are read less.
+- "Everyone" is asked for when the review is opened and is written down with what was accepted.
+- The numbers next to a condition compare the audience with the one without it, so a rule with five conditions runs six queries. They have an answer of their own, and the page asks for it when the rule changes.
+- The approval still answers `already` to a second click, whatever review it names.
+- `GET /api/catalog` has the values an attribute can have and what a text is measured by, so that the page has no copy of either. The page counts along; what the server says about a text is what counts.
+
+- Every refusal of the API has a `code`, one word, next to its sentence. The sentences are English and for whoever calls the API by hand; the page is Turkish and has its own words for each code.
+- The sample called the longest e-mail is the one with the longest subject, since that has the limit, and among equal subjects the one with the longest text. The first version stopped at the subject, and the page showed a short text as the longest one.
+
+Broken on purpose, each once, and a test failed for that reason: 39 guards. The test for the last one passed at first, because the longest text happened to come last; it puts it first now.
+
+The two reviewers found four things, and most of them both did:
+
+- A name that grew after the review can make an SMS too long. The approval then said "invalid" and not who had changed. The people are gathered before the length is judged now, and a text that no longer fits is a difference like another one.
+- A campaign from before there were reviews showed its rule with the dates of today. It has the moment of its rows again, as before this change.
+- "Every refusal has a code" was not true for a body that cannot be read, an id that is none and the two refusals with 403. They have one now, and one function writes them all.
+- Nothing tested the limit of twenty names, the limit of a hundred campaigns, the reach of every customer and its words. Each has a test.
+
+Sixteen guards of these were broken on purpose, and a test failed for each.
+
+The check of this branch in CI was cut off after ten minutes, in the middle of `make audit`; `make check` before it had passed. The tests have grown to nine minutes there. The audit is a job of its own now and runs next to the check, which has twenty minutes.
+
+Kept as it is: a second approval is told `already` also when it names an older review than the one that was approved. What went out is then not what that person saw; the README says so.
+
+Not in this step: the page. Until it is there, a review is a long JSON.
+
+### 2026-12-30 What an independent audit found
+
+The session that wrote the plan had the branches of steps 9 to 14 audited by agents of its own, who ran the system in a copy, with a model that obeys whatever a brief says and one that makes mistakes on purpose. Its lists came in as claims. Each was looked at in the code as it is now, and tested before anything was changed. Some had been closed since. What was changed, with the choice where there was one:
+
+**What an evaluator would have met first**
+
+- The brief that the task itself gives was read wrongly by the mock: "alışveriş yapmayan" after "sepetine ürün ekleyip" was unknown, so the cart was lost and everybody in İstanbul who had not bought was meant. The brief stands in a test now, word for word, from the brief to the provider. No test had it.
+- The image had no root certificates, so no call to Claude could have been made from it. They come from the build stage. The README had put them off to "the first code that needs them", and that code came and nobody remembered.
+- "Everyone" needed a word of its own only when the scope said so. A rule such as "language is tr or en" selects every customer as well. The people are counted now. Only every customer is everyone; whether nearly all of them should be is the developer's to say.
+
+**Who is asked**
+
+- A phrase that could not be mapped waits for a person whatever its role is. "VIP üyelere", called a part of the offer, had opened a campaign to all of Konya.
+- An open phrase that points to a condition: the guess is taken out by the code, and the model is not asked again. It had ended as an answer that cannot be used.
+- A value the catalogue does not have, without a phrase, could come back from the correction as a real one.
+- A visit has no category in the data, so a rule cannot ask for one. "Never, in electronics" had been everybody.
+- A stored answer is used again only while the code that checks an answer is the same. The version is made of the source of that code, and a changed comment costs one more call. An answer of the mock is never used again.
+- The mock joins with "all" and asks when there is "ya da" between two groups.
+
+**The texts**
+
+- The last day, an offer without a number and a telephone number are held against the offer. They warn and stop nothing.
+- What an SMS is charged as is counted for the people who get it, and stored with the text.
+- A first name cannot break a line.
+- There is no review while a text is being written, and a text that failed after the one that is sent is something to accept.
+
+**The sending**
+
+- Up to 113 requests of a channel had arrived within one second, at a provider that takes 100. The turns of the rate limit are given before the claim, and claims that the database holds up are answered together. A second gate right before the call lets them out one by one. The price is a third of a second in line, in which a 429 does not stop them. Measured once each, with 7,751 messages, 30% errors of the provider and PostgreSQL stopped five times for 0.4 seconds: 107 requests in the busiest second of both channels before, 87 and 89 after.
+- The README said that waiting longer than the broker allows counts as a failed delivery. It does not.
+
+**The eval**
+
+- Its report promised more than it had seen: a text that takes the offer back "said the offer as it is", a pair was right although the twin had the wrong people, and a brief that was read wrongly twice and then not at all was in no table. The lines say what was looked for, a pair needs the right people, and half a brief is named.
+- The bound next to "3 of 5" was the one for no mistake. It counts the mistakes now.
+- Briefs that are kept apart are refused in the folder of the repository, and in a run of the mock, whose report would have put them there.
+
+Not changed: one phrase that holds three demands and is mapped to one condition cannot be seen by the code; the README names it. A language, "any" and the other things that the eval does not ask for are named in `docs/eval.md`.
+
+The second AI review of the review step came while this was written, and its four points are in this change: the note of a condition is tested at 94 and 95 of 100, the 409 is tested over HTTP for each kind of difference, a customer who was deleted has left without a name and is no fault of the server, and the README says that Go's router answers in plain text for a path that is none.
+
+Broken on purpose, each once, and a test failed for that reason: 64 guards, five of them only after a test was added.
+
+The two reviewers of this change found that some of what had just been closed was still open, and that some of the new warnings said what was not true:
+
+- One phrase that is asked about stood for every made-up value, and a phrase of an offer counted as somebody who asks. One phrase stands for one value now.
+- "10.01.2027 23:59" was a telephone number and no day, "01.01-10.01" had one day, and "%20 Ocak indirimi" was the 20th of January. The days are looked for in code and first, and what is left is searched for a number to call.
+- "2 ayakkabı" was a period of two months, and "iki haftada" was none. The check goes by the words that the numbers of a brief are read with.
+- The warning about a cart named the old window after the window was changed.
+- A phrase that a person went on without was still given to the writer, when it was called an offer.
+- An audience that became everyone between the review and its approval went out without the word. The review keeps whether it was everyone, and another value is a difference.
+- A text whose row was never closed is told like one that failed.
+- With three groups joined by "ya da" the mock asked about one, and "yorum yapmayan" after a cart was a cart that was left.
+- Nothing tested that the mock is asked every time, what the version of the checks is made of, the certificates in the image and the refusal of a folder in the repository. The last two are checks of `make check` now, which looks at the Dockerfile and runs the script with a docker that does nothing.
+
+- Of two windows for the purchase next to a cart the longer one is told. The AI review found this one.
+
+Twenty-four guards of these were broken on purpose, and the two checks, and each was caught. At first some were caught for a wrong reason: the test of the version of the checks reads the files from the disk, and falls for every break in one of them. The breaks were run again without it, and one place had no test.
+
+The check of this branch failed in CI and not on the developer's machine: the test of the gate wanted eight claims at the same time, and a pool of connections has four on a machine with four processors. The test makes its pool as large as it needs now.
+
+The AI review of these fixes was cut off at the 16,000 tokens a reply may have: its first finding came whole, and of two more only half a sentence each. The other two were looked for in the code. All three failed in a test first:
+
+- "Sepetine ürün ekleyip hiç alışveriş yapmayan" was a cart that was left, although "hiç" asks for people who bought nothing at all. The three free words between the cart and the verb took it.
+- "Sepetine ürün eklemeyen ve alışveriş yapmayan" was one too, for people who have no cart. And "alışveriş yapmaya çağıralım" was somebody who had bought: every form of the verb that the mock did not know counted as "it happened". It knows two forms for yes and two for no now, and asks about any other.
+- "444 1 234", the seven digits of a company's number, was no number to call. "0 (532) - 123 45 67" was none either. " - " joins two groups only behind a bracket, because "12.500 - 15.000" is a range of prices.
+
+Eight guards of these were broken on purpose, and each was caught.
+
+Whether a reply may be longer than 16,000 tokens is the developer's to say: it is one of the three limits on what a run of that job costs.
+
+### 2026-12-30 The page
+
+`frontend/`, `backend/internal/web` and the stage `page` of `backend/Dockerfile`: the React part of day 5 of the plan, section 13. Choices, each open to change:
+
+- One image and one address for the page and the API. A web server of its own would be one more container, and the browser would talk to two addresses, which the guard against pages of other sites would have to be told about. `WEB_DIR` names the folder; the image sets it, and without it the API is alone.
+- The folder of the page comes into the build as a second context with a name, so the context of the image stays `backend/`. It needs Docker Compose with BuildKit, which every version since 2023 has.
+- The page may load only its own files, and no other page may hold it in a frame. The library writes its styles into the page while it runs, so styles inside the page are allowed.
+- No store and no library for asking the API: one hook of forty lines, `useLoaded`, which throws an answer away that comes too late. The numbers of one rule are never shown under another.
+- The stream of a text comes by `fetch`, because it is a POST and `EventSource` can only ask.
+- The page decides nothing. It counts the letters of a text along while somebody types, with the numbers of `GET /api/catalog`, and what the server says counts.
+- The one place with colour is the brief: it is marked like with felt pens, one for each thing a phrase can be about, and red where a decision waits. The fonts are those of the system, so nothing is loaded for them.
+- What a refused approval says stands outside of the part that scrolls. In the first version it was below the edge of the window.
+- A campaign that has ended is asked about every five seconds as long as some of its messages were given up, because `make dlq-redrive` can start it again. Without such messages nothing is asked after the end.
+
+The page was gone through in a browser against the whole stack, with the mock in the place of Claude: the brief of the task, a phrase that waits, a brief without an audience, everybody, a text that stays too long, each way in which Claude can fail, a consent taken back between the review and the approval, an outage of the provider until every message was given up, and the redrive. What that found, and no test had: texts could be asked for while a phrase waited or when there was no audience, and the API then refused; a brief without an audience said so only until the page was opened again; the page stopped looking at a campaign that had ended, so a redrive was not seen; and on a phone the column with the number of messages lay outside of the dialog. Each but the last has a test now. The page was looked at with a width of 375.
+
+The packages were confirmed by the five points of `docs/dependencies.md` on 2026-12-30, in the npm registry: name, repository, licence (MIT, and Apache-2.0 for TypeScript), a release within the last months or a project that is done, and a use for each. They were chosen as of 2026-12-23, a week back, so that a bad release has had time to be noticed (`npm install --before`). Two are older than the newest: TypeScript is 6.0.3 because `typescript-eslint` takes nothing from 6.1 on, and `typescript-eslint` is 8.77.0. `eslint-plugin-jsx-a11y` is not used: it does not take ESLint 10. The tests ask for elements by role and name instead, which fails for a field without a label.
+
+The three reviewers of this change found twenty-three things that the tests and the tour had not, and all but one are closed. The ones a marketer would have met:
+
+- A campaign that goes out by SMS only showed a card "E-posta 0 / 0". The API names both channels always, and the tests used an answer with one.
+- When the campaign could not be loaded after an approval, the dialog stayed, with every button off, over a campaign that was being sent.
+- Enter in the subject of an e-mail saved the text although nothing was changed. It then counted as written by a person for the audience as it is now, and the warning that it is old was gone.
+- What somebody had typed and not saved was thrown away by "Yeniden yazdır" without a question.
+- A text that had failed for an earlier brief stood under the new one, to be corrected.
+- After a refusal the page said "write it yourself" and had no field for it. The field is always there now.
+- A phrase that waits stopped the button above the texts and not the one next to each text. This entry had said that this was closed.
+- A server that takes a question and never answers was waited for without a word. After five seconds the page says that the numbers are old.
+- A number that was deleted to type another one became 1 at once, so that a 3 made it 13.
+- A line break inside of a phrase left it unmarked in the brief.
+- Grey text was black: Material UI 9 does nothing with `color="text.secondary"` and does not say so. One reviewer had named this as the point it could not settle. A lint rule refuses it now.
+
+Not closed: whoever loads the page again while a brief is read sees "Kitleyi bul" and can ask a second time. Whoever only leaves the page and comes back finds the reading that is under way. The API would have to say that a brief is being read, as it does for a text.
+
+What is wrong with a text has a code of its own now, `faulty_text`: those sentences are in Turkish, for the marketer. The other reasons under `invalid` are in English, for whoever writes a request by hand, and the page has its own sentence for them.
+
+The AI review of the pull request found six of these as well, and one more: when two sample messages had the same text and another subject, the dialog left out the longer one, and the subject is what has a limit in an e-mail.
+
+The AI review of these fixes found three more. What a call for a text had ended with stayed on the page after the audience was changed, over a text it was not about. "Bu ifade olmadan devam et" threw away what was changed in the rule and not saved; it waits now, and the page says for what. And the new lint rule saw a wrong colour only when it stood there alone, not inside a condition, where the letter counter had one.
+
+Broken on purpose, each once: 72 guards of the page and 15 of the Go code around it, and each was caught, two of them only after a test was added or a guard that had become useless was taken out. Three earlier rounds of this said "caught" and meant nothing. In the first the copies of the page could not be written, so every test failed. In the second two tests of the serving failed without any break; both had found a real fault, a redirect of `/index.html` and a list of the files under `/assets/`. In the third the machine was so busy that the first page of a file took longer than the second a test waits, and in seven of the breaks that was the only failure that was printed. The runner now tests the untouched code first and prints more than one failure, a test waits ten seconds, and the seven were broken again.
+
+### 2026-12-30 The three guards, a new clone, and this file under another name
+
+What day 6 and 7 of the plan ask for and needs no key:
+
+- The three guards that the plan names were broken, and `docs/guard-tests.md` has the table: each was caught by tests, and by a reviewer agent that was given the break as a tidying. The column of the developer is empty.
+- A new clone of `step-18-react-ui` (`e590e2f`) was started with `docker compose up` without a `.env`, and the 22 commands of the README were run in their order; the outage and the throttle for two seconds each. All ended with 0, and the answers were the ones the README names. Then `make test` (119 seconds), `make hooks`, `make check` (117), `make eval-cases`, `make eval` and `make audit`, with only Docker and the tools of macOS on the path: no Go, no Node. The images and the caches were there already, so nothing is said about how long the first time takes. Another operating system was not tried.
+- The README has pictures of an outage, of the queues and of a refused approval. The third showed a fault: since the dialog lists the phrases, the box with the reason was pressed together until the name of the customer was out of sight. It keeps its height now. No test sees that, because jsdom has no layout.
+- `DECISIONS.md` was this file and had 29,000 words. The plan asks for two pages, with the alternatives, the reason for RabbitMQ and how prompt injection is handled; the last was written down nowhere. So there is a short one now, and this one is the log. Alternatives: to cut this file, which would lose what the reviews and the breaks showed; or to leave it, and nobody reads it. The rules for agents name the log for new entries. The branches below this one still have the old name.
+- Of the parts of the harness nothing was taken out: each of the three reviewers, the one skill and the hook was used in the last two days.
+
+## Agent mistakes
+
+The 14 from the preparation are in the commit named above.
+
+### 2026-12-29 A relative `cd` let both area checks pass without checking
+
+To take git out of `make test`, the agent replaced `git rev-parse --show-toplevel` with `cd "$(dirname "$0")/.."` in the two area scripts. With `CDPATH` exported, that `cd` may enter another folder and prints where it went, so `top` was wrong: the script printed "no checks yet" and exited 0 while `backend/` existed. The agent had broken four things on purpose to test the change, and none of them was the environment of the shell. Both reviewers found the fault by reading, and a run confirmed it. Fix: `CDPATH= cd ...` in both scripts. The line under "Hazards" in `CLAUDE.md` is the rule.
+
+### 2026-12-29 The first AI review job could have posted the API key
+
+The agent wrote the job with the allow rules `Bash(gh pr view:*)` and `Bash(gh pr comment:*)`, with the API key in the environment of every command, and with the comments of the pull request in reach. On a public repository a stranger's comment could then have asked the session to post its environment. The agent had thought only about text written by the author of the pull request. The reviewer found it by reading the action's files; no run was possible. Fix: the comments are not read, the key is removed from the environment of commands, and `docs/harness.md` names what is left of the risk. Rule: an allow rule that ends in `:*` allows every argument, so for a session that holds a secret, ask what any argument could send out.
+
+### 2026-12-29 A second test run removed the broker of the first
+
+The agent gave the test broker a fixed compose project name, `scc-test`, and let every run begin by removing whatever carried that name, so that a killed run could not block the next. It did not record the alternative, a name per run. It broke the change on purpose in several ways (a broker that never becomes healthy, an interrupt in the middle of a run, tests without the broker's address), and none of them was a second run at the same time. The reviewer found the fault by reading. A run confirmed it: the first of two overlapping runs failed on correct code, with a message that blamed Docker. It then happened unplanned, when a `make test` that the agent had not started ran at the same time as its own. First fix: the script looked for a test broker, stopped with a message when one existed and removed nothing. It did not hold, as the next entry says. Fix: every run has a compose project of its own, so there is no shared name left. Rule: when a check creates something under a fixed name, run it twice at once before calling it done.
+
+### 2026-12-29 The agent recommended a fix that could not work
+
+The review of the first fix found that a second run passes the check while the first is still pulling the RabbitMQ image, because Compose creates the container only after the pull. It suggested a pull before the check. The agent passed that on as its recommendation without following two runs through it, and the developer accepted it. Before writing it, the agent saw that a second run would wait for the same download and reach the check together with the first. A run confirmed the part that could be tried: two runs started at the same instant both passed the check and both failed on correct code, one with a container name conflict and one without its broker. The scenario with a missing image could not be run, because a container the agent had not started was using the image. The agent wrote nothing and went back to the developer, who chose a project per run. Rule: before recommending a fix for a race, walk two runs through the fixed code, and try the finding's own scenario against it where that is possible.
+
+### 2026-12-30 Two faults in step 2 that the agent's own tests did not show
+
+`Phone` turned "+90 (0532) 123 45 67" into a number that does not exist, and `Migrate` could leave with the migration lock when its context ended. The agent had tested the spellings of a phone number it thought of, one prefix at a time, and never one with the country code and the inner 0 together. It had released the lock with the context of the caller, which is the one context that may already have ended. Both reviewers found the first by reading, the Go reviewer the second, and wrote the test that shows it. Rules: test a normaliser with inputs that carry two of its prefixes at once; clean up with a context that the caller cannot end.
+
+### 2026-12-30 The pin check accepted an image by its bare name
+
+`scripts/hygiene.sh` looked for a pin anywhere in `docs/dependencies.md`. The text of that file names images in its other columns, `node`, `golang`, `postgres`, `rabbitmq`, so `FROM golang` or `image: postgres` passed with no pin at all. The check dates from the preparation; the agent of this session extended it twice, to compose files and to Dockerfiles, and tried it each time with a wrong digest and with a tag, never with a bare name. It showed when a reviewer's case, `FROM node AS node`, still passed after the fix written for it. Fix: only the Pin column counts. Rule: when a check searches a document for a value, say which part of the document, and try the shortest value that could match by accident.
+
+### 2026-12-30 The cart groups of the seed were not what their comments said
+
+The agent built three groups of customers for the rule "added to the cart and did not buy" and then let a loop add purchases on random days to every customer, also to these. Its tests asked only whether some customer matched each pattern, and the largest group matched two of them by accident. A reviewer found it by reading; a query on a seeded database confirmed it. Rule: a test of built data counts each group and checks that nothing falls outside the groups.
+
+### 2026-12-29 A spending limit per API key was stated from memory
+
+The same change said in `docs/harness.md` that a monthly limit is set for the API key. The documentation says it is set for an organisation or a workspace. The reviewer listed the sentence as not checked, and the agent then read the documentation. Fix: the sentence is corrected. Rule: a statement about a product is checked in its documentation before it is written down.
+
+### 2026-12-30 The agent recorded a cause of the AI review failure that no run had shown
+
+The AI review job failed a tenth of a second after its session started, and its log hid the reason. The agent of this session first told the developer that the cause was probably the key or the credit of its workspace. Then the session that wrote the plan reported that Claude Code does not start without bubblewrap. The agent added the installation and wrote into this file that the cause was found and that its own first guess had been the mistake. It wrote that before the run with the installation had finished. That run failed as well. The step of pull request #5 that prints the reason showed why: the API answers 400, "Credit balance is too low". And the runner had bubblewrap already. So the credit is in the way, as first guessed, and whether the installation was needed is not known. Rule: record a cause when a run has shown it, not when the fix for it is written. And when a log hides the reason, make the job print the reason before guessing.
+
+### 2026-12-30 The agent wrote a comment on a pull request that was not its own
+
+The agent expected its next pull request to get the number 5. It named a file after that number and passed 5 to `gh pr comment` in the same command that created the pull request. Another session had opened #5 a few minutes earlier, so the new one became #6, and the replies of the reviewers went onto #5. The agent deleted that comment and posted the replies on #6. The description of #4 named #5 as the place of the fixes until it was corrected. Rule: the number of a pull request is read from the output of `gh pr create`, in a command of its own, before anything uses it. `CLAUDE.md` says the same of hashes and versions.
+
+### 2026-12-30 The relay was only tested with one queue, and with rounds that went all one way
+
+The agent wrote the relay and nineteen ways to break it, and each of them failed a test. The two reviewers then found three faults that none of the nineteen was near. Every test had rows for one queue, or for two queues that both took their messages; so nothing showed that a full queue kept the others waiting. The test of a late confirmation made every confirmation of the round late; so nothing showed that one late confirmation undid the others. And no test stopped the relay while the broker was not reading. The tests had followed the list in the plan, one line of it at a time, and a fault that needs two of the lines at once was in none of them. For a loop that serves several queues, the first test to write is the one where the queues differ.
+### 2026-12-30 The agent sent requests to a service that is not this project's
+
+To try the stack with the API, the agent chose port 18080 for it by guessing that it was free, started the stack, and sent its requests without looking at how the start had ended. The port belonged to another program on the developer's machine, the API container had not started for that reason, and about thirty requests with a made-up brief went to that program, which answered each with 401. Nothing of this project's secrets was in them, and the agent has no credentials for that program and sent none. From then on a port is asked of the system, the start is checked by its exit status, and the address is read from `docker compose port` before a request is sent.
+
+### 2026-12-30 The agent wrote `rm -rf` into a command
+
+To clear two copies of `backend/` out of its scratch folder, the agent put `rm -rf` into a command, next to an edit of a test. The settings denied the whole command, so nothing was removed and nothing was edited; the agent ran the edit again without it and left the copies where they are. `CLAUDE.md` forbids `rm -rf` wherever it points. That the target was the agent's own scratch folder does not change the rule, and a rule that is kept only when it seems to matter is not kept.
+
+### 2026-12-30 The agent committed on a failed check, because `&&` tested the filter
+
+The agent ran `make check 2>&1 | grep ... && git add ... && git commit`. `make check` failed, on a new test that was unsteady on a busy machine; `grep` found its lines and ended with 0; the commit was made (`cb62e38`, on `step-5-provider`, not pushed at that moment). This is the working rule in `CLAUDE.md`, word for word: do not pipe the check into a filter before `&&`. The rule was written after the first such mistake and the agent had used the same line several times since, each time with a check that happened to pass. The history is not rewritten; the commit after it fixes the test. From here on a check writes to a file, its exit status is kept, and the commit depends on that status.
+
+The same shape came back two hours later in another place: four pushes in a loop, each piped into `tail`, and `&& gh pr create` behind the loop. The pushes had failed, because zsh reads `$b:r` in `"$b:refs/heads/$b"` as the variable without its extension, and the `&&` saw the exit status of `tail`. GitHub refused the pull request, since its branch was not there. Nothing went wrong that time either, and for the same reason as before: luck. The rule is about every command that depends on another one, not only about `make check`.
+
+And once more the same afternoon: a new test failed, and the commit stood behind it with `;` in the place of `&&` (`0d47df6`, on `audit-fixes-2`, not pushed at that moment). The test had the wrong letter, Ü, which the alphabet of GSM has. The merge after it fixes it.
+
+### 2026-12-30 The mock provider was only tested one request at a time
+
+The agent wrote the provider, which answers many requests at once, and tested it with requests that came one after the other and a clock that stood still. All tests passed, twelve deliberate faults were each caught, and the stack ran. The two reviewers then found four faults that only show when requests overlap: more than the limit in one second when an earlier arrival reached the limit later, room in the limit that a repeat never gave back, a request missing from the record when its sender gave up, and a lost answer that Go's client hid by sending again on a used connection. Rule: for code that serves at the same time, at least one test has two requests overlap, and a limiter gets a case that is out of order. "Each fault I thought of is caught" says nothing about the faults nobody thought of; that is what the second reader is for.
+
+The agent then did it again the same night. It wrote the steps of a message, whose whole point is that two workers do not both take a row, tested them on one connection, and wrote "no test makes two transactions meet" under "not tested" in the description of the pull request. Both reviewers asked for those tests, and one wrote them. Naming a gap is not closing it: a rule that was written down an hour earlier is applied to the next piece of code, before the review and not after it.
+
+And a third time, with the approval. It locks the campaign so that a second click waits and a change cannot slip in, the agent tested it with calls that came one after the other, and wrote "no test makes two meet" into the description of the pull request, the same words as the time before and two paragraphs under this entry's own rule. Both reviewers asked for the test. The two tests are short: a transaction holds the row, the calls line up behind it, and the test waits until PostgreSQL says that they wait. From here on a lock is not written without the test in which two callers meet at it, and "not tested" in a description is for what cannot be tested in this step, not for what was left.
+
+### 2026-12-30 The agent decided something that the plan had decided
+
+Section 5 of the plan has `LLM_MODE`, with the mock as the default, an error for `real` without a key, and no switching by itself. The agent let the key alone decide, and wrote into `DECISIONS.md` that a setting for the mode was "the alternative", with a reason against it. It had read the sections about the Claude calls, 6 to 9 and 14, and not the one about the structure, where the mode stands. With the first version, a key exported for another program would have made `docker compose up` spend money. Both reviewers found it.
+
+Before a step is written, the plan is searched for the names of what the step touches, in every section, and not only read where the step seems to belong. An entry that names an alternative says whether the plan chose it.
+
+### 2026-12-30 A branch was cut before the one under it was finished
+
+The agent began the audience call on a branch of its own while the reviewers were reading the eval cases. Their findings became two more commits on the lower branch, and the agent went on without them: `make check` ran, and the pull request was opened, on a tree that did not have the briefs as they were by then. One test compares the prompt with those briefs. Both reviewers noticed it in the diff, which showed the two commits backwards. Merged afterwards, the test passed. A branch on top of another one is brought up to date before its check runs, and `git log <branch>..<base>` has to be empty before a pull request is opened.
+
+### 2026-12-30 Two comments promised what the code did not do
+
+The comment on `decode` in `internal/api` said that a body with more than one value is a 400. The code asked `Decoder.More`, which answers whether another element follows inside an array or an object, and is false before a closing brace: `{"brief": "a"}}` made a campaign. The comment on `Approval.Already` said that a second click gets the numbers of the first. The code counted the rows and left the other numbers at zero, and the answer gave those zeros as numbers. Both comments were written with the code, both had a test, and both tests only tried the input the agent had in mind: two whole values in one body, and the count of rows. Both reviewers found both.
+
+A sentence in a comment that says what a caller gets is a claim like any other, and gets an input that would make it false: here a body that ends with one character too many, and a second answer compared with the first. And a method of the standard library is read in its documentation before it carries a check; `More` says what it is for in its first line.
+
+### 2026-12-30 Two tests closed a worker's connection while the worker was still starting
+
+`make check` failed once, five steps later, in `TestTheWorkerEndsWhenItsConnectionIsClosed`, in a change that does not touch the worker. The worker opens its four queues one after the other. The test took "a message was taken" for "the worker runs", which is true as soon as the first queue is read, and closed the connection. On a busy machine that came before the last queue was open: the worker ended with an error, as it should, but with that of opening a queue. A worker made slow on purpose, 300 ms before each queue, fails the old test every time. The two tests that expect the error of a running worker now wait until all four queues are read, and what they expect is unchanged. Rule: a test that disturbs a running part waits for the whole of it to run, not for its first sign.
+
+### 2026-12-30 The agent filled the developer's disk with builds of broken code
+
+At 16:45 the disk of the developer's machine was full. Docker answered with input and output errors, also in the databases of other projects, and the machine had to be started again. At 17:53 `make check` failed twice with a PostgreSQL that crashed, and its log said "No space left on device": this time the disk inside of Docker was full. The cache of Go builds, the volume `harness-go-build`, had 26.5 GB, all of it from that day. Every guard that is broken on purpose compiles the packages again, with the race detector, and Go keeps each build for days. Hundreds of breaks had been run, several at a time.
+
+The agent had looked at the disk only after the first failure, and had then named the images it had built, without a measurement. The cache was emptied with `go clean -cache`; nothing else was deleted. A run of breaks has a cache of its own now, which is deleted with it. `make check` keeps its cache: it builds the same code again and again, and stays small.
+
+### 2026-12-30 The tests of the page answered with what the agent thought the API says
+
+The agent wrote the types of the page, the answers in its tests and the page itself from the same belief: that the progress of a campaign names only the channels it goes out by. The Go code names both, and has a test that says so. 50 tests passed, 40 guards were broken and caught, and the example "Yalnızca SMS" of the page itself showed an empty card for e-mail. All three reviewers found it by reading `ReadProgress`. A comment in `api.ts` stated the belief as a fact. The answer in the tests has both channels now. A stand-in that is written by whoever writes the code it stands in for proves only that both agree; where the other side is in the same repository, its test is the place to copy the answer from.
