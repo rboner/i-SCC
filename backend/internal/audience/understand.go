@@ -2,10 +2,7 @@ package audience
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
-	"time"
 
 	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/segment"
@@ -58,17 +55,8 @@ type Result struct {
 	Problems []string
 }
 
-// Call is one call to the model, for the table llm_calls. It holds nothing
-// of the brief.
-type Call struct {
-	Attempt    int
-	Model      string
-	StopReason string
-	// Codes name what was wrong with the answer.
-	Codes                     []string
-	InputTokens, OutputTokens int64
-	Took                      time.Duration
-}
+// Call is one call to the model, for the table llm_calls.
+type Call = llm.Call
 
 // MaxCalls is the most calls one brief can cost: the first, one more when
 // the answer did not arrive whole, and one correction.
@@ -80,7 +68,7 @@ const MaxCalls = 3
 // An error means that the API could not be asked. Everything the model can
 // do is a Result.
 func Understand(ctx context.Context, m llm.Model, cfg Config, brief string, record func(Call)) (Result, error) {
-	a := &asker{ctx: ctx, model: m, cfg: cfg, limit: cfg.MaxTokens, brief: brief, record: record}
+	a := &asker{ctx: ctx, cfg: cfg, brief: brief, session: llm.Session{Model: m, Record: record}}
 
 	first, err := a.ask(Question(brief))
 	if err != nil {
@@ -132,17 +120,12 @@ func messages(faults []Fault) []string {
 	return out
 }
 
-// asker makes the calls for one brief. It repeats a call once in all,
-// whichever call it is that did not bring a whole answer.
+// asker asks about one brief.
 type asker struct {
-	ctx      context.Context
-	model    llm.Model
-	cfg      Config
-	limit    int64
-	brief    string
-	record   func(Call)
-	attempts int
-	repeated bool
+	ctx     context.Context
+	cfg     Config
+	brief   string
+	session llm.Session
 }
 
 // reply is an answer that was read and checked, or how it ended instead.
@@ -159,102 +142,32 @@ type reply struct {
 }
 
 func (a *asker) ask(question string) (reply, error) {
-	for {
-		a.attempts++
-		got, err := a.model.Ask(a.ctx, llm.Request{
-			Model: a.cfg.Model, Effort: a.cfg.Effort, System: System(), User: question, Schema: Schema(), MaxTokens: a.limit,
-		})
-		call := Call{Attempt: a.attempts, Model: got.Model, StopReason: got.StopReason, InputTokens: got.InputTokens, OutputTokens: got.OutputTokens, Took: got.Took}
-		if call.Model == "" {
-			call.Model = a.cfg.Model
+	var r reply
+	ended, err := a.session.Ask(a.ctx, llm.Request{
+		Model: a.cfg.Model, Effort: a.cfg.Effort, System: System(), User: question, Schema: Schema(), MaxTokens: a.cfg.MaxTokens,
+	}, func(text string) ([]string, error) {
+		parsed, err := decode(text)
+		if err != nil {
+			return nil, err
 		}
-		done := func(codes ...string) {
-			call.Codes = codes
-			a.record(call)
-		}
-
-		var problem string
-		switch {
-		case err != nil:
-			done("no_answer")
-			if a.repeated || !worthRepeating(a.ctx, err) {
-				return reply{}, err
+		r = reply{raw: text, answer: parsed}
+		// Against the brief as the model was shown it.
+		r.reading, r.faults = check(parsed, asData(a.brief))
+		codes := []string{}
+		for _, f := range r.faults {
+			if !slices.Contains(codes, f.Code) {
+				codes = append(codes, f.Code)
 			}
-			a.repeated = true
-			if err := wait(a.ctx, err); err != nil {
-				return reply{}, err
-			}
-			continue
-		case got.StopReason == llm.Refusal:
-			done("refused")
-			return reply{ended: Refused, refused: got.Refused}, nil
-		case got.StopReason == llm.MaxTokens:
-			done("cut_off")
-			problem = "the answer was cut off at its limit"
-			a.limit *= 2
-		case got.StopReason == llm.SchemaFailed:
-			done("schema_failed")
-			problem = "the answer did not get into the form that was asked for"
-		case got.StopReason != llm.EndTurn:
-			done("unexpected_stop")
-			return reply{ended: Failed, problems: []string{fmt.Sprintf("the answer ended with %q", got.StopReason)}}, nil
-		default:
-			parsed, err := decode(got.Text)
-			if err == nil {
-				r := reply{raw: got.Text, answer: parsed}
-				// Against the brief as the model was shown it.
-				r.reading, r.faults = check(parsed, asData(a.brief))
-				codes := []string{}
-				for _, f := range r.faults {
-					if !slices.Contains(codes, f.Code) {
-						codes = append(codes, f.Code)
-					}
-				}
-				done(codes...)
-				return r, nil
-			}
-			done("not_json")
-			problem = err.Error()
 		}
-		if a.repeated {
-			return reply{ended: Failed, problems: []string{problem}}, nil
-		}
-		a.repeated = true
+		return codes, nil
+	})
+	switch {
+	case err != nil:
+		return reply{}, err
+	case ended.Refused:
+		return reply{ended: Refused, refused: ended.Kind}, nil
+	case ended.Problem != "":
+		return reply{ended: Failed, problems: []string{ended.Problem}}, nil
 	}
-}
-
-// MaxWait is the longest that one repeat waits for an API that asks for time.
-// Somebody is looking at the screen meanwhile.
-const MaxWait = 20 * time.Second
-
-// wait waits as long as the API asked for, and not at all when it did not.
-// An API that asks for more than MaxWait is given up.
-func wait(ctx context.Context, err error) error {
-	var status *llm.StatusError
-	if !errors.As(err, &status) || status.RetryAfter == 0 {
-		return nil
-	}
-	if status.RetryAfter > MaxWait {
-		return err
-	}
-	select {
-	case <-time.After(status.RetryAfter):
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// worthRepeating says whether the same call could go better a second time.
-// A request that the API refused as wrong stays wrong, and nobody waits any
-// more when the context is over.
-func worthRepeating(ctx context.Context, err error) bool {
-	if ctx.Err() != nil {
-		return false
-	}
-	var status *llm.StatusError
-	if errors.As(err, &status) {
-		return status.Status == 408 || status.Status == 429 || status.Status >= 500
-	}
-	return true
+	return r, nil
 }

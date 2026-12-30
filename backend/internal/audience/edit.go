@@ -84,13 +84,13 @@ func Carry(warnings []Warning, before, after segment.Segment, offer Offer) []War
 		}
 		return ""
 	}
-	offered := offerValues(offer)
+	offered := OfferValues(offer)
 	out := []Warning{}
 	for _, w := range warnings {
 		switch {
 		case w.ConditionID != "" && (says(after, w.ConditionID) == "" || says(after, w.ConditionID) != says(before, w.ConditionID)):
-		case w.Kind == OfferMissing && holds(offered, w.Value):
-		case w.Kind == OfferInvented && !holds(offered, w.Value):
+		case w.Kind == OfferMissing && Holds(offered, w.Value):
+		case w.Kind == OfferInvented && !Holds(offered, w.Value):
 		case w.Kind == CartPair && !segment.HasCartPair(after.Rule):
 		default:
 			out = append(out, w)
