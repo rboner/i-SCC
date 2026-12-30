@@ -66,7 +66,6 @@ func (s *Server) generate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	page.send("final", last.written)
-	page.end()
 }
 
 // stream sends server-sent events to one page.
@@ -101,13 +100,4 @@ func (p *stream) send(event string, data any) {
 	_ = p.flush.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err = fmt.Fprintf(p.w, "event: %s\ndata: %s\n\n", event, encoded)
 	p.gone = err != nil || p.flush.Flush() != nil
-}
-
-// end takes the time limit of the last write off the connection. It belongs to
-// the connection and not to the request: the page asks for the next thing on
-// the same one, and the answer to that could not be written any more.
-func (p *stream) end() {
-	if !p.gone {
-		_ = p.flush.SetWriteDeadline(time.Time{})
-	}
 }
