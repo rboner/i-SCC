@@ -1,0 +1,121 @@
+package mockclaude_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rboner/i-SCC/backend/internal/audience"
+	"github.com/rboner/i-SCC/backend/internal/llm"
+	"github.com/rboner/i-SCC/backend/internal/mockclaude"
+	"github.com/rboner/i-SCC/backend/internal/segment"
+)
+
+// day0 is any day: two rules are compared by what they say.
+var day0 = time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+func read(t *testing.T, brief string) (audience.Result, int, error) {
+	t.Helper()
+	server := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
+	defer server.Close()
+	claude, err := llm.New("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	result, err := audience.Understand(context.Background(), claude, audience.DefaultConfig(), brief, func(audience.Call) { calls++ })
+	return result, calls, err
+}
+
+// What the mock knows, each through the real client and all the checks. The
+// README lists these words.
+func TestTheVocabulary(t *testing.T) {
+	day := func(n int) *int { return &n }
+	age, spend := int64(30), int64(5000)
+	for brief, want := range map[string][]segment.Condition{
+		"Bursa'daki gold üyelerimize yazalım.": {
+			{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Bursa"}},
+			{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: []string{"gold"}}},
+		"Konya ve Adana'da yaşayan müşterilere": {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Konya", "Adana"}}},
+		"Kayseri'dekiler hariç, gümüş ya da platin üyelere": {
+			{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}},
+			{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: []string{"silver", "platinum"}}},
+		"Son 14 günde sepetini doldurup almayan müşterilere": {{Type: segment.CartAbandoned, WithinDays: day(14)}},
+		"Son 2 haftada en az 3 kez alışveriş yapanlara":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(14), MinCount: day(3)}},
+		"Son 3 ayda hiç alışveriş yapmayan müşterilere":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
+		"Son 10 günde siteye girenlere":                      {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10)}},
+		"31 yaşın altındaki müşterilere":                     {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"31 yaş altı üyelere":                                {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"30 yaş üstü müşterilere":                            {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
+		"En fazla 30 yaşında olan müşterilere":               {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"Toplam en az 5.000 TL harcayan müşterilere":         {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
+	} {
+		result, _, err := read(t, brief)
+		if err != nil || result.Outcome != audience.Ready || result.Reading.Segment.Rule == nil {
+			t.Errorf("%q: %s, %q, %+v, %v", brief, result.Outcome, result.Problems, result.Reading.Phrases, err)
+			continue
+		}
+		got := slices.Clone(result.Reading.Segment.Rule.Conditions)
+		for i := range got {
+			got[i].ID = ""
+		}
+		a, b := segment.Segment{Scope: "filtered", Rule: &segment.Rule{Match: "all", Conditions: got}}, segment.Segment{Scope: "filtered", Rule: &segment.Rule{Match: "all", Conditions: want}}
+		if segment.Sentence(a, day0) != segment.Sentence(b, day0) || len(result.Reading.Warnings) != 0 {
+			t.Errorf("%q was read as\n%s\nwith %v, want\n%s", brief, segment.Sentence(a, day0), result.Reading.Warnings, segment.Sentence(b, day0))
+		}
+	}
+}
+
+func TestWhatTheMockDoesNotKnow(t *testing.T) {
+	// Somebody it does not know is unsupported, next to what it knows.
+	result, _, err := read(t, "İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10.")
+	open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
+	if err != nil || result.Outcome != audience.NeedsDecision || len(open) != 1 || open[0].Text != "podcast dinleyen müşterilere" || open[0].Verdict != audience.Unsupported {
+		t.Errorf("a phrase it does not know: %+v, %v", result, err)
+	}
+	if o := result.Reading.Offer; o.Discount != "%10 indirim" || o.Code != "SES10" {
+		t.Errorf("the offer: %+v", o)
+	}
+	// "Hiç" without a window, everyone, and nobody.
+	for brief, want := range map[string]audience.Outcome{
+		"Hiç alışveriş yapmayan müşterilere":           audience.NeedsDecision,
+		"Bütün müşterilerimize %20 indirim.":           audience.Ready,
+		"Yeni sezon geldi, samimi bir dille anlatalım": audience.NoAudience,
+		"Altınordu'daki müşterilere":                   audience.NeedsDecision,
+	} {
+		result, _, err := read(t, brief)
+		if err != nil || result.Outcome != want {
+			t.Errorf("%q: %s, %q, %v; want %s", brief, result.Outcome, result.Problems, err, want)
+		}
+		// "Altın" is a tier, and in the name of a town it is none.
+		if strings.HasPrefix(brief, "Altın") && result.Reading.Segment.Rule != nil {
+			t.Errorf("%q: %+v, want no rule", brief, result.Reading.Segment.Rule)
+		}
+		if strings.HasPrefix(brief, "Bütün") && result.Reading.Segment.Scope != segment.Everyone {
+			t.Errorf("%q: %+v, want everyone", brief, result.Reading.Segment)
+		}
+	}
+}
+
+// The words that make the mock fail, each in its own way.
+func TestTheSignals(t *testing.T) {
+	for word, want := range map[string]struct {
+		outcome audience.Outcome
+		calls   int
+		isError bool
+	}{
+		"mock:ret":    {audience.Refused, 1, false},
+		"mock:kesik":  {audience.Failed, 2, false},
+		"mock:sema":   {audience.Failed, 2, false},
+		"mock:mesgul": {"", 2, true},
+		"mock:kopuk":  {"", 2, true},
+	} {
+		result, calls, err := read(t, "Bursa'daki müşterilere "+word)
+		if result.Outcome != want.outcome || calls != want.calls || (err != nil) != want.isError {
+			t.Errorf("%s: %s after %d calls, %v; want %+v", word, result.Outcome, calls, err, want)
+		}
+	}
+}
