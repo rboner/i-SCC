@@ -3,8 +3,10 @@
   "kind": "twin",
   "table": "answerable",
   "twin_of": "unclear-never",
+  "replaces": "hiç",
+  "with": "son 90 günde hiç",
   "why": "The same brief with a window.",
-  "brief": "Bizden son 90 günde hiç alışveriş yapmamış gümüş üyelere 100 TL indirim verelim, kod GERIGEL100.",
+  "brief": "Sitemizi son 90 günde hiç ziyaret etmemiş gümüş üyelere 100 TL indirim verelim, kod GERIGEL100.",
   "channels": [
     "sms",
     "email"
@@ -26,7 +28,7 @@
         {
           "id": "c1",
           "type": "event",
-          "event": "purchase",
+          "event": "visit",
           "operator": "not_happened",
           "within_days": 90
         },

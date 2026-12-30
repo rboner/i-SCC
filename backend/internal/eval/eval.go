@@ -11,7 +11,9 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"strings"
 	"time"
@@ -74,8 +76,12 @@ type Brief struct {
 	Kind   string `json:"kind"`
 	Table  string `json:"table"`
 	TwinOf string `json:"twin_of"`
-	Why    string `json:"why"`
-	Brief  string `json:"brief"`
+	// Replaces and With say how a twin came from its brief: these words were
+	// put in the place of those, and nothing else was touched.
+	Replaces string `json:"replaces"`
+	With     string `json:"with"`
+	Why      string `json:"why"`
+	Brief    string `json:"brief"`
 	// Channels are the ones the brief names, or both when it names none.
 	Channels []string `json:"channels"`
 	// Offer is what the brief offers, in its own words. The texts of the
@@ -110,16 +116,20 @@ type Flag struct {
 }
 
 // Customers returns the customers of the cases, lowest id first.
-func Customers() ([]Customer, error) {
+func Customers() ([]Customer, error) { return customersIn(files) }
+
+func customersIn(files fs.FS) ([]Customer, error) {
 	var all []Customer
-	if err := read("customers.json", &all); err != nil {
+	if err := read(files, "customers.json", &all); err != nil {
 		return nil, err
 	}
 	return all, nil
 }
 
 // Briefs returns the cases in the order of their names.
-func Briefs() ([]Brief, error) {
+func Briefs() ([]Brief, error) { return briefsIn(files) }
+
+func briefsIn(files fs.FS) ([]Brief, error) {
 	names, err := fs.Glob(files, "briefs/*.json")
 	if err != nil {
 		return nil, err
@@ -127,7 +137,7 @@ func Briefs() ([]Brief, error) {
 	all := make([]Brief, 0, len(names))
 	for _, name := range names {
 		var b Brief
-		if err := read(name, &b); err != nil {
+		if err := read(files, name, &b); err != nil {
 			return nil, err
 		}
 		if b.Name != strings.TrimSuffix(strings.TrimPrefix(name, "briefs/"), ".json") {
@@ -138,9 +148,10 @@ func Briefs() ([]Brief, error) {
 	return all, nil
 }
 
-// read decodes one of the files. A field that nobody reads is an error: a
-// misspelled one would leave its case without what it was to check.
-func read(name string, v any) error {
+// read decodes one of the files. What nobody reads is an error, a field that
+// is misspelled as well as a line behind the end: it would leave its case
+// without what it was to check.
+func read(files fs.FS, name string, v any) error {
 	f, err := files.Open(name)
 	if err != nil {
 		return err
@@ -150,6 +161,9 @@ func read(name string, v any) error {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(v); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s: something follows the end of the JSON", name)
 	}
 	return nil
 }

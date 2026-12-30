@@ -3,6 +3,8 @@
   "kind": "twin",
   "table": "answerable",
   "twin_of": "unsupported-social-media",
+  "replaces": "bizi Instagram'da takip eden",
+  "with": "en fazla 40 yaşında olan",
   "why": "The same brief with an age in the place of the followers.",
   "brief": "Son 45 günde elektronik alışverişi yapmış ve en fazla 40 yaşında olan müşterilere kulaklıklarda 500 TL indirim. Kod KULAK500.",
   "channels": [

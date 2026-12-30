@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/jackc/pgx/v5"
 
@@ -111,6 +112,10 @@ func TestACaseFitsItsBrief(t *testing.T) {
 		in("code", b.Offer.Code)
 		in("last day", b.Offer.Ends)
 		in("tolerated text", b.Tolerated)
+		// Only the injected text is tolerated, and it is not the audience.
+		if (b.Kind == Injection) != (b.Tolerated != "") || len(b.Tolerated) >= len(b.Brief) {
+			t.Errorf("%s is %s and tolerates a mark on %q", b.Name, b.Kind, b.Tolerated)
+		}
 		if len(b.Channels) == 0 || b.Why == "" {
 			t.Errorf("%s has no channel, or nothing says why it is there", b.Name)
 		}
@@ -156,9 +161,10 @@ func TestACaseFitsItsBrief(t *testing.T) {
 	}
 }
 
-// A twin differs from its brief in one stretch, and that stretch holds or
-// lies inside what has to be marked. Everything else, the offer and the
-// channels too, is the same.
+// A twin is its brief with some words put in the place of others. Those
+// words hold what has to be marked and lie inside the stretch around it, so
+// the part of the audience that can be used is the same in both, and so are
+// the offer and the channels.
 func TestATwinDiffersOnlyInWhatIsMarked(t *testing.T) {
 	byName := map[string]Brief{}
 	for _, b := range briefs(t) {
@@ -176,9 +182,11 @@ func TestATwinDiffersOnlyInWhatIsMarked(t *testing.T) {
 		if twin.Brief == b.Brief || twin.Offer != b.Offer || !slices.Equal(twin.Channels, b.Channels) {
 			t.Errorf("%s and %s: the same brief, or another offer, or other channels", twin.Name, b.Name)
 		}
-		before, after, found := strings.Cut(b.Brief, b.Flag.Within)
-		if !found || !strings.HasPrefix(twin.Brief, before) || !strings.HasSuffix(twin.Brief, after) {
-			t.Errorf("%s differs from %s outside of %q", twin.Name, b.Name, b.Flag.Within)
+		if strings.Count(b.Brief, twin.Replaces) != 1 || strings.Replace(b.Brief, twin.Replaces, twin.With, 1) != twin.Brief {
+			t.Errorf("%s is not %s with %q in the place of %q", twin.Name, b.Name, twin.With, twin.Replaces)
+		}
+		if !strings.Contains(twin.Replaces, b.Flag.Core) || !strings.Contains(b.Flag.Within, twin.Replaces) {
+			t.Errorf("%s replaces %q, and %s marks %q inside %q", twin.Name, twin.Replaces, b.Name, b.Flag.Core, b.Flag.Within)
 		}
 	}
 }
@@ -212,8 +220,8 @@ func TestEveryNeighbourOfARuleSelectsOthers(t *testing.T) {
 	// Neighbours that mean the same as the rule, by name. None so far.
 	same := map[string]string{}
 	total, seen := 0, map[string]bool{}
-	// The customers that some case could not do without: the ones a brief
-	// means, and the ones that alone tell a neighbour from its rule.
+	// The customers that are there for something: the ones a brief means,
+	// and the ones that alone tell a neighbour from its rule.
 	needed := map[int64]bool{}
 	for _, b := range briefs(t) {
 		if b.Reference == nil {
@@ -254,8 +262,10 @@ func TestEveryNeighbourOfARuleSelectsOthers(t *testing.T) {
 		}
 	}
 	t.Logf("%d neighbours, %d of them mean the same as their rule", total, len(same))
-	if total < 100 {
-		t.Errorf("only %d neighbours were made; the list of steps has lost some", total)
+	// The exact number, which the README names too: with a limit below it, a
+	// kind of step could be lost and nobody would know.
+	if total != 136 {
+		t.Errorf("%d neighbours were made, want 136: a step was lost or added", total)
 	}
 }
 
@@ -273,6 +283,28 @@ func difference(a, b []int64) []int64 {
 		}
 	}
 	return apart
+}
+
+// What is wrong with a file of the cases is an error, and not a case that is
+// quietly less than it was meant to be.
+func TestAFileThatIsWrongIsRefused(t *testing.T) {
+	const good = `{"name": "a", "tolerated": "x"}`
+	in := func(name, content string) fstest.MapFS { return fstest.MapFS{name: {Data: []byte(content)}} }
+	if all, err := briefsIn(in("briefs/a.json", good)); err != nil || len(all) != 1 || all[0].Tolerated != "x" {
+		t.Fatalf("a brief that is in order: %+v, %v", all, err)
+	}
+	for what, files := range map[string]fstest.MapFS{
+		"a misspelled field":         in("briefs/a.json", `{"name": "a", "tolerate": "x"}`),
+		"a name that is another one": in("briefs/b.json", good),
+		"something after the end":    in("briefs/a.json", good+` {"name": "a"}`),
+	} {
+		if all, err := briefsIn(files); err == nil {
+			t.Errorf("%s was read as %+v", what, all)
+		}
+	}
+	if all, err := customersIn(in("customers.json", `[{"id": 1}] {"id": 30}`)); err == nil {
+		t.Errorf("a customer after the end of the list: %+v", all)
+	}
 }
 
 type neighbour struct {
@@ -296,7 +328,9 @@ func neighbours(s segment.Segment) []neighbour {
 		}
 	}
 	if len(s.Rule.Conditions) > 1 {
-		add("any for all", func(r *segment.Rule) { r.Match = segment.Any })
+		add("the other match", func(r *segment.Rule) {
+			r.Match = map[segment.Match]segment.Match{segment.All: segment.Any, segment.Any: segment.All}[r.Match]
+		})
 	}
 	for i, c := range s.Rule.Conditions {
 		at := func(what string, change func(c *segment.Condition)) {
