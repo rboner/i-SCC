@@ -33,8 +33,9 @@ var (
 
 	// ownGift is a gift that is no promise beyond the offer: the discount
 	// itself ("250 TL indirim hediye ediyoruz", where WithoutAmounts has put a
-	// # in the place of the amount), or one that the reader is to choose.
-	ownGift = regexp.MustCompile(`(?i)# *(?:'?l[ıiİ]k)?(?: ?[iİ]nd[iİ]r[iİ]m\p{L}*)? ?hed[iİ]ye\p{L}*(?: çek\p{L}*)?|(?:^|[^\p{L}])en \p{L}+ hed[iİ]ye\p{L}*|hed[iİ]yen[iİ]z[iİ] seç\p{L}*`)
+	// # in the place of the amount, or "teşekkür hediyemiz: 250 TL"), or one
+	// that the reader is to choose.
+	ownGift = regexp.MustCompile(`(?i)# *(?:'?l[ıiİ]k)?(?: ?[iİ]nd[iİ]r[iİ]m\p{L}*)? ?hed[iİ]ye\p{L}*(?: çek\p{L}*)?|(?:^|[^\p{L}])en \p{L}+ hed[iİ]ye\p{L}*|hed[iİ]yen[iİ]z[iİ] seç\p{L}*|hed[iİ]ye[mn][iİ]z: ?#`)
 
 	// A subject and a text end a sentence without a full stop.
 	giftAtTheEnd = regexp.MustCompile(`(?i)(hed[iİ]ye) ?(?: \. |$)`)
@@ -102,14 +103,11 @@ func promised(text string, offer audience.Offer) []Warning {
 		compare(oneOf(text, half), oneOf(rest, half))
 	}
 	// An offer with a gift is said by any word about one.
-	if audience.Mentioned(rest, "hediye") {
-		if meant := oneOf(rest, gift); !audience.Mentioned(text, "hediye") && meant != "" {
-			compare("", strings.TrimRight(meant, "!."))
-		} else if !audience.Mentioned(text, "hediye") {
-			compare("", "hediye")
-		}
-	} else {
+	switch {
+	case !audience.Mentioned(rest, "hediye"):
 		compare(oneOf(text, gift), "")
+	case !audience.Mentioned(text, "hediye"):
+		compare("", "hediye")
 	}
 	return out
 }
