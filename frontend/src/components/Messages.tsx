@@ -32,15 +32,17 @@ interface Result {
   error?: unknown;
   /** The newest version there was before it. */
   before: number;
+  /** The version of the audience it was made for. */
+  audience: number | undefined;
 }
 
 /**
  * Whether the campaign, as it is loaded now, says more about a text than the
- * call did: the server is writing it, or a call that lost its connection has
- * become a text after all.
+ * call did: the audience is another one, the server is writing the text, or a
+ * call that lost its connection has become a text after all.
  */
-function over({ error, before }: Result, last: Text | null): boolean {
-  if (last?.status === 'generating') return true;
+function over({ error, before, audience }: Result, campaign: Campaign, last: Text | null): boolean {
+  if (audience !== campaign.version || last?.status === 'generating') return true;
   const lost = error !== undefined && !(error instanceof ApiError && error.code !== 'cut_off');
   return lost && (last?.version ?? 0) > before;
 }
@@ -105,7 +107,7 @@ export function Messages({
   }, [elsewhere, onChange]);
   const outdated = channels.filter((c) => {
     const result = results[c];
-    return !drafts[c] && result && over(result, last(c));
+    return !drafts[c] && result && over(result, campaign, last(c));
   });
   if (outdated.length > 0) setResults((r) => ({ ...r, ...Object.fromEntries(outdated.map((c) => [c, undefined])) }));
 
@@ -116,7 +118,7 @@ export function Messages({
 
   const write = async (channel: Channel) => {
     const signal = stop.current.signal;
-    const before = last(channel)?.version ?? 0;
+    const about = { before: last(channel)?.version ?? 0, audience: campaign.version };
     setResults((r) => ({ ...r, [channel]: undefined }));
     setDrafts((d) => ({ ...d, [channel]: { subject: '', body: '', reasons: [] } }));
     try {
@@ -133,13 +135,13 @@ export function Messages({
           } else if (event.kind === 'repair') {
             setDrafts((d) => ({ ...d, [channel]: { subject: '', body: '', reasons: event.reasons } }));
           } else {
-            setResults((r) => ({ ...r, [channel]: { written: event.written, before } }));
+            setResults((r) => ({ ...r, [channel]: { written: event.written, ...about } }));
           }
         },
         signal,
       );
     } catch (error) {
-      if (!signal.aborted) setResults((r) => ({ ...r, [channel]: { error, before } }));
+      if (!signal.aborted) setResults((r) => ({ ...r, [channel]: { error, ...about } }));
     }
     if (signal.aborted) return;
     // What arrived stays until the text of the server is here.

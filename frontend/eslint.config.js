@@ -18,7 +18,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         {
-          selector: 'JSXAttribute[name.name="color"][value.value=/[.]/]',
+          selector: 'JSXAttribute[name.name="color"] Literal[value=/[.]/]',
           message: 'Write color="textSecondary", or the path in sx.',
         },
       ],

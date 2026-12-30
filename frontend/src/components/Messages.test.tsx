@@ -214,6 +214,21 @@ it('leaves out a text that failed for another audience', () => {
   expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
 });
 
+it('forgets the problems of a text once the audience is another one', async () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  const { onChange, again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() => send('final', { outcome: 'faulty', current: true, subject: '', body: 'eski', problems }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  const failed = written({ status: 'failed', body: 'eski', problems });
+  again(withText(null, failed));
+  expect(await screen.findByText('SMS çok uzun.')).toBeInTheDocument();
+  again({ ...withText(null, { ...failed, stale: true }), version: 3 });
+  expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+  expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
+});
+
 it('has no text written anew while a phrase waits', () => {
   show(withText(written({})), undefined, true);
   expect(screen.getByRole('button', { name: 'Yeniden yazdır' })).toBeDisabled();

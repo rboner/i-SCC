@@ -30,7 +30,7 @@ export function Counter({
   return (
     <Typography
       variant="body2"
-      color={n > limit ? 'error' : 'text.secondary'}
+      color={n > limit ? 'error' : 'textSecondary'}
       sx={{ fontVariantNumeric: 'tabular-nums' }}
     >
       {channel === 'sms' ? 'SMS' : 'Konu'} {n} / {limit} karakter

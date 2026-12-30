@@ -216,6 +216,18 @@ describe('the audience', () => {
     expect(bodyOf('POST /api/campaigns/1/phrases/1/drop')).toEqual({ version: 7 });
   });
 
+  it('is not decided over a change of the rule that is not saved', async () => {
+    campaign = { ...campaign, audience };
+    open();
+    const drop = await screen.findByRole('button', { name: 'Bu ifade olmadan devam et' });
+    expect(drop).toBeEnabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    expect(drop).toBeDisabled();
+    expect(screen.getByText(/Önce kuraldaki değişikliği kaydedin ya da vazgeçin/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(drop).toBeEnabled();
+  });
+
   it('lets no text be written for a phrase that waits', async () => {
     campaign = { ...campaign, audience, texts: {} };
     open();

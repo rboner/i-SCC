@@ -33,7 +33,17 @@ const reach: Reach = {
 
 const open = () => {
   const onSave = vi.fn<(edit: Edit) => void>();
-  render(<Conditions audience={audience} reach={reach} catalog={catalog} focus={false} busy={false} onSave={onSave} />);
+  render(
+    <Conditions
+      audience={audience}
+      reach={reach}
+      catalog={catalog}
+      focus={false}
+      busy={false}
+      onTyped={vi.fn()}
+      onSave={onSave}
+    />,
+  );
   return { onSave, save: () => screen.getByRole('button', { name: 'Değişikliği kaydet' }) };
 };
 
@@ -96,7 +106,15 @@ it('lets a number of times be typed anew, and saves none that is empty', async (
     },
   };
   render(
-    <Conditions audience={often} reach={undefined} catalog={catalog} focus={false} busy={false} onSave={vi.fn()} />,
+    <Conditions
+      audience={often}
+      reach={undefined}
+      catalog={catalog}
+      focus={false}
+      busy={false}
+      onTyped={vi.fn()}
+      onSave={vi.fn()}
+    />,
   );
   const times = screen.getByRole('textbox', { name: 'En az kaç kez' });
   await userEvent.type(times, '{Backspace}');

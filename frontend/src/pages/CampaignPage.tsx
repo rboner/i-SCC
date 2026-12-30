@@ -351,6 +351,7 @@ function Who({
   const version = campaign.version ?? 0;
   // The version somebody has saved over.
   const [saved, setSaved] = useState<number>();
+  const [typed, setTyped] = useState(false);
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
   // Those about a condition stand next to it.
@@ -386,13 +387,15 @@ function Who({
         <Alert severity="error" sx={{ mb: 2 }}>
           {open === 1 ? 'Bir ifade' : `${count(open)} ifade`} sizden karar bekliyor. Brief&apos;i değiştirin ya da o
           ifade olmadan devam edin.
+          {/* Another version of the audience begins the form again, and what is in it would be gone. */}
+          {typed && ' Önce kuraldaki değişikliği kaydedin ya da vazgeçin.'}
         </Alert>
       )}
       {reach && <Unreachable reach={reach} />}
       <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
         <Phrases
           audience={audience}
-          busy={busy}
+          busy={busy || typed}
           onDrop={(index) => {
             setSaved(undefined);
             onChange(() => api.dropPhrase(campaign.id, index, version));
@@ -409,6 +412,7 @@ function Who({
               catalog={catalog}
               focus={saved !== undefined && saved !== version}
               busy={busy}
+              onTyped={setTyped}
               onSave={(edit) => {
                 setSaved(version);
                 onChange(() => api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer));

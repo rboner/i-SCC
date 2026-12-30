@@ -38,6 +38,7 @@ export function Conditions({
   catalog,
   focus,
   busy,
+  onTyped,
   onSave,
 }: {
   audience: Audience;
@@ -46,6 +47,8 @@ export function Conditions({
   /** Takes the keyboard when it appears: it was on the button of the form before this one. */
   focus: boolean;
   busy: boolean;
+  /** Says whether something is changed and not saved. */
+  onTyped: (is: boolean) => void;
   onSave: (edit: Edit) => void;
 }) {
   // Begins again with another audience: the page gives it the version as its key.
@@ -63,6 +66,10 @@ export function Conditions({
   const changed = JSON.stringify(edit) !== JSON.stringify(before);
   const wrong = channels.length === 0 || conditions.some((c) => !complete(c));
 
+  useEffect(() => {
+    onTyped(changed);
+    return () => onTyped(false);
+  }, [onTyped, changed]);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (focus) form.current?.focus();
