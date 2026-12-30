@@ -23,7 +23,7 @@ unexport ANTHROPIC_API_KEY
 # One target per product area. backend is Go, frontend is an npm project.
 AREAS := backend frontend
 
-.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history ai-review $(AREAS)
+.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history $(AREAS)
 
 test: $(AREAS)
 	@missing=""; for a in $(AREAS); do [ -d "$$a" ] || missing="$$missing $$a"; done; \
@@ -51,6 +51,7 @@ secrets-history:
 # The script of the AI review job in CI, tried with stand-ins for the network,
 # in a container that has what the script needs. It is not a product area, so
 # it is part of `make check` and not of `make test`.
+.PHONY: ai-review
 ai-review:
 	@sh scripts/check-ai-review.sh
 
