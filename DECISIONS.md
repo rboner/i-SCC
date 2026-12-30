@@ -415,6 +415,18 @@ The two reviewers of the change read it at `a4a3d6d` and found things that no te
 
 Broken on purpose again, each once, on the code after these changes: 58 guards, 38 of the campaign, 12 of the API, 4 of the command, 3 of the question about the schema and 1 of the rows. Each failed a test for its own reason, and the code as it is passes.
 
+The AI review of the pull request then read the change with those fixes, and found a way around the first of them, a wrong answer, and limits without a test:
+
+- The guard against another site compares where a request comes from with the name it was sent to, and a page can make the two agree: it is loaded under a name of its own, the name is then pointed at 127.0.0.1, and the browser sends the page's next request to the API, with that name as both. The API now answers only under `localhost`, `127.0.0.1`, `::1` and the names in `API_HOSTS`; `/healthz` and `/readyz` are told under any name, since they tell nothing about a campaign and whatever looks after a process asks them under the name it knows. Alternative: authentication, which the plan leaves out. A name is compared without its port, in small letters and without a dot at its end.
+- `Read` asked for the campaign and then for its rows. An approval between the two gave a draft with rows, which no campaign ever is. It is one statement now, and so one moment.
+- Two limits had no test: the five seconds that `/readyz` gives its question, and the giving up of that question when a broker takes the connection and says nothing. Both have one. The connection of a check that was given up stays until the client's own thirty seconds for the handshake are over; the README names that.
+- A caller that goes away during an approval ended the transaction, and the error went into the log as a fault of the server, with the phone number or the e-mail address of the row that was being written. An error of `Enqueue` names the customer now, and a request that was given up is a line of information.
+- A stored rule that the rule language no longer accepts was read as no rule. The answer has `rule_problem` now.
+
+Broken on purpose once more, on the code after these changes: 71 guards, 40 of the campaign, 20 of the API, 6 of the command, 3 of the question about the schema and 2 of the rows. Each failed a test for its own reason, and the code as it is passes.
+
+In the run of all 71, two were not shown at first. One no longer matched the code it was to change, and was written again. The other passed: a campaign without its texts is told about its channels in a fixed order, and with a Go map in place of that order the test should fail, but it tried thirty times, and the order of a map is not even. Of two entries the one written first came first in 87.4% of 200,000 tries, so thirty tries look right by chance about once in fifty runs. The test tries two hundred times now. A break that is caught once says less than it seems when the fault is a matter of chance.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
