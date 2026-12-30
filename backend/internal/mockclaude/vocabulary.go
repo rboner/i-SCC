@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -22,11 +23,53 @@ import (
 // It is there so that the whole way from a brief to a sent message can be
 // walked without a key. What it answers says nothing about Claude.
 func Marketing(r Request) Reply {
+	if properties, _ := r.Schema["properties"].(map[string]any); properties["body"] != nil {
+		if reply, told := signal(r.User); told {
+			return reply
+		}
+		return writeText(r)
+	}
 	brief := between(r.User, "<brief>\n", "\n</brief>")
 	if reply, told := signal(brief); told {
 		return reply
 	}
 	return Reply{Text: readBrief(brief)}
+}
+
+// writeText writes a text out of the offer it is given and nothing else.
+// "mock:uzun" makes it too long at first, and "mock:hepuzun" also when it is
+// asked to correct that. The pieces come slowly enough to be seen.
+func writeText(r Request) Reply {
+	value := func(name string) string {
+		return between(between(r.User, "<offer>\n", "\n</offer>")+"\n", name+": ", "\n")
+	}
+	body := "Merhaba {{first_name}}, sizi mağazamıza bekliyoruz."
+	if discount := value("indirim"); discount != "" {
+		body = "Merhaba {{first_name}}, sizin için " + discount + " var."
+	}
+	if code := value("kod"); code != "" {
+		body += " Kodunuz: " + code + "."
+	}
+	if ends := value("son gün"); ends != "" {
+		body += " Son gün " + ends + "."
+	}
+	_, corrects := strings.CutPrefix(r.User[strings.LastIndex(r.User, "\n\n")+1:], "\nWrite it again")
+	long := strings.Contains(r.User, "mock:hepuzun") || strings.Contains(r.User, "mock:uzun") && !corrects
+	if long {
+		body += strings.Repeat(" Bu fırsatı kaçırmayın.", 8)
+	}
+	answer := map[string]string{"body": body}
+	if properties, _ := r.Schema["properties"].(map[string]any); properties["subject"] != nil {
+		answer["subject"] = "Size özel bir haberimiz var"
+		if long {
+			answer["subject"] += strings.Repeat(", kaçırmayın", 6)
+		}
+	}
+	encoded, err := json.Marshal(answer)
+	if err != nil {
+		panic(err) // a map of strings always encodes
+	}
+	return Reply{Text: string(encoded), Pause: 20 * time.Millisecond}
 }
 
 // The words that make the mock fail in one of the ways the real API can.
@@ -85,6 +128,7 @@ var (
 	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
 	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = regexp.MustCompile(`(?i)(?:samimi|resmi|nazik|eğlenceli|kısa) bir (?:dil|ton|üslup)\p{L}*`)
+	signalWords   = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
 	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
@@ -236,6 +280,7 @@ func readBrief(brief string) string {
 		return found{role: "channel"}, true
 	})
 	add(toneWords, func([]string) (found, bool) { return found{role: "tone"}, true })
+	add(signalWords, func([]string) (found, bool) { return found{role: "tone"}, true })
 	// Whoever is left is somebody the mock does not know.
 	add(peopleWords, func(m []string) (found, bool) {
 		return found{role: "audience", verdict: "unsupported", note: "Mock bu ifadeyi tanımıyor."}, true
