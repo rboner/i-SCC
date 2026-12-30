@@ -43,16 +43,23 @@ let end: () => void;
 const asked = vi.fn();
 /** What the last text was saved as. */
 let stored: unknown;
+/** What the API has against a text that is saved. */
+let faults: string[];
 /** The API says that another page has the text written. */
 let writing: boolean;
 
 beforeEach(() => {
   asked.mockClear();
   stored = undefined;
+  faults = [];
   writing = false;
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
     asked(`${init?.method ?? 'GET'} ${path}`);
     if (init?.method === 'PUT') {
+      if (faults.length > 0) {
+        const body = { error: 'x', code: 'faulty_text', problems: faults };
+        return Promise.resolve(Response.json(body, { status: 422 }));
+      }
       stored = JSON.parse(init.body as string);
       return Promise.resolve(Response.json({}));
     }
@@ -206,6 +213,15 @@ it('saves what a person writes, and gives the keyboard back', async () => {
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}, selam' })));
   expect(screen.getByText('sizin metniniz')).toBeInTheDocument();
   expect(box()).toHaveFocus();
+});
+
+it('says what is wrong with a text it does not save, and keeps what was typed', async () => {
+  faults = ['Metin en uzun adla 172 karakter, bir SMS 160.'];
+  show(withText(written({})));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ', selam');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  expect(await screen.findByText(/en uzun adla 172 karakter/)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}, selam');
 });
 
 it('takes no letters while a text is saved', async () => {

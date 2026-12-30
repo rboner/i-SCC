@@ -188,7 +188,7 @@ func offers(text string) []string {
 
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
-// right after the word "kod".
+// right after the word "kod". "Kodu SMS ile gönderelim" has none.
 func codes(text string) []string {
 	var out []string
 	announced := false
@@ -197,11 +197,14 @@ func codes(text string) []string {
 			continue
 		}
 		capitals, digits, other := 0, 0, 0
+		first := 0 // the capitals in front of the first digit
 		for _, r := range w {
 			switch {
-			case unicode.IsUpper(r) && digits == 0:
-				capitals++
 			case unicode.IsUpper(r):
+				capitals++
+				if digits == 0 {
+					first++
+				}
 			case r == '-':
 			case unicode.IsDigit(r):
 				digits++
@@ -210,7 +213,7 @@ func codes(text string) []string {
 			}
 		}
 		switch {
-		case other == 0 && capitals >= 2 && digits > 0, other == 0 && announced && capitals >= 2:
+		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && capitals >= 2 && w != "SMS":
 			out = append(out, w)
 			announced = false
 		default:

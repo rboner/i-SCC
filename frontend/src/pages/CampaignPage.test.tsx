@@ -735,6 +735,27 @@ describe('the approval', () => {
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: '9 SMS gönder' })).toBeDisabled();
   });
 
+  it('says who has joined, that texts are others, and that somebody edited', async () => {
+    const changed = {
+      left: [],
+      left_count: 0,
+      joined: [{ customer: 7, name: 'Can Demir', channel: 'sms' }],
+      joined_count: 3,
+      texts: 2,
+      edited: true,
+      everyone: false,
+      everyone_now: false,
+    };
+    answers['POST /api/campaigns/1/approve'] = () =>
+      Response.json({ error: 'x', code: 'changed', changed }, { status: 409 });
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await within(dialog).findByText(/Yeni eklenen: Can Demir \(SMS\) ve 2 mesaj daha/)).toBeInTheDocument();
+    expect(within(dialog).getByText('2 kişinin metni değişti.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/teklifi ya da metni düzenlendi/)).toBeInTheDocument();
+  });
+
   const anotherBrief = () => {
     campaign = { ...campaign, brief: 'Başka bir brief', rule: '', version: undefined, audience: undefined, texts: {} };
   };

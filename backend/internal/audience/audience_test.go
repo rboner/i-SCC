@@ -264,7 +264,10 @@ func TestTheValuesOfAnOffer(t *testing.T) {
 		"10.000 TL'den 9.999,50 TL'ye":       {"10000 TL", "9999.5 TL"},
 		"Kod: KIS20 ve kodu YAZ":             {"KIS20", "YAZ"},
 		"KOD YAZ indirim":                    {"YAZ"},
+		"Kod: 20YAZ":                         {"20YAZ"},
 		"SMS ile TL değil, LED ekran":        nil,
+		"kodu SMS ile gönderelim":            nil,
+		"20YAZ koleksiyonu":                  nil, // nothing says that it is a code
 		"Kod yok, 20 gün 3 kez":              nil,
 		"Galaxy A54 ve iPhone15":             nil,
 		"%20 indirim, kod KIS20, yine KIS20": {"%20", "KIS20"},
