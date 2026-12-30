@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -160,6 +161,25 @@ func TestEvalThatDoesNotStart(t *testing.T) {
 	}
 	if asked {
 		t.Error("the model was asked")
+	}
+}
+
+// A run that did not know that it is paid for would count no money, never stop
+// at the limit, and say in its report that the mock answered. No call is made.
+func TestAPaidRunKnowsThatItIsOne(t *testing.T) {
+	for mode, vars := range map[string]map[string]string{
+		realMode: {"LLM_MODE": realMode, "ANTHROPIC_API_KEY": "no-key"},
+		mockMode: {"LLM_MODE": mockMode, "LLM_MOCK_URL": "http://127.0.0.1:1"},
+	} {
+		vars["CLAUDE_AUDIENCE_MODEL"], vars["CLAUDE_TEXT_MODEL"] = "a-reader", "a-writer"
+		by, err := models(env(vars), slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := evalConfig(by, 1.5)
+		if cfg.Real != (mode == realMode) || cfg.MaxUSD != 1.5 || cfg.Runs != 3 || cfg.Reader.Model != "a-reader" || cfg.Writer.Model != "a-writer" {
+			t.Errorf("%s: %+v", mode, cfg)
+		}
 	}
 }
 

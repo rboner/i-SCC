@@ -160,22 +160,30 @@ func yes(b bool) string {
 }
 
 // toRead lists what a person has to look at: every reading that was not
-// right, and the right people found by a rule that nobody expected.
+// right, what came with a right mark, and the right people found by a rule that
+// nobody expected.
 func (r *Report) toRead(p printer) {
-	var wrong, other, channels []found
+	var wrong, beside, other, channels []found
 	for _, c := range r.Cases {
 		for i, s := range c.Scores {
 			rule := ""
 			if s.Rule != "" {
 				rule = " Rule: " + oneLine(s.Rule)
 			}
+			marks := make([]string, len(s.Marked))
+			for j, m := range s.Marked {
+				marks[j] = fmt.Sprintf("%q is marked %s", oneLine(m.Text), m.Verdict)
+			}
+			if s.Class == RightMark && (len(marks) > 1 || s.Rule != "") {
+				beside = add(beside, c.Brief.Name, i+1, strings.Join(marks, "; ")+"."+rule)
+			}
 			if !s.Class.Right() {
 				what := strings.ReplaceAll(string(s.Class), "_", " ")
 				if s.Class == WrongPeople {
 					what += fmt.Sprintf(": customers %v in the place of %v", s.Selected, c.Brief.Customers)
 				}
-				for _, m := range s.Marked {
-					what += fmt.Sprintf("; %q is marked %s", oneLine(m.Text), m.Verdict)
+				for _, mark := range marks {
+					what += "; " + mark
 				}
 				if s.Why != "" {
 					what += "; " + oneLine(s.Why)
@@ -192,6 +200,9 @@ func (r *Report) toRead(p printer) {
 	}
 	p("## Readings that were not right\n")
 	list(p, lines(wrong))
+	p("## What came with a right mark\n")
+	p("The right words are marked, and that is what is counted. The reading also marks other words, or has a rule for the rest of the brief. Somebody has to read whether those are right.\n")
+	list(p, lines(beside))
 	p("## Readings with other channels\n")
 	p("The brief names its channels, or none and then both are meant. A reading with others is not counted as wrong: the tables are about the people.\n")
 	list(p, lines(channels))
