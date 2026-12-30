@@ -259,6 +259,27 @@ func (b *bench) ready(queue string) int {
 	return q.Messages
 }
 
+// reading waits until the worker reads all four queues. A message that is
+// taken says only that the first of them is read: the worker opens them one
+// after the other, and a connection that is lost meanwhile is another error.
+func (b *bench) reading() {
+	b.t.Helper()
+	eventually(b.t, 10*time.Second, "all four queues are read", func() bool {
+		for _, channel := range []string{broker.SMS, broker.Email} {
+			for _, queue := range []string{broker.SendQueue(channel), broker.RetryQueue(channel)} {
+				q, err := b.ch.QueueDeclarePassive(queue, true, false, false, false, nil)
+				if err != nil {
+					b.t.Fatalf("look at %s: %v", queue, err)
+				}
+				if q.Consumers == 0 {
+					return false
+				}
+			}
+		}
+		return true
+	})
+}
+
 // empty says that no message of a queue waits for a consumer, a moment
 // after the worker has gone: a message that it puts back, or loses with its
 // channel, is in the queue again some thousandths of a second later.
@@ -1143,6 +1164,7 @@ func TestTheWorkerEndsWhenItsConnectionIsClosed(t *testing.T) {
 	b.waiting(queue, broker.SMS)
 	w := b.run(quick(), nil)
 	eventually(t, 5*time.Second, "a handler holds the message", func() bool { return b.ready(queue) == 0 })
+	b.reading()
 	if err := w.conn.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -1158,6 +1180,7 @@ func TestTheWorkerEndsWhenItsConnectionIsClosed(t *testing.T) {
 func TestTheWorkerEndsWithTheReasonOfTheBroker(t *testing.T) {
 	b := start(t)
 	w := b.run(quick(), nil)
+	b.reading()
 	// The connection of the test and the connection of the worker.
 	testbroker.Drop(t, b.vhost, 2, "the test closes it")
 	if err := w.ended(10 * time.Second); err == nil || !strings.Contains(err.Error(), "was closed") || !strings.Contains(err.Error(), "the test closes it") {
