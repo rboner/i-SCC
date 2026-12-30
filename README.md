@@ -30,11 +30,23 @@ make check
 
 ## A campaign by hand
 
-There is no page yet, and no model that reads a brief. A campaign is a brief, a rule in the rule language, a text for each channel, and an approval:
+There is no page yet. A campaign is a brief, the audience that is read from it, a text for each channel, and an approval:
 
 ```bash
-curl -X POST localhost:8080/api/campaigns -d '{"brief": "İstanbul için indirim"}'
+curl -X POST localhost:8080/api/campaigns -d '{"brief": "Bursa'"'"'daki gold üyelerimize %20 indirim yapalım. Kod BURSA20, son gün 10 Ocak."}'
 ```
+
+```bash
+curl -X POST localhost:8080/api/campaigns/1/audience -d '{}'
+```
+
+The answer has the rule in words, every phrase of the brief with what it became, the offer, and warnings: what no phrase used, a number the brief does not say. Its `outcome` is `ready`, or `needs_decision` when a phrase about the audience cannot be a condition. Such a phrase stops the campaign until somebody writes the brief anew (`PUT /api/campaigns/1/brief`) or goes on without the phrase, which is named by its place in `criteria`, counted from 0, and by the `version` that was looked at:
+
+```bash
+curl -X POST localhost:8080/api/campaigns/2/phrases/1/drop -d '{"version": 2}'
+```
+
+The rule can also be written or changed by hand, with the phrases, the offer and the warnings going along:
 
 ```bash
 curl -X PUT localhost:8080/api/campaigns/1/segment -d '{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}'
@@ -64,6 +76,27 @@ A second approval changes nothing. Its answer has `"already": true` and, for eac
 
 The API takes no request that changes something from a page of another site: a browser marks such a request, and it is answered with 403. `curl` sends no mark. It also answers only under a name it has: `localhost`, `127.0.0.1`, `::1`, and the names in `API_HOSTS`, separated by commas. A request that was sent to another name gets 403, whatever it asks for, except `/healthz` and `/readyz`.
 
+### Who reads the brief
+
+With `ANTHROPIC_API_KEY` set in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` with the effort `medium`, which `CLAUDE_AUDIENCE_MODEL` and `CLAUDE_AUDIENCE_EFFORT` change for a process started by hand. Without a key the service `claude-mock` answers in its place. It speaks the same HTTP, so the real client and all the checks run, and it understands nothing: it finds these words and calls every other group of people unsupported.
+
+- a city or a tier of the catalogue, one or several, also with "hariç" behind a city: "Konya ve Adana'da yaşayan müşterilere", "gümüş ya da platin üyelere", "Kayseri'dekiler hariç"
+- "son N gün, hafta ya da ay", "en az N kez" and "hiç" before "alışveriş yapan/yapmayan", and before "siteye giren" or "sitemizi ziyaret eden"
+- "sepetini doldurup almayan", "sepetinde ürün bırakan"
+- "N yaş üstü", "N yaş altı", "en fazla N yaşında", "en az N TL harcayan"
+- "bütün müşteriler", "herkes"
+- "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille"
+
+`mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off.
+
+Three briefs to try with it:
+
+- "Bursa'daki gold üyelerimize %20 indirim yapalım. Kod BURSA20, son gün 10 Ocak." is ready at once.
+- "Son 14 günde sepetini doldurup almayan müşterilere SMS ile hatırlatma yapalım." is for people who left a cart, by one channel.
+- "İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10." needs a decision about the podcast.
+
+An answer is kept and used again for the same brief, the same model and the same prompt; `{"fresh": true}` asks anew. An answer of the mock is stored as the mock's and is never given out as one of Claude.
+
 ## What exists
 
 - `compose.yaml`: PostgreSQL and RabbitMQ, each pinned by digest and with a healthcheck. RabbitMQ has a fixed host name and a volume, so its queues outlive the container.
@@ -78,10 +111,10 @@ The API takes no request that changes something from a page of another site: a b
 - `backend/internal/relay`: moves the rows of the outbox into RabbitMQ. A round takes the oldest rows that are not published yet, at most 100, publishes them as messages that survive a restart of the broker, waits for the broker to confirm each one, and marks the ones it took. A row stays when the broker refuses the message, when no confirmation comes within five seconds, and when the message comes back because no queue is bound for it. A round has fifteen seconds in all, also for the database. Only the last ends the relay, with an error: a queue or a binding is missing then. A row that stays is not taken again before the relay has been through the rest of the outbox, so a queue that is full does not hold up the messages for the others. A repeat is published at once, with the time it is due, and the broker holds it. The worker runs it.
 - `backend/internal/testdb` and `backend/internal/testbroker`: a database and a RabbitMQ virtual host of its own for each test, because the tests of different packages run at the same time.
 - `backend/internal/provider`: the mock of the SMS and e-mail provider, see "The mock provider". It is written against `docs/provider-contract.md`.
-- `backend/internal/campaign`: what happens to a campaign before it is sent, in its plain form. A draft gets a rule and the channels it goes out on, and a text for each channel, each as a new version. The approval is one transaction: it runs the rule as of that moment, leaves out who has no address or no consent on a channel, gives an address that several of the customers have one message, puts the first name into the text, or "Değerli müşterimiz" when the customer has none or shares the address with somebody, and writes a row and its first message for everybody who is left. A second approval changes nothing, and an approved campaign cannot be changed. A rule or a text that arrives while the approval is under way waits for it and is then refused.
+- `backend/internal/campaign`: what happens to a campaign before it is sent, in its plain form. A draft has its brief read, or gets a rule by hand, and a text for each channel, each as a new version. No lock is held while the model answers, and a late answer does not take the place of what a person wrote in the meantime. A phrase about the audience that waits for a decision stops the approval. The approval is one transaction: it runs the rule as of that moment, leaves out who has no address or no consent on a channel, gives an address that several of the customers have one message, puts the first name into the text, or "Değerli müşterimiz" when the customer has none or shares the address with somebody, and writes a row and its first message for everybody who is left. A second approval changes nothing, and an approved campaign cannot be changed. A rule or a text that arrives while the approval is under way waits for it and is then refused.
 - `backend/internal/llm`: one question to Claude and its answer, through the official Go SDK. It says how an answer ended, and an answer that stopped before its end is an error.
 - `backend/internal/mockclaude`: stands in for the Claude API in the tests. It speaks its HTTP and its stream, and refuses what the real one refuses.
-- `backend/internal/audience`: turns a brief into a rule with that. It holds the prompt, the schema of the answer and the checks: every phrase stands in the brief, every condition has a phrase, every value is one of the catalogue, and what no phrase uses, what a condition assumes and what an offer adds is told. An answer with a mistake is corrected once, and the correction may change nothing but the mistake. Nothing calls it yet.
+- `backend/internal/audience`: turns a brief into a rule with that. It holds the prompt, the schema of the answer and the checks: every phrase stands in the brief, every condition has a phrase, every value is one of the catalogue, and what no phrase uses, what a condition assumes and what an offer adds is told. An answer with a mistake is corrected once, and the correction may change nothing but the mistake.
 - `backend/internal/eval`: the cases that the audience call of the model will be measured with, before there is such a call: ten briefs in Turkish, a twin for each of the four that fail on one phrase, 25 customers, and the customers or the words that are right for each brief. A test makes the 136 rules one step away from the right ones and shows that each selects other customers.
 - `backend/internal/api`: the HTTP API over that, and `/healthz` and `/readyz`. Ready means that the database has the schema of this build and that the broker has the queues as they are designed; asking puts back a binding that is missing. A request that would change something and that a browser sends from a page of another site is refused.
 - `backend/internal/sender`: the call to the provider, and what its answer means for a delivery: accepted, retryable, permanent, rate limited with the wait the provider asks for, or unknown when no answer came and the provider may have the message. It is written against `docs/provider-contract.md`, and tested against the mock.
