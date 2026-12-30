@@ -3,9 +3,9 @@ package mockclaude
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
-	"sort"
 )
 
 // takes says whether structured outputs take a schema. It knows the part of
@@ -21,45 +21,54 @@ func takes(schema map[string]any, at string) error {
 		}
 	}
 	if branches, ok := schema["anyOf"]; ok {
-		if _, typed := schema["type"]; typed || schema["properties"] != nil {
-			return fmt.Errorf("%s: anyOf cannot stand next to type or properties", at)
-		}
-		list, _ := branches.([]any)
-		if len(list) == 0 {
-			return fmt.Errorf("%s: anyOf is empty", at)
-		}
-		for i, branch := range list {
-			b, _ := branch.(map[string]any)
-			if err := takes(b, fmt.Sprintf("%s.anyOf[%d]", at, i)); err != nil {
-				return err
-			}
-		}
-		return nil
+		return takesAnyOf(schema, branches, at)
 	}
-	if schema["type"] == "object" {
-		if schema["additionalProperties"] != false {
-			return fmt.Errorf("%s: additionalProperties must be false", at)
-		}
-		properties, _ := schema["properties"].(map[string]any)
-		required, _ := schema["required"].([]any)
-		for _, name := range required {
-			if _, ok := properties[fmt.Sprint(name)]; !ok {
-				return fmt.Errorf("%s: %v is required and is no property", at, name)
-			}
-		}
-		for name, property := range properties {
-			p, _ := property.(map[string]any)
-			if err := takes(p, at+"."+name); err != nil {
-				return err
-			}
-		}
-	}
-	if schema["type"] == "array" {
+	switch schema["type"] {
+	case "object":
+		return takesObject(schema, at)
+	case "array":
 		if least, ok := schema["minItems"]; ok && least != 0.0 && least != 1.0 {
 			return fmt.Errorf("%s: minItems must be 0 or 1", at)
 		}
 		items, _ := schema["items"].(map[string]any)
 		return takes(items, at+".items")
+	}
+	return nil
+}
+
+func takesAnyOf(schema map[string]any, branches any, at string) error {
+	if _, typed := schema["type"]; typed || schema["properties"] != nil {
+		return fmt.Errorf("%s: anyOf cannot stand next to type or properties", at)
+	}
+	list, _ := branches.([]any)
+	if len(list) == 0 {
+		return fmt.Errorf("%s: anyOf is empty", at)
+	}
+	for i, branch := range list {
+		b, _ := branch.(map[string]any)
+		if err := takes(b, fmt.Sprintf("%s.anyOf[%d]", at, i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func takesObject(schema map[string]any, at string) error {
+	if schema["additionalProperties"] != false {
+		return fmt.Errorf("%s: additionalProperties must be false", at)
+	}
+	properties, _ := schema["properties"].(map[string]any)
+	required, _ := schema["required"].([]any)
+	for _, name := range required {
+		if _, ok := properties[fmt.Sprint(name)]; !ok {
+			return fmt.Errorf("%s: %v is required and is no property", at, name)
+		}
+	}
+	for name, property := range properties {
+		p, _ := property.(map[string]any)
+		if err := takes(p, at+"."+name); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -95,27 +104,7 @@ func match(schema map[string]any, value any, at string) error {
 	}
 	switch v := value.(type) {
 	case map[string]any:
-		properties, _ := schema["properties"].(map[string]any)
-		required, _ := schema["required"].([]any)
-		for _, name := range required {
-			if _, ok := v[fmt.Sprint(name)]; !ok {
-				return fmt.Errorf("%s has no %v", at, name)
-			}
-		}
-		names := make([]string, 0, len(v))
-		for name := range v {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			property, ok := properties[name].(map[string]any)
-			if !ok {
-				return fmt.Errorf("%s has a %q, which the schema does not name", at, name)
-			}
-			if err := match(property, v[name], at+"."+name); err != nil {
-				return err
-			}
-		}
+		return matchObject(schema, v, at)
 	case []any:
 		if schema["minItems"] == 1.0 && len(v) == 0 {
 			return fmt.Errorf("%s is empty", at)
@@ -125,6 +114,26 @@ func match(schema map[string]any, value any, at string) error {
 			if err := match(items, item, fmt.Sprintf("%s[%d]", at, i)); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func matchObject(schema, value map[string]any, at string) error {
+	properties, _ := schema["properties"].(map[string]any)
+	required, _ := schema["required"].([]any)
+	for _, name := range required {
+		if _, ok := value[fmt.Sprint(name)]; !ok {
+			return fmt.Errorf("%s has no %v", at, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(value)) {
+		property, ok := properties[name].(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s has a %q, which the schema does not name", at, name)
+		}
+		if err := match(property, value[name], at+"."+name); err != nil {
+			return err
 		}
 	}
 	return nil

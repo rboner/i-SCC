@@ -111,19 +111,7 @@ func New(apiKey, baseURL string) (*Claude, error) {
 // in one piece can run into the time limit of something on the way.
 func (c *Claude) Ask(ctx context.Context, r Request) (Answer, error) {
 	started := time.Now()
-	stream := c.client.Messages.NewStreaming(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.Model(r.Model),
-		MaxTokens: r.MaxTokens,
-		System: []anthropic.TextBlockParam{{
-			Text:         r.System,
-			CacheControl: anthropic.NewCacheControlEphemeralParam(),
-		}},
-		Messages: []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(r.User))},
-		OutputConfig: anthropic.OutputConfigParam{
-			Effort: anthropic.OutputConfigEffort(r.Effort),
-			Format: anthropic.JSONOutputFormatParam{Schema: r.Schema},
-		},
-	})
+	stream := c.client.Messages.NewStreaming(ctx, parameters(r))
 	defer func() { _ = stream.Close() }()
 
 	var message anthropic.Message
@@ -142,14 +130,7 @@ func (c *Claude) Ask(ctx context.Context, r Request) (Answer, error) {
 			ended = true
 		}
 	}
-	answer := Answer{
-		Model:        string(message.Model),
-		StopReason:   string(message.StopReason),
-		InputTokens:  message.Usage.InputTokens + message.Usage.CacheReadInputTokens + message.Usage.CacheCreationInputTokens,
-		OutputTokens: message.Usage.OutputTokens,
-		CacheRead:    message.Usage.CacheReadInputTokens,
-		Took:         time.Since(started),
-	}
+	answer := counted(message, time.Since(started))
 	if err := stream.Err(); err != nil {
 		return answer, explain(err)
 	}
@@ -167,6 +148,35 @@ func (c *Claude) Ask(ctx context.Context, r Request) (Answer, error) {
 		answer.Refused = string(message.StopDetails.Category)
 	}
 	return answer, nil
+}
+
+func parameters(r Request) anthropic.MessageNewParams {
+	return anthropic.MessageNewParams{
+		Model:     anthropic.Model(r.Model),
+		MaxTokens: r.MaxTokens,
+		System: []anthropic.TextBlockParam{{
+			Text:         r.System,
+			CacheControl: anthropic.NewCacheControlEphemeralParam(),
+		}},
+		Messages: []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(r.User))},
+		OutputConfig: anthropic.OutputConfigParam{
+			Effort: anthropic.OutputConfigEffort(r.Effort),
+			Format: anthropic.JSONOutputFormatParam{Schema: r.Schema},
+		},
+	}
+}
+
+// counted is an answer without its text: what is known of a call however it
+// ended.
+func counted(message anthropic.Message, took time.Duration) Answer {
+	return Answer{
+		Model:        string(message.Model),
+		StopReason:   string(message.StopReason),
+		InputTokens:  message.Usage.InputTokens + message.Usage.CacheReadInputTokens + message.Usage.CacheCreationInputTokens,
+		OutputTokens: message.Usage.OutputTokens,
+		CacheRead:    message.Usage.CacheReadInputTokens,
+		Took:         took,
+	}
 }
 
 // StatusError is a request that the API refused.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/relay"
@@ -17,6 +18,10 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/sweeper"
 	"github.com/rboner/i-SCC/backend/internal/worker"
 )
+
+// workerPort is where a worker answers, and where its healthcheck looks for it,
+// when nothing else is set.
+const workerPort = "8081"
 
 // serveWorker runs the parts of a worker until it is told to stop: the relay,
 // which moves the outbox into the broker, the consumers, which call the
@@ -29,28 +34,22 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err != nil {
 		return err
 	}
-	need := func(name string) (string, error) {
-		if value := getenv(name); value != "" {
-			return value, nil
-		}
-		return "", fmt.Errorf("%s is not set", name)
-	}
-	databaseURL, err := need("DATABASE_URL")
+	databaseURL, err := setting(getenv, "DATABASE_URL")
 	if err != nil {
 		return err
 	}
-	amqpURL, err := need("AMQP_URL")
+	amqpURL, err := setting(getenv, "AMQP_URL")
 	if err != nil {
 		return err
 	}
-	providerAt, err := need("PROVIDER_URL")
+	providerURL, err := setting(getenv, "PROVIDER_URL")
 	if err != nil {
 		return err
 	}
 
 	addr := getenv("WORKER_ADDR")
 	if addr == "" {
-		addr = ":8081"
+		addr = ":" + workerPort
 	}
 
 	pool, err := pgxpool.New(ctx, databaseURL)
@@ -62,7 +61,6 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("the database does not answer: %w", err)
 	}
-
 	// Two connections to the broker: one for the consumers and one for the
 	// relay, so that a publish that waits does not hold up an acknowledgement.
 	consuming, err := broker.Dial(amqpURL)
@@ -75,20 +73,11 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 		return fmt.Errorf("connect to the broker: %w", err)
 	}
 	defer within(closeWait, func() { _ = publishing.Close() })
-
-	// Every process that uses the broker declares the queues when it starts.
-	setup, err := consuming.Channel()
-	if err != nil {
-		return fmt.Errorf("open an AMQP channel: %w", err)
-	}
-	if err := broker.Declare(setup); err != nil {
+	if err := declareOn(consuming); err != nil {
 		return err
 	}
-	if err := setup.Close(); err != nil {
-		return fmt.Errorf("close the AMQP channel of the declaration: %w", err)
-	}
 
-	client, err := sender.New(providerAt, sender.Timeout, log)
+	client, err := sender.New(providerURL, sender.Timeout, log)
 	if err != nil {
 		return err
 	}
@@ -100,48 +89,72 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err != nil {
 		return err
 	}
+	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
+	// From a stop on, every part has the time the calls on their way get, and a
+	// little more.
+	return runTogether(ctx, cfg.Grace+2*time.Second, log,
+		part{"the relay", func(ctx context.Context) error { return outbox.Run(ctx, pool, relay.Idle, log) }},
+		part{"the consumers", consumers.Run},
+		part{"the sweeper", func(ctx context.Context) error {
+			sweeper.Sweeper{DB: pool, Backoff: cfg.Backoff, Log: log}.Run(ctx)
+			return nil
+		}},
+		part{"the server", func(ctx context.Context) error {
+			depths := func(ctx context.Context) (map[string]int, error) { return deadLetters(ctx, amqpURL) }
+			return serve(ctx, out, "worker", addr, workerServer(consumers, depths, log))
+		}},
+	)
+}
 
+// declareOn declares the queues, as every process that uses the broker does
+// when it starts.
+func declareOn(conn *amqp.Connection) error {
+	ch, err := conn.Channel()
+	if err != nil {
+		return fmt.Errorf("open an AMQP channel: %w", err)
+	}
+	if err := broker.Declare(ch); err != nil {
+		return err
+	}
+	if err := ch.Close(); err != nil {
+		return fmt.Errorf("close the AMQP channel of the declaration: %w", err)
+	}
+	return nil
+}
+
+// part is one of the things a worker does at the same time.
+type part struct {
+	name string
+	run  func(context.Context) error
+}
+
+// runTogether runs the parts until ctx ends or one of them ends by itself,
+// and then stops them all. One that is not back within the grace is left
+// behind: a relay in a write to a broker that does not read, consumers that
+// wait for the broker's answer to their cancelling.
+func runTogether(ctx context.Context, grace time.Duration, log *slog.Logger, parts ...part) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	ended := make(chan error, 4)
-	go func() {
-		depths := func(ctx context.Context) (map[string]int, error) { return deadLetters(ctx, amqpURL) }
-		ended <- serve(ctx, out, "worker", addr, workerServer(consumers, depths, log))
-	}()
-	go func() {
-		sweeper.Sweeper{DB: pool, Backoff: cfg.Backoff, Log: log}.Run(ctx)
-		ended <- nil
-	}()
-	go func() {
-		if err := outbox.Run(ctx, pool, relay.Idle, log); err != nil {
-			ended <- fmt.Errorf("the relay: %w", err)
-			return
-		}
-		ended <- nil
-	}()
-	go func() {
-		if err := consumers.Run(ctx); err != nil {
-			ended <- fmt.Errorf("the consumers: %w", err)
-			return
-		}
-		ended <- nil
-	}()
-	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
+	ended := make(chan error, len(parts))
+	for _, p := range parts {
+		go func() {
+			err := p.run(ctx)
+			if err != nil {
+				err = fmt.Errorf("%s: %w", p.name, err)
+			}
+			ended <- err
+		}()
+	}
 
-	// Until the worker is told to stop, or one of its parts ends by itself.
 	var first error
-	running := 4
+	running := len(parts)
 	select {
 	case first = <-ended:
 		running--
 	case <-ctx.Done():
 	}
 	stop()
-	// From that moment every part has the time the calls on their way
-	// get, and a little more. One that is still not back then is left
-	// behind: a relay in a write to a broker that does not read, consumers
-	// that wait for the broker's answer to their cancelling.
-	deadline := time.After(cfg.Grace + 2*time.Second)
+	deadline := time.After(grace)
 	for running > 0 {
 		select {
 		case err := <-ended:

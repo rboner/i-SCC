@@ -100,7 +100,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	case "worker-health":
 		at := getenv("WORKER_URL")
 		if at == "" {
-			at = "http://127.0.0.1:8081"
+			at = "http://127.0.0.1:" + workerPort
 		}
 		return askHealth(ctx, "worker", at, "/healthz")
 	case "worker":
@@ -158,4 +158,12 @@ func withDatabase(ctx context.Context, getenv func(string) string, do func(*pgx.
 		}
 	}()
 	return do(conn)
+}
+
+// setting returns a value of the environment that has to be there.
+func setting(getenv func(string) string, name string) (string, error) {
+	if value := getenv(name); value != "" {
+		return value, nil
+	}
+	return "", fmt.Errorf("%s is not set", name)
 }
