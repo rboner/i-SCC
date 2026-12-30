@@ -1048,6 +1048,12 @@ The agent wrote a rule that stops a campaign when a phrase that is called a part
 
 A rule for words is tried with the sentences that are there already, the examples of the page and the briefs of the eval, and not only with those that were made up for it. `TestTheExamplesOfThePage` has the seven.
 
+### 2026-12-31 What the AI reviews of the split branches changed
+
+- A relay whose channel closes in the middle of a round marks none of its rows, also those the broker had confirmed, and publishes them again. The reviewer proposed to mark them. It stays: this happens when an exchange is missing, which is a broken installation and not a moment; the relay ends with an error either way, and a second message is dropped at the claim.
+- Two redrives at the same time can leave a stale message behind, which the next one finds. The reviewer proposed a lock in PostgreSQL. The comment on `Clear` names the case, and there is no lock: the rows are right, and such a message is dropped at the claim when it is given back.
+- A row whose last call gave no reason has the kind of its result as the reason, and not the reason of the call before.
+
 ### 2026-12-31 Taking code apart changed what it does, four times
 
 The agent split long functions and meant to change nothing. Four times it did, and every test that was there passed three of them.
@@ -1072,3 +1078,9 @@ The developer asked whether everything in #13 was answered. The agent said yes, 
 Carrying the change upward meant to put what a branch had added to an old file into the new ones. A script did it, file by file. For #24 it stopped at a file it could not read; the agent repaired the script and ran it again for three files, and not for the fourth, the tests of the audience. `TestTheSameEditKeepsTheTexts` and a change to another test were gone in #24 and in the seven pull requests above it. `make check` passed: a test that is not there does not fail. The reviewers said that they had no tests to compare with, and the agent looked only then.
 
 A script now compares every declaration of every test file, and every line a branch had added to production code, before and after, for each branch. It found that one test and nothing else. After a merge by hand the question is not only "does it pass" but "is everything still here", and that one has to be asked separately.
+
+### 2026-12-31 The agent fixed what was fixed already, and overloaded the machine it measured on
+
+Each push of the split branches brought an AI review, and most of their findings were gaps in the tests, or faults that a pull request higher up had closed already. For those of #19 and #20 the agent ran the proposed tests on the top branch first, and changed nothing. For one of #22 it looked at one file only and wrote a second list into the report of the eval, which #24 and #27 had in two parts. The merge upward showed it. There is one list now.
+
+The agent also ran checks, tests and breaks at the same time, next to two programs of the developer that copy files to a cloud. The load reached 104 on ten cores, and tests with a time limit failed that had passed before. Three rounds of checks were lost to that. The whole `make check` of each branch now runs on GitHub, and here only what a change touches.
