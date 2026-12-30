@@ -62,7 +62,12 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	if err != nil {
 		return err
 	}
-	return serve(ctx, out, "api", addr, api.New(pool, ready, log))
+	// The names the API is reached under, next to localhost, when it has any.
+	var hosts []string
+	if names := getenv("API_HOSTS"); names != "" {
+		hosts = strings.Split(names, ",")
+	}
+	return serve(ctx, out, "api", addr, api.New(pool, ready, log, hosts...))
 }
 
 // declareQueues declares the exchanges and queues on a connection of its

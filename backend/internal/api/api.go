@@ -9,8 +9,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rboner/i-SCC/backend/internal/campaign"
@@ -35,8 +37,9 @@ type Server struct {
 }
 
 // New returns the handler of the API. ready is what /readyz asks: it returns
-// an error while the process should get no requests.
-func New(db DB, ready func(context.Context) error, log *slog.Logger) http.Handler {
+// an error while the process should get no requests. hosts are the names the
+// API is reached under, next to localhost, 127.0.0.1 and ::1.
+func New(db DB, ready func(context.Context) error, log *slog.Logger, hosts ...string) http.Handler {
 	s := &Server{db: db, ready: ready, log: log, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/campaigns", s.create)
@@ -57,7 +60,39 @@ func New(db DB, ready func(context.Context) error, log *slog.Logger) http.Handle
 	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		answer(w, http.StatusForbidden, map[string]string{"error": "a request that a page of another site sends is not taken"})
 	}))
-	return guard.Handler(mux)
+	guarded := guard.Handler(mux)
+
+	// That guard compares where a request comes from with the name it was
+	// sent to, and a page can make the two agree: it is loaded under a name
+	// of its own, the name is then pointed at this machine, and the browser
+	// sends the page's next request here, with that name as both. So a
+	// request has to be sent to a name the API is known to have.
+	served := map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true}
+	for _, host := range hosts {
+		if host = hostname(host); host != "" {
+			served[host] = true
+		}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Health is asked by whatever looks after the process, under
+		// whatever name it knows it by, and tells nothing about a campaign.
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && !served[hostname(r.Host)] {
+			answer(w, http.StatusForbidden, map[string]string{"error": "the API is not served under the name this request was sent to"})
+			return
+		}
+		guarded.ServeHTTP(w, r)
+	})
+}
+
+// hostname returns the name in a Host header: without its port, in small
+// letters, and without the dot a full name may end in.
+func hostname(host string) string {
+	host = strings.TrimSpace(host)
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	return strings.ToLower(strings.TrimSuffix(host, "."))
 }
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -209,6 +244,11 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		answer(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, campaign.ErrEmpty), errors.Is(err, campaign.ErrEveryone):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "problems": []string{err.Error()}})
+	case r.Context().Err() != nil:
+		// The caller went away, or the server is stopping, and what was
+		// under way was given up. That is no fault, and nobody reads the answer.
+		s.log.Info("a request was given up", "method", r.Method, "path", r.URL.Path, "error", r.Context().Err())
+		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the request was given up"})
 	default:
 		s.log.Error("a request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		answer(w, http.StatusInternalServerError, map[string]string{"error": "the request failed; the log of the server says why"})

@@ -1027,3 +1027,69 @@ func TestASIGTERMStopsTheProviderInOrder(t *testing.T) {
 		t.Fatal("the provider did not end after a SIGTERM")
 	}
 }
+
+// A broker that takes the connection and then says nothing. The question
+// whether the queues are there gives up when its time is over, and does not
+// wait for the handshake, which the client gives thirty seconds.
+func TestTheQueuesAreNotAskedForLongerThanTheCallerWaits(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var taken []net.Conn
+	t.Cleanup(func() {
+		_ = listener.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, conn := range taken {
+			_ = conn.Close()
+		}
+	})
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			taken = append(taken, conn)
+			mu.Unlock()
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	asked := make(chan error, 1)
+	go func() { asked <- declareQueues(ctx, "amqp://guest:guest@"+listener.Addr().String()+"/") }()
+	select {
+	case err := <-asked:
+		if err == nil || !strings.Contains(err.Error(), "no answer in time") {
+			t.Errorf("the queues of a broker that says nothing: %v, want the word that no answer came in time", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the question was still open five seconds after its time was over")
+	}
+}
+
+// The names the API has next to localhost come from API_HOSTS.
+func TestTheAPIAnswersUnderTheNamesItIsGiven(t *testing.T) {
+	s := newStage(t)
+	s.env["API_HOSTS"] = "scc.example, campaigns.example"
+	api, _, _ := s.serve()
+	for host, want := range map[string]int{"scc.example": http.StatusNotFound, "campaigns.example:8080": http.StatusNotFound, "other.example": http.StatusForbidden} {
+		request, err := http.NewRequest("GET", api+"/api/campaigns/999", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Host = host
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Errorf("a campaign that does not exist, asked for under the name %s: status %d, want %d", host, response.StatusCode, want)
+		}
+	}
+}

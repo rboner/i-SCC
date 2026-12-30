@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -28,9 +29,20 @@ type bench struct {
 	db     *pgxpool.Pool
 	broken atomic.Bool // what /readyz is told
 	log    *strings.Builder
+	// handler is the API without a server around it.
+	handler http.Handler
+	// limit is how long the last question whether the API is ready was
+	// given, and -1 when it was given no limit.
+	limit atomic.Int64
 }
 
 func start(t *testing.T) *bench {
+	t.Helper()
+	return startAs(t)
+}
+
+// startAs is start for an API that has names of its own.
+func startAs(t *testing.T, hosts ...string) *bench {
 	t.Helper()
 	ctx := context.Background()
 	database := testdb.New(t)
@@ -55,13 +67,18 @@ func start(t *testing.T) *bench {
 			t.Fatal(err)
 		}
 	}
-	ready := func(context.Context) error {
+	ready := func(ctx context.Context) error {
+		b.limit.Store(-1)
+		if at, limited := ctx.Deadline(); limited {
+			b.limit.Store(int64(time.Until(at)))
+		}
 		if b.broken.Load() {
 			return errors.New("the broker: no answer")
 		}
 		return nil
 	}
-	web := httptest.NewServer(api.New(pool, ready, slog.New(slog.NewTextHandler(b.log, nil))))
+	b.handler = api.New(pool, ready, slog.New(slog.NewTextHandler(b.log, nil)), hosts...)
+	web := httptest.NewServer(b.handler)
 	t.Cleanup(web.Close)
 	b.url = web.URL
 	return b
@@ -76,6 +93,11 @@ func (b *bench) call(method, path, body string, headers ...string) (int, map[str
 		b.t.Fatal(err)
 	}
 	for i := 0; i+1 < len(headers); i += 2 {
+		if headers[i] == "Host" {
+			// The name a request is sent to is not a header of Go's client.
+			request.Host = headers[i+1]
+			continue
+		}
 		request.Header.Set(headers[i], headers[i+1])
 	}
 	response, err := http.DefaultClient.Do(request)
@@ -266,6 +288,66 @@ func TestARequestFromAnotherSiteIsRefused(t *testing.T) {
 	}
 }
 
+// The guard against another site compares where a request comes from with
+// the name it was sent to. A page can make the two agree: it is loaded under
+// a name of its own, and that name is then pointed at this machine. So the
+// API answers only under the names it has.
+func TestARequestSentToAnotherNameIsRefused(t *testing.T) {
+	b := startAs(t, "scc.example", " Campaigns.Example:8080 ", "")
+	b.expect("a campaign", "POST", "/api/campaigns", `{"brief": "a brief"}`, http.StatusCreated)
+
+	for _, host := range []string{"evil.example:8080", "evil.example", "localhost.evil.example", "127.0.0.1.evil.example:8080", "notlocalhost"} {
+		for _, c := range []struct{ what, method, path, body string }{
+			{"a new campaign", "POST", "/api/campaigns", `{"brief": "under another name"}`},
+			{"reading a campaign", "GET", "/api/campaigns/1", ``},
+			{"a path that is none", "GET", "/", ``},
+		} {
+			status, answer := b.call(c.method, c.path, c.body, "Host", host, "Origin", "http://"+host)
+			if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" {
+				t.Errorf("%s, sent to %s: status %d with %v, want 403 and a word about it", c.what, host, status, answer)
+			}
+		}
+		// Whether the process is up is told under any name.
+		for _, path := range []string{"/healthz", "/readyz"} {
+			if status, _ := b.call("GET", path, "", "Host", host); status != http.StatusOK {
+				t.Errorf("%s, sent to %s: status %d, want 200", path, host, status)
+			}
+		}
+	}
+	var campaigns int
+	if err := b.db.QueryRow(context.Background(), "select count(*) from campaigns").Scan(&campaigns); err != nil {
+		t.Fatal(err)
+	}
+	if campaigns != 1 {
+		t.Errorf("there are %d campaigns, want the one that was made under the API's own name", campaigns)
+	}
+
+	// Its own names, with and without a port, in any case, and with the
+	// dot a full name may end in; and the names it was given.
+	for _, host := range []string{"localhost", "localhost:8080", "LOCALHOST:1", "localhost.", "127.0.0.1:8080", "[::1]:8080", "[::1]", "scc.example", "SCC.Example.:443", "campaigns.example"} {
+		if status, answer := b.call("GET", "/api/campaigns/1", "", "Host", host); status != http.StatusOK {
+			t.Errorf("reading a campaign, sent to %s: status %d with %v, want 200", host, status, answer)
+		}
+	}
+}
+
+// A caller that goes away in the middle is no fault of the server, and is
+// not written down as one.
+func TestARequestThatIsGivenUpIsNoFault(t *testing.T) {
+	b := start(t)
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	request := httptest.NewRequest("POST", "http://localhost/api/campaigns", strings.NewReader(`{"brief": "a brief"}`)).WithContext(gone)
+	recorder := httptest.NewRecorder()
+	b.handler.ServeHTTP(recorder, request)
+	if recorder.Code == http.StatusCreated {
+		t.Error("a request whose caller had gone made a campaign")
+	}
+	if said := b.log.String(); strings.Contains(said, "level=ERROR") || !strings.Contains(said, "a request was given up") {
+		t.Errorf("the log: %q, want a line that the request was given up, and no error", said)
+	}
+}
+
 // A fault of the server is a 500 that says nothing about the inside, and a
 // line in the log that does.
 func TestAFaultOfTheServerIsLoggedAndNotTold(t *testing.T) {
@@ -287,6 +369,11 @@ func TestAFaultOfTheServerIsLoggedAndNotTold(t *testing.T) {
 func TestHealthAndReadiness(t *testing.T) {
 	b := start(t)
 	b.expect("ready", "GET", "/readyz", "", http.StatusOK)
+	// What it asks has five seconds: a broker that says nothing must not
+	// keep the answer, and whoever waits for it, for ever.
+	if limit := time.Duration(b.limit.Load()); limit <= 0 || limit > 5*time.Second {
+		t.Errorf("the question whether the API is ready was given %v, want five seconds at most", limit)
+	}
 	b.broken.Store(true)
 	answer := b.expect("not ready", "GET", "/readyz", "", http.StatusServiceUnavailable)
 	if told, _ := answer["error"].(string); !strings.Contains(told, "the broker") {
