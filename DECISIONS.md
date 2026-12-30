@@ -320,6 +320,8 @@ A second AI review found that the two pauses of a second, after a round that fai
 
 Seen in those runs, and not part of the relay: the first of the three proofs of step 1, `TestDelayedMessageDoesNotArriveEarly`, failed twice in about thirty runs, with a message that arrived 1.8 and 2.0 ms before its delivery time. The tests of the relay ran next to it on the same broker both times. This is finding B2 of the audit of 2026-12-30, which 120 deliveries on a quiet broker had not shown. The broker holds the message for its three seconds; what is off is two thousandths of a second, which is about what the clock of the broker's runtime may differ from the clock of the machine. The design does not depend on the exact moment: a claim that comes before the row is due waits for the rest. The proof test is not changed here, because a tolerance for a check is the developer's decision; until then `make check` can fail on it now and then. The relay's own test of a repeat allows 100 ms.
 
+A third AI review found one guard without a test on the door that is used: the write limit was tested through `DialWithin`, with a limit of the test's own, and a `Dial` that set none would have passed every test. The test of a broker that does not read now also runs through `Dial`, with the ten seconds it really has. With the limit taken out of `Dial`, that test waits its fifteen seconds and fails.
+
 Not in this step: the process that runs the relay, and a measurement of how many rows it publishes in a second.
 
 ## Agent mistakes
