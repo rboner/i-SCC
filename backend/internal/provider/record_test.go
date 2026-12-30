@@ -63,6 +63,21 @@ func TestTheRecordHasTheMomentOfTheArrival(t *testing.T) {
 	}
 }
 
+// A body can take its time. The request has arrived when it begins, and that is
+// the moment for the record and for the limit.
+func TestTheArrivalIsBeforeTheBody(t *testing.T) {
+	h := start(t, quiet())
+	arrived := h.clock.Now()
+	h.whileTheBodyIsOnItsWay("k", helloSMS, func() { h.clock.Add(time.Second) })
+	var at time.Time
+	if err := h.pool.QueryRow(context.Background(), "select arrived_at from requests where key = 'k'").Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	if !at.Equal(arrived) {
+		t.Errorf("the record says %v, the request arrived at %v", at, arrived)
+	}
+}
+
 // Every request is in the record, also one the provider cannot read.
 func TestTheRecordHasWhatCannotBeRead(t *testing.T) {
 	h := start(t, quiet())
