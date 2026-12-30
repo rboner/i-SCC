@@ -154,22 +154,48 @@ func Holds(list []string, value string) bool {
 func StandsIn(brief, value string) bool { return standsIn(brief, value, false) }
 
 // beginsIn is StandsIn for words that may have one more ending in the text:
-// "pazar günü" stands in "pazar gününe kadar". "Pazar" does not stand in
-// "pazartesi", nor "ocak 3" in "ocak 31".
-func beginsIn(brief, value string) bool { return standsIn(brief, value, true) }
+// "pazar günü" stands in "pazar gününe kadar", and "31 aralık" in "31 aralığa
+// kadar". "Pazar" does not stand in "pazartesi", nor "ocak 3" in "ocak 31".
+func beginsIn(brief, value string) bool {
+	return standsIn(brief, value, true) || softenedIn(brief, value)
+}
 
-func standsIn(brief, value string, ending bool) bool {
+// softenedIn looks for a value whose last letter became another one in front of
+// an ending that begins with a vowel, as in "kitap" and "kitabı".
+func softenedIn(brief, value string) bool {
 	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
-	inWord := func(i int) bool {
-		return i >= 0 && i < len(text.letters) && (unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i]) || text.letters[i] == '-')
+	last := len(looked.letters) - 1
+	if last < 0 {
+		return false
 	}
+	soft, ok := map[rune]rune{'k': 'ğ', 'p': 'b', 'ç': 'c', 't': 'd'}[looked.letters[last]]
+	if !ok {
+		return false
+	}
+	looked.letters[last] = soft
 	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
 		end := i + len(looked.letters)
-		if !inWord(i-1) && (!inWord(end) || ending && !anotherDay(looked.letters, text.letters[end:])) {
+		if !text.inWord(i-1) && end < len(text.letters) && strings.ContainsRune("aeiouöü", text.letters[end]) {
 			return true
 		}
 	}
 	return false
+}
+
+func standsIn(brief, value string, ending bool) bool {
+	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
+	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
+		end := i + len(looked.letters)
+		if !text.inWord(i-1) && (!text.inWord(end) || ending && !anotherDay(looked.letters, text.letters[end:])) {
+			return true
+		}
+	}
+	return false
+}
+
+// inWord says whether a place of a text is part of a word or of a number.
+func (s spelled) inWord(i int) bool {
+	return i >= 0 && i < len(s.letters) && (unicode.IsLetter(s.letters[i]) || unicode.IsDigit(s.letters[i]) || s.letters[i] == '-')
 }
 
 // anotherDay says whether what follows a value makes another day of it: one
