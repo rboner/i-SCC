@@ -25,6 +25,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
 
   rabbitmq:
     image: rabbitmq:4.4.2-management@sha256:bd8ae0ca680050c08d3497cbb1a95b486257d3c1266baf0f67cbbf42c3742f14
@@ -47,6 +48,7 @@ services:
       # The check starts a runtime of its own, which takes long on a busy machine.
       timeout: 30s
       retries: 12
+    restart: unless-stopped
 
   # Runs once and exits: brings the database to the schema of this build.
   migrate:
