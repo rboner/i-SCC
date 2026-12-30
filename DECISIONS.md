@@ -644,6 +644,8 @@ Broken on purpose, each once, and a test failed for that reason: 34 guards, thre
 
 Broken on purpose, each once, and a test failed for that reason: 42 guards. Two tests were changed for it.
 
+Both reviewers found no fault in the running code and the same four things that no test held: that the command `provider` makes the login of the reader, that `make reconcile` waits for the outbox, that a silent broker does not take the other numbers of a worker along, and the warning about a second with more than 100 requests. Each has a test now, and six breaks of them were caught. They were run one at a time: the login of the reader belongs to the whole PostgreSQL server, so two runs of these tests on one server give it two passwords. `make test` runs them in one package, one after the other. Two sentences of the README were behind the code and are corrected.
+
 ### 2026-12-30 The system is tested as processes that can be killed
 
 `internal/system` builds the binary once and runs a provider and two workers as processes of their own, for the tests of day 4 that need them: 1,500 messages with the sending worker killed in the middle, an outage of one channel, and a database that is gone for seven seconds. Each ends with the busiest second at the provider, one acceptance for each address, and `make reconcile`. Choices, each open to change:
