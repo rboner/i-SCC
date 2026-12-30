@@ -551,6 +551,25 @@ Of what was only advised: a text that is being written is shown next to a newer 
 
 Not in this step: the recorded answers of the real Claude, the page, and a text that is stale and may be sent all the same, which belongs to the list of the review.
 
+### 2026-12-30 The eval can be run, and has not been run with Claude
+
+`internal/evalrun`, `scc eval` and `make eval`: the last part of day 3 of the plan, section 14. There is no key yet, so only the mock has been measured. It fails at the traps and at half of the twins, as a reader of a few words should, so the measuring does tell a bad reader from a good one. Its vocabulary is not extended for that: it would be fitted to the cases. `docs/eval.md` is the manual. Choices, each open to change:
+
+- The eval runs in a database of its own on the server of the application and removes it. It asks the model past the stored answers: three readings of one stored answer would be one.
+- The rule is not compared with the one written by hand. The people are, and a rule that finds the right ones by another way is listed for somebody to read.
+- The right words with the wrong verdict have a column of their own and are not right. The plan has three columns. Either verdict stops the campaign, but the marketer is told the wrong reason.
+- "No rule and nothing marked" is counted under other failures, next to refusals and unusable answers.
+- The cases are checked before a call is paid for, with the rules one step away from theirs. That check was a test and is a function now, so that the three briefs that are kept apart go through it too: `make eval-cases APART=...`, which asks no model.
+- A run ends at 10 US dollars. The plan sets the limit after the first real run; until then this is a guess on the safe side. A call counts for a little more than it costs, and a model that is not in the list of prices for the dearest one.
+- When the API fails, a reading is begun again twice, after 20 and 40 seconds. After that the run ends and reports the briefs it has. Every answer is on the disk before the next question.
+- Three briefs are measured at a time. One after the other a run with Claude would take a quarter of an hour or more; that is an estimate, not a measurement.
+- Results of the mock are ignored by git. Those of Claude are committed, good or bad.
+- `make` takes the key out of the environment of everything it starts, so `make eval` finds it only in `.env`.
+
+Broken on purpose, each once, and a test failed for that reason: 78 guards. Two tests were missing at first: that a brief whose mark was missed gets no text, and that a twin does not count as one of the ten.
+
+Not in this step: a run with Claude, the three briefs that are kept apart, and answers of Claude that are kept for the tests.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
