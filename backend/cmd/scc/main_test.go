@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/provider"
@@ -32,7 +34,7 @@ func env(values map[string]string) func(string) string {
 
 func TestACallItCannotMakeSenseOfIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{
-		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"},
+		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"}, {"api", "now"}, {"api-health", "now"},
 		{"outage"}, {"outage", "sms"}, {"outage", "sms", "soon"}, {"outage", "sms", "-1"},
 		{"outage", "push", "10"}, {"throttle", "sms", "10", "20"},
 	} {
@@ -677,6 +679,214 @@ func TestTheWorkerStopsAlthoughTheBrokerNoLongerAnswers(t *testing.T) {
 	}
 	if said := out.String(); !strings.Contains(said, "one of its halves has not stopped") {
 		t.Errorf("the worker did not say that it left its consumers behind: %s", said)
+	}
+}
+
+// serve starts the API on a port of the system's choice and returns its
+// address, what it ends with, and the way to stop it.
+func (s *stage) serve() (address string, served chan error, stop context.CancelFunc) {
+	s.t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	s.t.Cleanup(stop)
+	settings := map[string]string{"API_ADDR": "127.0.0.1:0"}
+	for name, value := range s.env {
+		settings[name] = value
+	}
+	out := &lines{}
+	served = make(chan error, 1)
+	go func() { served <- run(ctx, []string{"api"}, env(settings), out) }()
+	for deadline := time.Now().Add(30 * time.Second); address == ""; time.Sleep(20 * time.Millisecond) {
+		if line, _, found := strings.Cut(out.String(), "\n"); found {
+			address = strings.TrimPrefix(line, "api: listening on ")
+		}
+		select {
+		case err := <-served:
+			s.t.Fatalf("the API ended before it served: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatal("the API did not say where it listens")
+		}
+	}
+	return "http://" + address, served, stop
+}
+
+// ask makes a request to the API and returns the status and the body.
+func ask(t *testing.T, method, address, body string) (int, map[string]any) {
+	t.Helper()
+	request, err := http.NewRequest(method, address, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var answer map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
+		t.Fatalf("%s %s: status %d, and an answer that is not JSON: %v", method, address, response.StatusCode, err)
+	}
+	return response.StatusCode, answer
+}
+
+// The bare flow, end to end, with every process that compose runs: the API
+// takes a brief, a rule and two texts and approves the campaign, the workers
+// carry its messages to the provider, and the API says when every row is
+// sent.
+func TestFromTheAPIToTheProvider(t *testing.T) {
+	s := newStage(t)
+	api, served, stop := s.serve()
+	s.work()
+
+	for _, step := range []struct{ method, path, body string }{
+		{"POST", "/api/campaigns", `{"brief": "everybody, by both channels"}`},
+		{"PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms", "email"]}`},
+		{"PUT", "/api/campaigns/1/content/sms", `{"body": "Merhaba {{first_name}}"}`},
+		{"PUT", "/api/campaigns/1/content/email", `{"subject": "Size özel", "body": "Merhaba {{first_name}}"}`},
+		{"POST", "/api/campaigns/1/approve", `{"everyone": true}`},
+	} {
+		if status, answer := ask(t, step.method, api+step.path, step.body); status != http.StatusOK && status != http.StatusCreated {
+			t.Fatalf("%s %s: status %d, %v", step.method, step.path, status, answer)
+		}
+	}
+	var campaign map[string]any
+	sent := func(channel string) float64 {
+		deliveries, _ := campaign["deliveries"].(map[string]any)
+		states, _ := deliveries[channel].(map[string]any)
+		n, _ := states["sent"].(float64)
+		return n
+	}
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if _, campaign = ask(t, "GET", api+"/api/campaigns/1", ""); sent("sms") == 1 && sent("email") == 1 {
+			break
+		}
+	}
+	if sent("sms") != 1 || sent("email") != 1 {
+		t.Fatalf("the campaign, as the API tells it: %v", campaign)
+	}
+	var accepted int
+	if err := s.record.QueryRow(context.Background(), "select count(*) from requests where result = 'accepted'").Scan(&accepted); err != nil {
+		t.Fatal(err)
+	}
+	if accepted != 2 {
+		t.Errorf("the provider accepted %d messages, want the SMS and the e-mail", accepted)
+	}
+
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the API ended with %v, want no error after a stop", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the API did not stop")
+	}
+}
+
+// Ready means that the database has the schema of this build and the broker
+// has the queues as they are designed. Asking puts back a binding that is
+// missing, and finds a queue whose arguments are not the designed ones. The
+// command of the healthcheck says the same.
+func TestTheAPISaysWhetherItIsReady(t *testing.T) {
+	s := newStage(t)
+	api, _, _ := s.serve()
+	health := func() error {
+		var discard bytes.Buffer
+		return run(context.Background(), []string{"api-health"}, env(map[string]string{"API_URL": api}), &discard)
+	}
+	if status, answer := ask(t, "GET", api+"/readyz", ""); status != http.StatusOK {
+		t.Fatalf("a fresh API: status %d, %v", status, answer)
+	}
+	if err := health(); err != nil {
+		t.Errorf("api-health for an API that is ready: %v", err)
+	}
+
+	ch, err := testbroker.Dial(t, s.vhost).Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.Confirm(false); err != nil {
+		t.Fatal(err)
+	}
+	returns := ch.NotifyReturn(make(chan amqp.Return, 1))
+	routed := func() bool {
+		confirmation, err := ch.PublishWithDeferredConfirmWithContext(context.Background(), "notifications", "retry.sms", true, false, amqp.Publishing{Body: []byte("{}")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		confirmation.Wait()
+		select {
+		case <-returns:
+			return false
+		default:
+			return true
+		}
+	}
+	if err := ch.QueueUnbind("retry.sms", "retry.sms", "notifications", nil); err != nil {
+		t.Fatal(err)
+	}
+	if routed() {
+		t.Fatal("the test did not take the binding away")
+	}
+	if status, answer := ask(t, "GET", api+"/readyz", ""); status != http.StatusOK {
+		t.Errorf("an API whose broker lacks a binding: status %d, %v; want ready, and the binding put back", status, answer)
+	}
+	if !routed() {
+		t.Error("asking whether the API is ready did not put the binding back")
+	}
+
+	// A queue with other arguments than the designed ones.
+	if _, err := ch.QueueDelete("dlq.email", false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ch.QueueDeclare("dlq.email", true, false, false, false, amqp.Table{"x-queue-type": "quorum", "x-delivery-limit": int32(5)}); err != nil {
+		t.Fatal(err)
+	}
+	status, answer := ask(t, "GET", api+"/readyz", "")
+	if told, _ := answer["error"].(string); status != http.StatusServiceUnavailable || !strings.Contains(told, "dlq.email") {
+		t.Errorf("an API whose broker has a queue with other arguments: status %d, %v; want 503 and the name of the queue", status, answer)
+	}
+	if err := health(); err == nil || !strings.Contains(err.Error(), "not ready") {
+		t.Errorf("api-health for an API that is not ready: %v", err)
+	}
+	if status, _ := ask(t, "GET", api+"/healthz", ""); status != http.StatusOK {
+		t.Errorf("/healthz of an API that is up and not ready: status %d", status)
+	}
+	var discard bytes.Buffer
+	if err := run(context.Background(), []string{"api-health"}, env(map[string]string{"API_URL": "http://127.0.0.1:1"}), &discard); err == nil {
+		t.Error("api-health for an API that is not there ended without an error")
+	}
+}
+
+// What an API needs and does not have: it says so and ends.
+func TestAnAPIThatCannotStart(t *testing.T) {
+	s := newStage(t)
+	with := func(name, value string) func(string) string {
+		changed := map[string]string{"API_ADDR": "127.0.0.1:0"}
+		for k, v := range s.env {
+			changed[k] = v
+		}
+		changed[name] = value
+		return env(changed)
+	}
+	for what, c := range map[string]struct {
+		env  func(string) string
+		says string
+	}{
+		"no database":                    {with("DATABASE_URL", ""), "DATABASE_URL is not set"},
+		"no broker":                      {with("AMQP_URL", ""), "AMQP_URL is not set"},
+		"a database without the schema":  {with("DATABASE_URL", testdb.New(t)), "the database: "},
+		"a broker that is not there":     {with("AMQP_URL", "amqp://guest:guest@127.0.0.1:1/"), "the broker: connect"},
+		"an address it cannot listen on": {with("API_ADDR", "256.0.0.1:0"), "listen on"},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		var out bytes.Buffer
+		err := run(ctx, []string{"api"}, c.env, &out)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: the API ended with %v, want an error that says %q", what, err, c.says)
+		}
 	}
 }
 
