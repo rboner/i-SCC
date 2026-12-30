@@ -261,6 +261,8 @@ A fifth found the same fault through another door, and two gaps. Half of a pair 
 
 A sixth found no input that the provider handles wrongly, and one order without a test: inside the third step a throttle comes before an injected fault, and both before the limit, so that an injected answer takes no place in the second. A test holds that now; with the limit asked before the dice, or the dice before the throttle, it fails.
 
+A seventh found one fault and three behaviours without a test. `make outage SECONDS=0` stored the moment of the command as the end, so a request that had arrived a little earlier and was still being read found an end after its arrival and was answered and recorded as in an outage that nobody had switched on; the same for a throttle. Zero seconds store no moment now. Without a test were: a request for which the dice say "lost" and which then turns out to be a repeat or a conflict, the command when the provider refuses it, and the defaults themselves, which every test of the limit had set for itself. Each has a test, and with its guard taken out the test fails.
+
 Not tested: the limit against a real clock and real load. The tests use a clock that stands still; a hundred requests a second arrive only with the test of two workers in the sending step. Nor that the time in the record is the moment of arrival when the database is slow: in the tests nothing passes between the arrival and the record.
 
 ### 2026-12-30 The tables of the sending path and the steps of a message
