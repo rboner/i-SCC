@@ -55,7 +55,7 @@ The plan does not fix these, and the mock needs them:
 - The request is `POST /v1/messages` with a JSON body `{"channel": "...", "address": "...", "text": "..."}`. An e-mail also carries `"subject"`. The plan names channel, address and text only; a subject is added because `content_versions` has one.
 - "The same key with another text" compares channel, address, subject and text together: any difference gets 422.
 - A body has 1 MiB at most. The provider does not read a longer one: it gets 400, also in an outage, because the provider does not know its channel then.
-- A value that is not text gets 400: a byte that is not UTF-8, or half of a pair of `\u` escapes. The mock recognises both by the sign that a decoder puts in their place, U+FFFD, so a text that holds that sign on purpose gets 400 too.
+- A value that is not text gets 400: a NUL, a byte that is not UTF-8, or half of a pair of `\u` escapes. The mock recognises both by the sign that a decoder puts in their place, U+FFFD, so a text that holds that sign on purpose gets 400 too.
 - A key has 255 bytes at most; the id of a delivery has 36. A longer key gets 400, and the record keeps its first 255 bytes.
 - An answer that is not a 2xx has the body `{"error": "<word>"}`, with the word the provider writes into its record. The sender keeps it as the text of the last error and decides nothing by it: what an answer means is its status.
 - A 2xx answer is `200` with `{"status": "accepted"}`. A key that was accepted before gets that same answer again, as the order above says; that it was a repeat stands only in the provider's record, as `replayed`.

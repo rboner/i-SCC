@@ -16,8 +16,24 @@ import (
 // that lasts, and a process that is told to stop does not stop. A connection
 // of Dial gives up after its limit.
 func TestAWriteToABrokerThatDoesNotReadEnds(t *testing.T) {
+	writeToADeafBroker(t, 5*time.Second, func(address string) (*amqp.Connection, error) {
+		return broker.DialWithin(address, 300*time.Millisecond)
+	})
+}
+
+// The same through Dial, the door every command uses, with the limit it
+// really has: a Dial without a limit would pass the test above.
+func TestDialGivesAWriteItsLimit(t *testing.T) {
+	writeToADeafBroker(t, broker.WriteTimeout+5*time.Second, broker.Dial)
+}
+
+// writeToADeafBroker connects, sees one message through, and then publishes
+// to a broker that has stopped reading. The write has to end within the time
+// it is given, and the connection has to be closed afterwards.
+func writeToADeafBroker(t *testing.T, within time.Duration, dial func(address string) (*amqp.Connection, error)) {
+	t.Helper()
 	address, deaf, hangUp := testbroker.Deaf(t, testbroker.New(t))
-	conn, err := broker.DialWithin(address, 300*time.Millisecond)
+	conn, err := dial(address)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -65,8 +81,8 @@ func TestAWriteToABrokerThatDoesNotReadEnds(t *testing.T) {
 		if err == nil {
 			t.Error("every write went through although nobody read")
 		}
-	case <-time.After(15 * time.Second):
-		t.Error("a write to a broker that does not read did not end")
+	case <-time.After(within):
+		t.Errorf("a write to a broker that does not read did not end within %v", within)
 	}
 	if !conn.IsClosed() {
 		// The client closes the connection a moment after the write failed.

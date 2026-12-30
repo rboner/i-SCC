@@ -191,6 +191,13 @@ func TestTheProviderServesAndTakesItsCommands(t *testing.T) {
 	if err := command("outage", "all", "0"); err != nil {
 		t.Fatalf("end the outage: %v", err)
 	}
+	// What the provider refuses is no success of the command, and switches nothing on.
+	if err := command("outage", "sms", "86401"); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Errorf("an outage of more than a day: %v, want the word that the provider refused it", err)
+	}
+	if status := send("k2b"); status != http.StatusOK {
+		t.Errorf("a message after an outage that was refused: status %d, want 200", status)
+	}
 	if err := command("throttle", "all", "60"); err != nil {
 		t.Fatalf("throttle: %v", err)
 	}

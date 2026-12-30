@@ -511,12 +511,21 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, column string, 
 	if body.Channel == "" {
 		channels = []string{SMS, Email}
 	}
-	until := s.now().Add(time.Duration(body.Seconds) * time.Second)
+	// Zero seconds end it, and the end is then no moment at all. Were it this
+	// moment, a request that arrived a little earlier and is still being read
+	// would find an end after its arrival, and be answered as in an outage
+	// that nobody switched on.
+	var until time.Time
+	var stored *time.Time
+	if body.Seconds > 0 {
+		until = s.now().Add(time.Duration(body.Seconds) * time.Second)
+		stored = &until
+	}
 	for _, channel := range channels {
 		// column is one of two constants of this file, never a value of the request.
 		if _, err := s.pool.Exec(r.Context(),
 			"insert into controls (channel, "+column+") values ($1, $2) on conflict (channel) do update set "+column+" = excluded."+column,
-			channel, until); err != nil {
+			channel, stored); err != nil {
 			http.Error(w, "the provider's database failed", http.StatusInternalServerError)
 			return
 		}
