@@ -208,6 +208,33 @@ it('saves what a person writes, and gives the keyboard back', async () => {
   expect(box()).toHaveFocus();
 });
 
+it('takes no letters while a text is saved', async () => {
+  let loaded = () => {};
+  const { again } = show(
+    withText(written({})),
+    vi.fn(() => new Promise<void>((done) => (loaded = done))),
+  );
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), ', selam');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await userEvent.type(box(), ' ek');
+  expect(box()).toHaveValue('Merhaba {{first_name}}, selam');
+  again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}, selam' })));
+  loaded();
+  await userEvent.type(box(), ' ek');
+  expect(box()).toHaveValue('Merhaba {{first_name}}, selam ek');
+});
+
+it('says that a text came too late, after the change that it was too late for', async () => {
+  const { onChange, again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  again({ ...withText(null), version: 3 });
+  act(() => send('final', { outcome: 'ready', current: false, subject: '', body: 'Merhaba', problems: [] }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
+});
+
 it('goes back to the text as it was', async () => {
   show(withText(written({})));
   const box = screen.getByRole('textbox', { name: 'SMS metni' });

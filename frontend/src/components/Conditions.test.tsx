@@ -134,6 +134,22 @@ it('says nothing about a rule that was not counted', async () => {
   expect(screen.getByText('Bu koşul olmasa 1.200 müşteri daha eklenirdi.')).toBeInTheDocument();
 });
 
+it('takes nothing while the rule is saved', () => {
+  render(
+    <Conditions
+      audience={audience}
+      reach={reach}
+      catalog={catalog}
+      focus={false}
+      busy
+      onTyped={vi.fn()}
+      onSave={vi.fn()}
+    />,
+  );
+  // jsdom knows the word and does not act on it.
+  expect(screen.getByRole('form', { name: 'Kural, kanallar ve teklif' })).toHaveAttribute('inert');
+});
+
 it('says what the two boxes are for', () => {
   open();
   expect(screen.getByRole('group', { name: 'Kanallar' })).toBeInTheDocument();

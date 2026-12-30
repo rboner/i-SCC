@@ -79,6 +79,8 @@ export function Conditions({
   return (
     <form
       ref={form}
+      // What is typed while the rule is on its way would be gone with the form.
+      inert={busy}
       tabIndex={-1}
       aria-label="Kural, kanallar ve teklif"
       style={{ outline: 'none' }}

@@ -41,8 +41,10 @@ interface Result {
  * call did: the audience is another one, the server is writing the text, or a
  * call that lost its connection has become a text after all.
  */
-function over({ error, before, audience }: Result, campaign: Campaign, last: Text | null): boolean {
-  if (audience !== campaign.version || last?.status === 'generating') return true;
+function over({ written, error, before, audience }: Result, campaign: Campaign, last: Text | null): boolean {
+  if (last?.status === 'generating') return true;
+  // That a text came too late for a change is said after the change.
+  if (audience !== campaign.version) return !(written?.outcome === 'ready' && !written.current);
   const lost = error !== undefined && !(error instanceof ApiError && error.code !== 'cut_off');
   return lost && (last?.version ?? 0) > before;
 }
@@ -192,7 +194,7 @@ export function Messages({
             onRewrite={() => ask([channel])}
             onSaved={() => {
               setResults((r) => ({ ...r, [channel]: undefined }));
-              void onChange();
+              return onChange();
             }}
           />
         ))}
@@ -242,7 +244,7 @@ function Message({
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
-  onSaved: () => void;
+  onSaved: () => Promise<void>;
 }) {
   // The version somebody has saved over. The form begins again with the next
   // one, and the keyboard goes back into it.
@@ -302,7 +304,7 @@ function Message({
             onTyped={onTyped}
             onSaved={() => {
               setSaved(version);
-              onSaved();
+              return onSaved();
             }}
           />
         </>
@@ -421,7 +423,8 @@ function Editor({
   focus: boolean;
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
-  onSaved: () => void;
+  /** Loads the new version, and is over when it is here. */
+  onSaved: () => Promise<void>;
 }) {
   const [subject, setSubject] = useState(text.subject);
   const [body, setBody] = useState(text.body);
@@ -438,12 +441,16 @@ function Editor({
     setError(undefined);
     try {
       await api.setText(campaign, channel, subject, body);
-      onSaved();
+      await onSaved();
     } catch (e) {
       setError(e);
     }
     setSaving(false);
   };
+
+  // Until the new version is here: it takes the place of this form, and what
+  // is typed in the meantime would be gone.
+  const slotProps = { htmlInput: { readOnly: saving } };
 
   return (
     <form
@@ -461,6 +468,7 @@ function Editor({
           onChange={(e) => setSubject(e.target.value)}
           fullWidth
           size="small"
+          slotProps={slotProps}
           sx={{ mb: 2 }}
         />
       )}
@@ -472,6 +480,7 @@ function Editor({
         multiline
         minRows={4}
         autoFocus={focus}
+        slotProps={slotProps}
       />
       <Stack direction="row" sx={{ mt: 1, alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
         <Counter channel={channel} subject={subject} body={body} text={catalog?.text} />
