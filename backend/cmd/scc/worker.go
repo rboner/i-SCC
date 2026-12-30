@@ -210,7 +210,7 @@ func workerConfig(getenv func(string) string) (worker.Config, error) {
 		// Written this way round because "NaN" is a number to ParseFloat,
 		// and every comparison with it is false.
 		if err != nil || !(value > 0 && value <= 10000) {
-			return cfg, fmt.Errorf("%s is %q, want calls a second, more than 0", name, text)
+			return cfg, fmt.Errorf("%s is %q, want calls a second, more than 0 and at most 10000", name, text)
 		}
 		*rate = value
 	}

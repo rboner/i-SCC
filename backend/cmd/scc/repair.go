@@ -20,7 +20,7 @@ import (
 
 // clearWait is how long a redrive waits for the broker while it clears the
 // dead letter queues. The rows are back by then.
-const clearWait = 2 * time.Minute
+var clearWait = 2 * time.Minute
 
 // redrive puts the dead rows of a campaign back and clears the dead letter
 // queues of what that made stale.

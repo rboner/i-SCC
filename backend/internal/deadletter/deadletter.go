@@ -36,7 +36,8 @@ type Cleared struct {
 // wrong on the way, the broker then has every message that was not dropped.
 //
 // A run that ends early leaves stale messages behind, and the next one
-// finds them.
+// finds them. So does a run next to another one: it does not see what the other
+// one holds, and that one may have looked at a row before it was put back.
 func Clear(ctx context.Context, conn *amqp.Connection, db delivery.Reader, channel string, log *slog.Logger) (done Cleared, err error) {
 	queue := broker.DeadLetterQueue(channel)
 	ch, err := conn.Channel()
@@ -51,6 +52,11 @@ func Clear(ctx context.Context, conn *amqp.Connection, db delivery.Reader, chann
 	// Until the queue is empty, and not until a number that it had at the
 	// start: messages arrive meanwhile.
 	for {
+		// The question to the database would see it too, but a letter that
+		// cannot be read asks none.
+		if ctx.Err() != nil {
+			return done, ctx.Err()
+		}
 		d, found, err := ch.Get(queue, false)
 		if err != nil {
 			return done, fmt.Errorf("take a message of %s: %w", queue, err)

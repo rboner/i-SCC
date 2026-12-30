@@ -153,3 +153,50 @@ func TestARefusedRowIsOfferedAgainAfterAPause(t *testing.T) {
 		t.Errorf("the relay offered a refused row %d times in two and a half seconds, want three", n)
 	}
 }
+
+// A refused row can fill a round, and the round that ends the way through the
+// outbox is then an empty one. The relay still knows of the row: it says so and
+// waits a second. Once the row is published, it says nothing more.
+func TestARefusedRowInAFullRound(t *testing.T) {
+	b := start(t, 1, relay.ConfirmWait)
+	sms, _ := b.approve()
+	for range 3 {
+		b.once(b.relay) // through the outbox
+	}
+	b.fill(b.relay, b.tiny(sms))
+	db := &timed{DB: testdb.Connect(t, b.url)}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var log recorder
+	done := b.runOn(ctx, b.relay, db, short, log.logger())
+	warnings := func() int { return strings.Count(log.String(), "the broker did not take every message") }
+	time.Sleep(2500 * time.Millisecond)
+	// One empty round at first, and then two on each of three ways through
+	// the outbox, a second apart. With the idle time of 20 ms between them
+	// there would be two hundred.
+	if n := len(db.rounds()); n < 3 || n > 8 {
+		t.Errorf("%d rounds in two and a half seconds, want seven", n)
+	}
+	if n := warnings(); n < 1 || n > 3 {
+		t.Errorf("the relay said %d times that a row stays, want three", n)
+	}
+
+	room, err := b.ch.Consume("tiny", "", true, false, false, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for range room {
+		}
+	}()
+	eventually(t, 10*time.Second, "the row is published after the queue had room", func() bool { return len(b.unpublished()) == 0 })
+	before := warnings()
+	time.Sleep(1500 * time.Millisecond)
+	if n := warnings(); n != before {
+		t.Errorf("the relay said %d times more that a row stays, and none does", n-before)
+	}
+	stop()
+	if err := ended(t, done, 5*time.Second); err != nil {
+		t.Errorf("the relay ended with %v", err)
+	}
+}
