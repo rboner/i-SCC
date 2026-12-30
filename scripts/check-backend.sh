@@ -114,7 +114,24 @@ if [ -n "$others" ]; then
   echo "backend: note: other test stacks exist: $others" >&2
   echo "backend: note: each belongs to a run that is going, or was left by a run that was killed. To remove one that no run uses: docker compose -p <name> down --volumes" >&2
 fi
+# compose.test.yaml takes the published port of the broker away with the tag
+# !reset. A Docker Compose that does not know the tag stops on it, or keeps
+# the port, and the test broker then wants the port of a stack that runs.
+if ! rendered=$(compose config rabbitmq 2>&1); then
+  printf '%s\n' "$rendered" >&2
+  echo "backend: FAIL: Docker Compose cannot read compose.yaml together with compose.test.yaml. The second file needs a Compose that knows the tag !reset: update Docker." >&2
+  exit 1
+fi
+case $rendered in
+*published:*)
+  echo "backend: FAIL: this Docker Compose did not apply the tag !reset of compose.test.yaml, so the test broker would publish a port. Update Docker." >&2
+  exit 1
+  ;;
+esac
 trap stop_services EXIT
+# Without these a signal ends dash at once, and the EXIT trap does not run.
+# HUP is what a closed terminal sends.
+trap 'exit 129' HUP
 trap 'exit 130' INT TERM
 # Process ids are used again. This removes what a killed run with the same id
 # may have left, so that the services below start empty.
@@ -144,7 +161,9 @@ in_go '
     exit 1
   fi
   # -count=1 runs the tests every time instead of replaying a stored result.
-  go test -race -count=1 ./...
+  # A test that waits for ever ends here with the stacks of what waits.
+  # Without the limit Go gives it ten minutes.
+  go test -race -count=1 -timeout 3m ./...
 ' --network "${project}_default" \
   -e TEST_AMQP_URL=amqp://guest:guest@rabbitmq:5672/ \
   -e 'TEST_DATABASE_URL=postgres://scc:scc@postgres:5432/scc?sslmode=disable' || rc=$?
