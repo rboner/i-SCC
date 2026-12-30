@@ -202,113 +202,139 @@ func Check(s Segment) (Segment, []Problem) {
 	return Segment{Scope: Filtered, Rule: &out}, problems
 }
 
+// report takes one thing that is wrong with a condition.
+type report func(id, kind, format string, args ...any)
+
 // checkCondition reports what is wrong with one condition and returns it with
 // the catalogue's spelling of its values and with its window filled in.
-func checkCondition(c Condition, bad func(id, kind, format string, args ...any)) Condition {
-	// What the type of the condition does not have must be empty: a field
-	// that is silently ignored would let a rule say more than is applied.
-	unused := func(name string, set bool) {
+func checkCondition(c Condition, bad report) Condition {
+	switch c.Type {
+	case Attribute:
+		return checkAttribute(c, bad)
+	case Number:
+		return checkNumber(c, bad)
+	case Event:
+		return checkEvent(c, bad)
+	case CartAbandoned:
+		return checkCart(c, bad)
+	}
+	bad(c.ID, Invalid, "unknown type %q", c.Type)
+	return c
+}
+
+// unused returns a check for what the type of a condition does not have. It must
+// be empty: a field that is silently ignored would let a rule say more than is
+// applied.
+func (c Condition) unused(bad report) func(name string, set bool) {
+	return func(name string, set bool) {
 		if set {
 			bad(c.ID, Invalid, "a condition of type %q has no %s", c.Type, name)
 		}
 	}
-	switch c.Type {
-	case Attribute:
-		unused("value", c.Value != nil)
-		unused("event", c.Event != "")
-		unused("within_days", c.WithinDays != nil || c.WindowAssumed)
-		unused("min_count", c.MinCount != nil)
-		unused("category", c.Category != "")
-		if c.Field != catalog.City && c.Field != catalog.Language && c.Field != catalog.LoyaltyTier {
-			bad(c.ID, Invalid, "unknown attribute %q", c.Field)
-			return c
-		}
-		if c.Operator != In && c.Operator != NotIn {
-			bad(c.ID, Invalid, "an attribute takes in or not_in, not %q", c.Operator)
-		}
-		if len(c.Values) == 0 {
-			bad(c.ID, Invalid, "no value")
-		}
-		var values []string
-		for _, raw := range c.Values {
-			value, ok := catalog.Resolve(c.Field, raw)
-			if !ok {
-				bad(c.ID, UnknownValue, "%q is not a %s of the catalogue", raw, c.Field)
-				continue
-			}
-			if !slices.Contains(values, value) {
-				values = append(values, value)
-			}
-		}
-		c.Values = values
+}
 
-	case Number:
-		unused("values", len(c.Values) != 0)
-		unused("event", c.Event != "")
-		unused("within_days", c.WithinDays != nil || c.WindowAssumed)
-		unused("min_count", c.MinCount != nil)
-		unused("category", c.Category != "")
-		if c.Operator != AtLeast && c.Operator != AtMost {
-			bad(c.ID, Invalid, "a number takes at_least or at_most, not %q", c.Operator)
-		}
-		switch {
-		case c.Field != Age && c.Field != LifetimeSpend:
-			bad(c.ID, Invalid, "unknown number %q", c.Field)
-		case c.Value == nil:
-			bad(c.ID, Invalid, "no value")
-		case *c.Value < 0:
-			bad(c.ID, Invalid, "the value %d is below zero", *c.Value)
-		case c.Field == Age && *c.Value > MaxAge:
-			bad(c.ID, Invalid, "the age %d is above %d", *c.Value, MaxAge)
-		}
-
-	case Event:
-		unused("field", c.Field != "")
-		unused("values", len(c.Values) != 0)
-		unused("value", c.Value != nil)
-		if c.Event != Visit && c.Event != CartAdd && c.Event != Purchase {
-			bad(c.ID, Invalid, "unknown event %q", c.Event)
-		}
-		switch c.Operator {
-		case Happened:
-			if c.MinCount != nil && (*c.MinCount < 1 || *c.MinCount > MaxCount) {
-				bad(c.ID, Invalid, "min_count %d is not between 1 and %d", *c.MinCount, MaxCount)
-			}
-		case NotHappened:
-			// "Not at least three times" is not something a brief says, and
-			// it would not mean "never".
-			unused("min_count with not_happened", c.MinCount != nil)
-		default:
-			bad(c.ID, Invalid, "an event takes happened or not_happened, not %q", c.Operator)
-		}
-		if c.Event == Visit && c.Category != "" {
-			// "Never" with a category that no visit has would be everybody.
-			bad(c.ID, UnknownValue, "a visit is stored without a category, so there is none that is %q", c.Category)
-		} else if c.Category != "" {
-			category, ok := catalog.Resolve(catalog.Category, c.Category)
-			if !ok {
-				bad(c.ID, UnknownValue, "%q is not a category of the catalogue", c.Category)
-			} else {
-				c.Category = category
-			}
-		}
-		c = checkWindow(c, bad)
-
-	case CartAbandoned:
-		unused("field", c.Field != "")
-		unused("operator", c.Operator != "")
-		unused("values", len(c.Values) != 0)
-		unused("value", c.Value != nil)
-		unused("event", c.Event != "")
-		unused("min_count", c.MinCount != nil)
-		// An abandoned cart has no category: the purchase that ends it may be
-		// of anything.
-		unused("category", c.Category != "")
-		c = checkWindow(c, bad)
-
-	default:
-		bad(c.ID, Invalid, "unknown type %q", c.Type)
+func checkAttribute(c Condition, bad report) Condition {
+	unused := c.unused(bad)
+	unused("value", c.Value != nil)
+	unused("event", c.Event != "")
+	unused("within_days", c.WithinDays != nil || c.WindowAssumed)
+	unused("min_count", c.MinCount != nil)
+	unused("category", c.Category != "")
+	if c.Field != catalog.City && c.Field != catalog.Language && c.Field != catalog.LoyaltyTier {
+		bad(c.ID, Invalid, "unknown attribute %q", c.Field)
+		return c
 	}
+	if c.Operator != In && c.Operator != NotIn {
+		bad(c.ID, Invalid, "an attribute takes in or not_in, not %q", c.Operator)
+	}
+	if len(c.Values) == 0 {
+		bad(c.ID, Invalid, "no value")
+	}
+	var values []string
+	for _, raw := range c.Values {
+		value, ok := catalog.Resolve(c.Field, raw)
+		if !ok {
+			bad(c.ID, UnknownValue, "%q is not a %s of the catalogue", raw, c.Field)
+			continue
+		}
+		if !slices.Contains(values, value) {
+			values = append(values, value)
+		}
+	}
+	c.Values = values
+	return c
+}
+
+func checkNumber(c Condition, bad report) Condition {
+	unused := c.unused(bad)
+	unused("values", len(c.Values) != 0)
+	unused("event", c.Event != "")
+	unused("within_days", c.WithinDays != nil || c.WindowAssumed)
+	unused("min_count", c.MinCount != nil)
+	unused("category", c.Category != "")
+	if c.Operator != AtLeast && c.Operator != AtMost {
+		bad(c.ID, Invalid, "a number takes at_least or at_most, not %q", c.Operator)
+	}
+	switch {
+	case c.Field != Age && c.Field != LifetimeSpend:
+		bad(c.ID, Invalid, "unknown number %q", c.Field)
+	case c.Value == nil:
+		bad(c.ID, Invalid, "no value")
+	case *c.Value < 0:
+		bad(c.ID, Invalid, "the value %d is below zero", *c.Value)
+	case c.Field == Age && *c.Value > MaxAge:
+		bad(c.ID, Invalid, "the age %d is above %d", *c.Value, MaxAge)
+	}
+	return c
+}
+
+func checkEvent(c Condition, bad report) Condition {
+	unused := c.unused(bad)
+	unused("field", c.Field != "")
+	unused("values", len(c.Values) != 0)
+	unused("value", c.Value != nil)
+	if c.Event != Visit && c.Event != CartAdd && c.Event != Purchase {
+		bad(c.ID, Invalid, "unknown event %q", c.Event)
+	}
+	switch c.Operator {
+	case Happened:
+		if c.MinCount != nil && (*c.MinCount < 1 || *c.MinCount > MaxCount) {
+			bad(c.ID, Invalid, "min_count %d is not between 1 and %d", *c.MinCount, MaxCount)
+		}
+	case NotHappened:
+		// "Not at least three times" is not something a brief says, and
+		// it would not mean "never".
+		unused("min_count with not_happened", c.MinCount != nil)
+	default:
+		bad(c.ID, Invalid, "an event takes happened or not_happened, not %q", c.Operator)
+	}
+	if c.Event == Visit && c.Category != "" {
+		// "Never" with a category that no visit has would be everybody.
+		bad(c.ID, UnknownValue, "a visit is stored without a category, so there is none that is %q", c.Category)
+	} else if c.Category != "" {
+		category, ok := catalog.Resolve(catalog.Category, c.Category)
+		if !ok {
+			bad(c.ID, UnknownValue, "%q is not a category of the catalogue", c.Category)
+		} else {
+			c.Category = category
+		}
+	}
+	c = checkWindow(c, bad)
+	return c
+}
+
+func checkCart(c Condition, bad report) Condition {
+	unused := c.unused(bad)
+	unused("field", c.Field != "")
+	unused("operator", c.Operator != "")
+	unused("values", len(c.Values) != 0)
+	unused("value", c.Value != nil)
+	unused("event", c.Event != "")
+	unused("min_count", c.MinCount != nil)
+	// An abandoned cart has no category: the purchase that ends it may be
+	// of anything.
+	unused("category", c.Category != "")
+	c = checkWindow(c, bad)
 	return c
 }
 
@@ -316,7 +342,7 @@ func checkCondition(c Condition, bad func(id, kind, format string, args ...any))
 // it, and refuses a window that is not a number of days in range. The mark
 // stays on a condition that is checked again, so that a stored rule still
 // says which window nobody asked for; with any other window it is a lie.
-func checkWindow(c Condition, bad func(id, kind, format string, args ...any)) Condition {
+func checkWindow(c Condition, bad report) Condition {
 	if c.WithinDays == nil {
 		days := DefaultWindowDays
 		c.WithinDays = &days

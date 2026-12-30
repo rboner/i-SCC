@@ -79,25 +79,30 @@ func ReadReach(ctx context.Context, db DB, id int64, now time.Time) (Reach, erro
 				return fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)
 			}
 		}
-		rule := reading.Segment.Rule
-		if rule == nil {
-			return nil
-		}
-		for i, c := range rule.Conditions {
-			// Without its only condition a rule is every customer.
-			without := segment.Segment{Scope: segment.Everyone}
-			if len(rule.Conditions) > 1 {
-				without = segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: rule.Match, Conditions: slices.Delete(slices.Clone(rule.Conditions), i, i+1)}}
-			}
-			others, err := people(without)
-			if err != nil {
-				return err
-			}
-			r.Conditions[c.ID] = conditionReach(len(ids), len(others), len(rule.Conditions) > 1 && rule.Match == segment.Any)
-		}
-		return nil
+		return r.countWithout(reading.Segment.Rule, people)
 	})
 	return r, err
+}
+
+// countWithout works out, for each condition of a rule, how many people the rule
+// would have without it.
+func (r *Reach) countWithout(rule *segment.Rule, people func(segment.Segment) ([]int64, error)) error {
+	if rule == nil {
+		return nil
+	}
+	for i, c := range rule.Conditions {
+		// Without its only condition a rule is every customer.
+		without := segment.Segment{Scope: segment.Everyone}
+		if len(rule.Conditions) > 1 {
+			without = segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: rule.Match, Conditions: slices.Delete(slices.Clone(rule.Conditions), i, i+1)}}
+		}
+		others, err := people(without)
+		if err != nil {
+			return err
+		}
+		r.Conditions[c.ID] = conditionReach(r.Matched, len(others), len(rule.Conditions) > 1 && rule.Match == segment.Any)
+	}
+	return nil
 }
 
 // conditionReach compares an audience with the one without a condition.
