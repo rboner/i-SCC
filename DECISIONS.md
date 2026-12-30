@@ -690,6 +690,19 @@ With one of these taken away a test of this package fails: the single active con
 
 Broken on purpose, each once, and a test failed for that reason: 39 guards. The test for the last one passed at first, because the longest text happened to come last; it puts it first now.
 
+The two reviewers found four things, and most of them both did:
+
+- A name that grew after the review can make an SMS too long. The approval then said "invalid" and not who had changed. The people are gathered before the length is judged now, and a text that no longer fits is a difference like another one.
+- A campaign from before there were reviews showed its rule with the dates of today. It has the moment of its rows again, as before this change.
+- "Every refusal has a code" was not true for a body that cannot be read, an id that is none and the two refusals with 403. They have one now, and one function writes them all.
+- Nothing tested the limit of twenty names, the limit of a hundred campaigns, the reach of every customer and its words. Each has a test.
+
+Sixteen guards of these were broken on purpose, and a test failed for each.
+
+The check of this branch in CI was cut off after ten minutes, in the middle of `make audit`; `make check` before it had passed. The tests have grown to nine minutes there. The audit is a job of its own now and runs next to the check, which has twenty minutes.
+
+Kept as it is: a second approval is told `already` also when it names an older review than the one that was approved. What went out is then not what that person saw; the README says so.
+
 Not in this step: the page. Until it is there, a review is a long JSON.
 
 ## Agent mistakes
