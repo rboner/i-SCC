@@ -1,6 +1,6 @@
 # The states of a delivery
 
-**Draft, written by the agent.** Section 15 of the plan reserves this document for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`docs/decision-log.md`, "From step 2 on"). The developer has not read it yet. Everything here is taken from section 11 of `docs/design-plan.md`; where the plan leaves a gap, the line says "agent's reading".
+**Draft, written by the agent.** Section 15 of the plan reserves this document for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`docs/decision-log.md`, "From step 2 on"). The developer has not said that they read the whole of it. On the evening of 2026-12-30 the session that wrote the plan passed on that the developer had agreed to its proposals for four open points of the three drafts: two are in this document, that a row whose consent is gone is skipped at once, also on a paused channel, and that `maybe_delivered` is not set when no connection came about. Everything here is taken from section 11 of `docs/design-plan.md`; where the plan leaves a gap, the line says "agent's reading".
 
 A delivery is one message of one campaign to one address on one channel: a row in `deliveries`. Its id is also the idempotency key. PostgreSQL holds the state and decides; a message in RabbitMQ is only a request, "make attempt N of this row".
 
@@ -33,16 +33,16 @@ Each line is one transaction. A change that needs a message writes its `outbox` 
 | From | When | To | What else is written |
 | :- | :- | :- | :- |
 | (no row) | the campaign is approved | `queued` | `attempt_no = 1`, `attempts = 0`, `next_attempt_at = now`; outbox row for `send.<channel>` |
-| `queued`, `retry_wait` | a worker claims the row: the message has the row's `attempt_no`, `channel_reach` allows the address, the channel is not paused, and the row is due. They are looked at in this order | `sending` | a new lease token, `lease_until = now + 20 s`, `last_attempt_at` |
+| `queued`, `retry_wait` | a worker claims the row: the message has the row's `attempt_no`, `channel_reach` allows the address, the channel is not paused, and the row is due. They are looked at in this order: consent comes first, before the pause and the time | `sending` | a new lease token, `lease_until = now + 20 s`, `last_attempt_at` |
 | `queued`, `retry_wait` | the same claim, but `channel_reach` no longer allows the address; also while the channel is paused or the row is not due yet | `skipped` | `finished_at`, and `last_error` says why: `no_consent`, the view's word, or `address_changed` when the address is not the customer's any more |
 | `sending` | 2xx, or `replayed` for the same key | `sent` | `attempts + 1`, `finished_at` |
 | `sending` | a permanent error, in whichever attempt | `failed` | `attempts + 1`, `last_error`, `finished_at` |
 | `sending` | a retryable error (5xx, or no connection: it was refused, or was not there before the time of the call was over), and `attempts` is then at most 5 | `retry_wait` | `attempts + 1`, `attempt_no + 1`, `next_attempt_at = now + wait`, `last_error`; outbox row for `retry.<channel>` with the delivery time |
-| `sending` | a timeout or a lost answer once there was a connection, and `attempts` is then at most 5 | `retry_wait` | as above, and `maybe_delivered` is set |
-| `sending` | a 429, and `attempts` is then at most 5 | `retry_wait` | as above; the wait is the larger of 2^n and `Retry-After`, which counts as one second when it is missing, cannot be read or is over. The channel is paused in a write of its own |
+| `sending` | a timeout or a lost answer once there was a connection, or an answer that the contract does not have, and `attempts` is then at most 5 | `retry_wait` | as above, and `maybe_delivered` is set |
+| `sending` | a 429, and `attempts` is then at most 5 | `retry_wait` | as above; the wait is the larger of the one below this table and `Retry-After`, which counts as one second when it is missing, cannot be read or is over. The channel is paused in a write of its own |
 | `sending` | the lease ran out (the sweeper finds the row) | `retry_wait` | as for a timeout: the token is cleared, `maybe_delivered` is set, the attempt counts |
-| `sending` | any of the four lines above, and `attempts` is then 6 | `dead` | `attempts + 1`, `last_error`, `finished_at`; outbox row for `dlq.<channel>` on `notifications.dlx`. As in those lines: `maybe_delivered` is set after a timeout, a lost answer or a lease that ran out, and a 429 pauses the channel |
-| `dead` | `make dlq-redrive` for its campaign | `queued` | `attempt_no + 1`, `attempts = 0`, `next_attempt_at = now`, `finished_at` and the lease cleared, `maybe_delivered` kept; outbox row for `send.<channel>`. An outbox row for the dead letter queue that belongs to the row and is not published yet is marked as published, so that no stale message goes there later |
+| `sending` | any of the four lines above, and `attempts` is then 6 | `dead` | `attempts + 1`, `last_error`, `finished_at`; outbox row for `dlq.<channel>` on `notifications.dlx`. `maybe_delivered` and the pause of the channel are as in those lines |
+| `dead` | `make dlq-redrive` for its campaign | `queued` | `attempt_no + 1`, `attempts = 0`, `next_attempt_at = now`, `finished_at` cleared, `maybe_delivered` kept; outbox row for `send.<channel>`. An outbox row for the dead letter queue that belongs to the row and is not published yet is marked as published, so that no stale message goes there later |
 
 The wait before repeat n is between 2^n / 2 and 2^n seconds: half of it fixed, half random. Five repeats follow the first call, so a row has at most six calls before a redrive.
 
@@ -50,9 +50,9 @@ The wait before repeat n is between 2^n / 2 and 2^n seconds: half of it fixed, h
 
 1. **A claim is the only way into `sending`**, and it is one short transaction in which nothing waits. It locks the row and checks again what was read without a lock.
 2. **A result is written only by the holder of the lease**: `where state = 'sending' and lease_token = ...`. When no row changes, the lease was lost and nothing is written.
-3. **A stale message is acknowledged and dropped**: its `attempt_no` is not the row's, or the row is not `queued` or `retry_wait`, or the row does not exist. It costs no rate token. So a message that is published or delivered twice does no harm.
+3. **A stale message is acknowledged and dropped**: its `attempt_no` is not the row's, or the row is not `queued` or `retry_wait`, or the row does not exist. One that is stale when the worker looks costs no rate token; one that becomes stale before its claim has taken one. So a message that is published or delivered twice does no harm.
 4. **Consent is read at the claim**, right before the call. Withdrawn before the claim: `skipped`, no call. Withdrawn after it: the message goes.
-5. **`maybe_delivered` is set and never cleared**, not by a redrive either. It means "we cannot rule it out". It comes from three places: a timeout, a lost answer, and a lease that ran out in `sending`. It is independent of the final state.
+5. **`maybe_delivered` is set and never cleared**, not by a redrive either. It means "we cannot rule it out". It comes from a timeout or a lost answer once there was a connection, from an answer that the contract does not have, and from a lease that ran out in `sending`. Without a connection the request never went out, and the mark is not set. It is independent of the final state.
 6. **A final state is set by one function**, which writes `finished_at`. Nothing leaves `sent`, `failed` or `skipped`. `dead` is left only by a redrive.
 7. **`attempt_no` never goes down, and `attempts` never passes 6.**
 8. **One row per campaign, channel and address**: `unique (campaign_id, channel, address)`.
@@ -75,5 +75,6 @@ These are in the plan. They are listed because a reader of the table may look fo
 
 ## Agent's reading, for the developer to confirm or change
 
+- An answer that the contract does not have, a redirect for example, is treated like a lost answer and sets `maybe_delivered`. The plan names only a timeout, a lost answer and a lease that ran out.
 - "`attempts` is then at most 5" is counted after the failed call was added: the first call that fails makes it 1 and leads to the first repeat; the sixth makes it 6 and leads to `dead`. The plan's example agrees: after six failed calls `attempts` is 6 and `attempt_no` is 6.
 - An address without consent never gets a row, and there are two ways to that. Without consent when the review is opened, the address is not among the review's recipients. With consent then and without it at the approval, the address is among them, the fingerprint no longer matches, the approval answers 409, and no row is written for anyone.

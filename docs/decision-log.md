@@ -834,6 +834,48 @@ What day 6 and 7 of the plan ask for and needs no key:
 
 The reviewer of this change had seven advisory findings and no blocking one, and all are closed: `DECISIONS.md` said more than the code does about what a text may promise, and left out that a repeat is only safe while the provider keeps its keys; two choices had no alternative; the tests and the reviewers had been given different breaks, and four failures of the test setup were not mentioned; a mistake that `DECISIONS.md` names had no entry here; and the README and `compose.yaml` each had a sentence from before the sending and the page were there.
 
+### 2026-12-30 What the audits of the review, of the audit fixes and of the page left open
+
+The session that wrote the plan had #26, #27 and #28 tried by agents of its own, #27 and #28 by running them. Nobody could send a campaign that its marketer had not seen. What its lists still had was looked at in the code of #29. Then five agents, who could only read, were each given a group of the claims and the fix that was planned, and told to refute both. All claims that were left were right. Of the planned fixes five would have been wrong, and are not in this change.
+
+**Who is asked**
+
+- The word for "everyone" is needed from nine in ten customers on, exactly nine in ten included. "In Konya or not in Konya" had 4,815 of 5,000 and went out without it. The entry on the audit had left this to the developer; the session that wrote the plan passed on the developer's word on it ("%90'da istensin"). Those who match are counted and not those who can be reached, because it is about what the rule means. The price is that "Kayseri hariç" needs the word as well, so the page no longer calls it "bütün müşteriler" but says how many of how many. Not in Antalya, and age 24 and over, stay just below. The 95% from which a condition is said to leave out nearly everybody is another border and stays. `reviews.everyone` means this from here on; the comment in migration 0008 is from before.
+- The word is given for one version of the audience. A tab that was open had carried it over to an audience that another tab saved in the meantime. The request for a review now names the version, and gets a 409, `moved`, when there is another one. It may be left out, for whoever calls by hand.
+- "VIP üyelere", called a part of the offer and mapped, had opened a campaign to all of Konya without a word. Planned was a warning. It stops now, like every phrase that cannot be a condition: `DECISIONS.md` speaks against a warning for this. Because a false hit stops a campaign, the rule is narrow (`internal/audience/people.go`), and what it misses and what it asks without need stands in the README.
+- An older review than the one that was approved gets a 409, `approved_other`, and not "done". This entry's predecessors had kept that on purpose; the plan (section 14) wants the 409. Which review was approved is asked after the lock and not with it: whoever waited for the lock still sees the reviews of before.
+
+**What is told**
+
+- A promise in words that the offer does not have: "ücretsiz", "bedava", "yarı fiyat", "hediyeniz", "3 al 2 öde". Each row of words is one promise, so "kargo bedava" is the offer "ücretsiz kargo" in other words and no second warning; a plain list would have made the eval count a right text as wrong. "Hediye" alone is no promise, and neither is a gift that is the discount itself.
+- A number to call that stands right behind a word, "Tel-0850 123 45 67". Planned was a count of digits; it would have called the shop's own code KIS4442027 a telephone number. It goes by the shape of a number in Turkey, behind a small letter. "12.500-15.000" was a number to call before and is none now.
+- `texts` in a refusal counts people and not messages. `left_count` and `joined_count` are messages, and the page says so. The English sentence of a refusal says what there is and leaves the zeros out.
+- What the dearest SMS is charged as, next to the longest one: 111 plain letters are one message and 82 with a ş are two.
+- `make reconcile` has a seventh check: every message that the provider accepted while the campaign was sent belongs to a row here. The other six go by our own ids, so none of them saw a message under another key when the row itself looked right: a second one after a lost answer whose repeat did not keep its key. It prints the key and not the address.
+
+**The page**
+
+- What is wrong with an audience or a text stands above it in a yellow box, and what is wrong with a condition next to it. The one of a text is gone while somebody types: it is about the text that is saved.
+- A campaign that is approved while a page still shows it as a draft says so there, and that what was not saved is not in it. "From another preview" is said only when the server knows it: a first version said it to a person whose own approval had gone through and whose answer was lost.
+- The button that sends says what it waits for, and "Listeye git" leads to the box, which can be out of sight.
+- The names that Material UI brings along are Turkish.
+- A page that opened in the moment in which a reading ended said "Brief okunuyor" for ever: it saw the reading when it was drawn, and looked for it a second time when it was gone. It keeps the first. This is older than the change. It was found because a test fell in five breaks that had nothing to do with it, and was not put down to a busy machine.
+
+The three drafts were compared with the code once more. Ten sentences were not right, among them that a rule without a condition is asked about (it is refused), and that a call without a connection is unknown (it is not). Two lines of `docs/guard-tests.md` named guards for requests that cannot be made. The same session passed on that the developer had agreed to its proposals for four open points of the drafts. The drafts say that, and do not say that they were read.
+
+Two more words of the developer came the same way, and are not carried out here: a tolerance of 200 ms for `TestDelayedMessageDoesNotArriveEarly`, and that `CLAUDE.md` and `docs/triage.md` say that the implementer decides about a finding. One loosens a check and the other a rule for agents. The developer is asked directly.
+
+**The change was attacked before it was reviewed**
+
+Four agents who could only read attacked the finished change, each from one side, and four others tried to refute what they found. None of the 37 findings was refuted. Three are left as they are, and of some others a part, because the cure costs more than it is worth here. The two findings that mattered:
+
+- The first form of the rule for people stopped ordinary offers. The page's own example has the code HERKES10, which was read as "herkes"; "TV'lerde %15", "SMS ile müşterilerimize" and "sadece üyelere özel" stopped as well. And it missed the most ordinary groups, "30 yaş üstü müşterilere" and "İzmir'deki müşterilere", because it took every word that ends in i for an object. It compares word by word now.
+- The word for "everyone" that was carried over, above.
+
+A bundle and a gift are compared in both directions now, "3 alın 2 ödeyin" is seen, and the code BEDAVA no longer stands for a promise. Eight breaks of the page had been caught by no test; each has one now. Left as they are: a 500 of the mock whose database fails after it has kept the message, the comment of migration 0008, "alışveriş yapan müşterilere kargo bedava", which nobody can tell from a group, a gift at the end of a line, and "1 alana ikincisi bedava", which gives two warnings.
+
+Broken on purpose, each once: 69 guards of the Go code that this change adds or touches, and 112 of the page, which are all it has. Each was caught, and by a test about it. In the first round one of the page was not: that the customers are counted again after a refusal, because this change had made the test for it say less. Two of the Go code were caught only by the test of the version of the checks, which falls whenever one of those files changes. They have tests of their own now.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
