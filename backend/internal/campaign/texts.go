@@ -242,7 +242,7 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 		logCall(ctx, db, by.Log, w.channel, by.As, writer.PromptVersion(), c)
 	})
 	out := w.written(result)
-	if asked != nil && result.Text.Body == "" {
+	if result.Outcome == "" { // not even a first answer
 		out.Outcome = writer.Failed
 	}
 	problems, err := json.Marshal(out.Problems)
@@ -315,8 +315,11 @@ func (w *Writing) close(ctx context.Context, tx pgx.Tx, out Written, problems []
 	if err != nil {
 		return false, fmt.Errorf("close the %s text of campaign %d: %w", w.channel, w.id, err)
 	}
+	if tag.RowsAffected() != 1 {
+		return false, fmt.Errorf("the %s text %d of campaign %d was given up before it was finished", w.channel, w.version, w.id)
+	}
 	untouched := (now == nil) == (w.before == nil) && (now == nil || *now == *w.before)
-	if tag.RowsAffected() != 1 || state != TextReady || status != "draft" || !same || !untouched {
+	if state != TextReady || status != "draft" || !same || !untouched {
 		return false, nil
 	}
 	if _, err := tx.Exec(ctx, "update campaigns set "+column(w.channel)+" = $2 where id = $1", w.id, w.version); err != nil {

@@ -70,6 +70,8 @@ func TestWhatStopsAText(t *testing.T) {
 		"a name that ends in ş":               {sms("alışveriş.com'da"), []string{Link}},
 		"www in capitals":                     {sms("(WWW.ORNEK.TR)"), []string{Link}},
 		"no space after the point":            {sms("Büyük indirim.Coşkuyla bekliyoruz"), nil},
+		"no space, and then Biz":              {sms("İndirim başladı.Biz hazırız"), nil},
+		"a name that ends in biz":             {sms("ornek.biz adresinde"), []string{Link}},
 		"a short link":                        {sms("bit.ly/abc"), []string{Link}},
 		"another scheme":                      {sms("app://open"), []string{Link}},
 		"a sign that is no tag":               {sms("3 < 5, siz & biz, saat 10:30"), nil},
