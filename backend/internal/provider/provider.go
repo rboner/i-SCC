@@ -8,6 +8,7 @@
 package provider
 
 import (
+	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"sync"
@@ -26,6 +27,7 @@ const (
 type Server struct {
 	pool *pgxpool.Pool
 	cfg  Config
+	log  *slog.Logger
 
 	// What a test replaces: the clock, the waiting, and the dice.
 	now   func() time.Time
@@ -47,6 +49,7 @@ func New(pool *pgxpool.Pool, cfg Config) *Server {
 	return &Server{
 		pool:     pool,
 		cfg:      cfg,
+		log:      slog.Default(),
 		now:      time.Now,
 		sleep:    time.Sleep,
 		random:   rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())),
@@ -77,6 +80,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // databaseFailed answers when the provider's own database does not work.
-func databaseFailed(w http.ResponseWriter) {
+// The sender is not told why, the log is.
+func (s *Server) databaseFailed(w http.ResponseWriter, err error) {
+	s.log.Error("the provider's database failed", "error", err)
 	http.Error(w, "the provider's database failed", http.StatusInternalServerError)
 }
