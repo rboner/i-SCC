@@ -1,0 +1,347 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Audience, Campaign, Catalog, Reach, Review, Text } from '../api';
+import { CampaignPage } from './CampaignPage';
+
+const catalog: Catalog = {
+  values: { city: ['Bursa', 'Ankara'] },
+  most: { age: 120, within_days: 365, min_count: 1000 },
+  text: {
+    sms: 160,
+    subject: 80,
+    first_name: '{{first_name}}',
+    neutral: 'Değerli müşterimiz',
+    opt_out: ' SMS iptal: RET yaz 0000',
+    store: 'Mağaza',
+  },
+};
+const audience: Audience = {
+  rule: 'Aşağıdaki koşulların hepsini sağlayan müşteriler:\n- şehri Bursa olanlar',
+  conditions: { c1: 'şehri Bursa olanlar' },
+  segment: {
+    scope: 'filtered',
+    rule: {
+      match: 'all',
+      conditions: [{ id: 'c1', type: 'attribute', field: 'city', operator: 'in', values: ['Bursa'] }],
+    },
+  },
+  channels: ['sms'],
+  criteria: [
+    { source_phrase: "Bursa'daki", role: 'audience', note: '', condition_ids: ['c1'], verdict: 'mapped', open: false },
+    {
+      source_phrase: 'podcast dinleyen',
+      role: 'audience',
+      note: 'Dinleme bilgisi yok.',
+      condition_ids: [],
+      verdict: 'unsupported',
+      open: true,
+    },
+  ],
+  offer: { discount: '%20', code: 'BURSA20', ends: '' },
+  warnings: [],
+};
+const text: Text = {
+  channel: 'sms',
+  version: 3,
+  status: 'ready',
+  origin: 'model',
+  subject: '',
+  body: 'Merhaba {{first_name}}',
+  stale: false,
+  problems: [],
+  warnings: [],
+  parts: 1,
+};
+const reach: Reach = {
+  matched: 12,
+  everyone: false,
+  channels: { sms: { matched: 12, no_address: 1, no_consent: 2, duplicate: 0, sending: 9 } },
+  conditions: { c1: { people: 400 } },
+};
+const review: Review = {
+  id: 5,
+  as_of: '2026-12-30T10:00:00Z',
+  expires_at: '2026-12-30T10:30:00Z',
+  audience,
+  channels: {
+    sms: {
+      counts: { matched: 12, no_address: 1, no_consent: 2, duplicate: 0, sending: 9 },
+      typical: { name: 'Ayşe', subject: '', body: 'Merhaba Ayşe', letters: 40, parts: 1 },
+      longest: null,
+    },
+  },
+  to_accept: [{ kind: 'unused_text', text: "Brief'in bu parçası kullanılmadı: “acele”" }],
+};
+
+/** The API of the page: what each call answers, and what was asked. */
+let answers: Record<string, () => Response>;
+let asked: { call: string; body: unknown }[];
+let campaign: Campaign;
+
+beforeEach(() => {
+  const decided = { ...audience, criteria: audience.criteria.slice(0, 1) };
+  campaign = {
+    id: 1,
+    brief: "Bursa'daki podcast dinleyen üyelere %20",
+    status: 'draft',
+    rule: decided.rule,
+    version: 7,
+    audience: decided,
+    texts: { sms: { current: text, last: text } },
+  };
+  asked = [];
+  answers = {
+    'GET /api/campaigns/1': () => Response.json(campaign),
+    'GET /api/catalog': () => Response.json(catalog),
+    'GET /api/campaigns/1/reach': () => Response.json(reach),
+    'POST /api/campaigns/1/review': () => Response.json(review, { status: 201 }),
+  };
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+    const call = `${init?.method ?? 'GET'} ${path}`;
+    asked.push({ call, body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined });
+    const answer = answers[call];
+    return answer ? Promise.resolve(answer()) : Promise.reject(new TypeError(`nobody answers ${call}`));
+  });
+});
+
+const open = (state: unknown = null) =>
+  render(
+    <StrictMode>
+      <MemoryRouter initialEntries={[{ pathname: '/kampanya/1', state }]}>
+        <CampaignPage id={1} />
+      </MemoryRouter>
+    </StrictMode>,
+  );
+const times = (call: string) => asked.filter((a) => a.call === call).length;
+const bodyOf = (call: string) => asked.findLast((a) => a.call === call)?.body;
+
+describe('the brief', () => {
+  const nothing: Audience = {
+    ...audience,
+    rule: '',
+    conditions: {},
+    criteria: [],
+    segment: { scope: 'filtered', rule: null },
+  };
+
+  it('is read once when the list opens the page, and the page says what came out', async () => {
+    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...nothing, outcome: 'refused', current: true });
+    open({ read: true });
+    expect(await screen.findByText(/Claude bu brief'i okumayı reddetti/)).toBeInTheDocument();
+    expect(times('POST /api/campaigns/1/audience')).toBe(1);
+  });
+
+  it('is not read when somebody only looks', async () => {
+    open();
+    expect(await screen.findByText('12 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
+    expect(times('POST /api/campaigns/1/audience')).toBe(0);
+  });
+
+  it('says that Claude does not answer', async () => {
+    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByText(/Claude cevap vermedi/)).toBeInTheDocument();
+  });
+
+  it('is written first and then read when it is changed', async () => {
+    answers['PUT /api/campaigns/1/brief'] = () => {
+      campaign = { ...campaign, brief: 'Ankara', audience: undefined, version: undefined };
+      return Response.json({ id: 1 });
+    };
+    answers['POST /api/campaigns/1/audience'] = () => {
+      campaign = { ...campaign, audience: nothing, version: 9 };
+      return Response.json({ ...nothing, outcome: 'no_audience', current: true });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    const box = screen.getByRole('textbox', { name: 'Brief' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Ankara');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByText(/kime gönderileceğini söylemiyor/)).toBeInTheDocument();
+    const calls = asked.map((a) => a.call).filter((c) => !c.startsWith('GET'));
+    expect(calls).toEqual(['PUT /api/campaigns/1/brief', 'POST /api/campaigns/1/audience']);
+    expect(bodyOf('PUT /api/campaigns/1/brief')).toEqual({ brief: 'Ankara' });
+  });
+});
+
+describe('the audience', () => {
+  it('asks about a phrase it cannot use, and goes on without it', async () => {
+    campaign.audience = audience;
+    answers['POST /api/campaigns/1/phrases/1/drop'] = () => {
+      campaign = {
+        ...campaign,
+        version: 8,
+        audience: {
+          ...audience,
+          criteria: audience.criteria.map((p, i) => (i === 1 ? { ...p, open: false, resolution: 'dropped' } : p)),
+        },
+      };
+      return Response.json({ version: 8 });
+    };
+    open();
+    expect(await screen.findByText(/Kural bunu ifade edemiyor/)).toHaveTextContent('Dinleme bilgisi yok.');
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Bu ifade olmadan devam et' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled());
+    // The version it was seen in, so that a decision about an older one is refused.
+    expect(bodyOf('POST /api/campaigns/1/phrases/1/drop')).toEqual({ version: 7 });
+  });
+
+  it('lets no text be written for a phrase that waits', async () => {
+    campaign = { ...campaign, audience, texts: {} };
+    open();
+    expect(await screen.findByRole('button', { name: 'Metinleri yazdır' })).toBeDisabled();
+    expect(screen.getAllByText('Önce karar bekleyen ifadeye karar verin.')).toHaveLength(2);
+  });
+
+  it('that is not there leaves nothing to write or to send', async () => {
+    campaign = {
+      ...campaign,
+      texts: {},
+      audience: { ...audience, conditions: {}, criteria: [], segment: { scope: 'filtered', rule: null } },
+    };
+    open();
+    expect(await screen.findByText(/kime gönderileceğini söylemiyor/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Metinleri yazdır' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Önizle ve onayla' })).not.toBeInTheDocument();
+  });
+
+  it('asks about every phrase that waits, whatever it is called', async () => {
+    campaign.audience = {
+      ...audience,
+      criteria: [
+        {
+          source_phrase: 'VIP üyelere',
+          role: 'offer',
+          note: 'Böyle bir seviye yok.',
+          condition_ids: [],
+          verdict: 'unclear',
+          open: true,
+        },
+      ],
+    };
+    open();
+    expect(await screen.findByText(/Birden çok şey anlamına gelebilir/)).toHaveTextContent('Böyle bir seviye yok.');
+    expect(screen.getByRole('button', { name: 'Bu ifade olmadan devam et' })).toBeInTheDocument();
+  });
+
+  it('shows the condition of a phrase, and who can be reached', async () => {
+    open();
+    const phrases = await screen.findByRole('list', { name: "Brief'teki ifadeler" });
+    expect(within(phrases).getByText('şehri Bursa olanlar')).toBeInTheDocument();
+    expect(await screen.findByText('12 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
+    expect(screen.getByText('SMS: 2 kişinin izni yok, 1 kişinin adresi yok.')).toBeInTheDocument();
+  });
+});
+
+describe('the approval', () => {
+  const change = async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    return screen.findByRole('dialog');
+  };
+
+  it('of every customer needs a word of its own', async () => {
+    campaign.audience = { ...audience, criteria: [], rule: 'Bütün müşteriler.', segment: { scope: 'everyone' } };
+    open();
+    const button = await screen.findByRole('button', { name: 'Önizle ve onayla' });
+    expect(button).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Kitle bütün müşteriler/ }));
+    await userEvent.click(button);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(bodyOf('POST /api/campaigns/1/review')).toEqual({ everyone: true });
+  });
+
+  it('of a rule that leaves nobody out needs it too', async () => {
+    answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, everyone: true });
+    open();
+    const word = await screen.findByRole('checkbox', { name: /Kitle bütün müşteriler/ });
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+    await userEvent.click(word);
+    await userEvent.click(screen.getByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(bodyOf('POST /api/campaigns/1/review')).toEqual({ everyone: true });
+  });
+
+  it('of a rule that leaves nobody out any more asks for the word after the refusal', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, everyone: true });
+      return Response.json({ error: 'x', code: 'everyone' }, { status: 409 });
+    };
+    open();
+    await screen.findByText('12 müşteri. 9 SMS gidebilir.');
+    expect(screen.queryByRole('checkbox', { name: /Kitle bütün müşteriler/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByRole('checkbox', { name: /Kitle bütün müşteriler/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+  });
+
+  it('waits for the texts, and says so', async () => {
+    campaign.texts = {};
+    open();
+    expect(await screen.findByText('Önce SMS metnini yazdırın.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+  });
+
+  it('sends only after what is listed was accepted', async () => {
+    answers['POST /api/campaigns/1/approve'] = () => {
+      campaign = { ...campaign, status: 'completed' };
+      return Response.json({});
+    };
+    const dialog = await change();
+    const send = within(dialog).getByRole('button', { name: '9 SMS gönder' });
+    expect(send).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(send);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(bodyOf('POST /api/campaigns/1/approve')).toEqual({ review: 5, accepted: true });
+    // The keyboard goes on where the sending is told about.
+    expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Kampanya 1' })).toBeInTheDocument();
+  });
+
+  it('says by name who has changed, and asks to look again', async () => {
+    answers['POST /api/campaigns/1/approve'] = () =>
+      Response.json(
+        {
+          error: 'x',
+          code: 'changed',
+          changed: {
+            left: [{ customer: 4, name: 'Ayşe Kaya', channel: 'sms' }],
+            left_count: 21,
+            joined: [],
+            joined_count: 0,
+            texts: 0,
+            edited: false,
+            everyone: true,
+          },
+        },
+        { status: 409 },
+      );
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await within(dialog).findByText(/Ayşe Kaya \(SMS\) ve 20 kişi daha/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Kitle artık bütün müşteriler/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: '9 SMS gönder' })).not.toBeInTheDocument();
+    answers['POST /api/campaigns/1/review'] = () => Response.json({ ...review, id: 6 }, { status: 201 });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Yeniden önizle' }));
+    // A new review, and nothing of the old one is ticked.
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('checkbox')).not.toBeChecked());
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '9 SMS gönder' })).toBeDisabled();
+  });
+});
+
+it('says that there is no connection, and not that there is no campaign', async () => {
+  delete answers['GET /api/campaigns/1'];
+  open();
+  expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+});

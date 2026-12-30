@@ -1,0 +1,59 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import { App } from './App';
+
+let answers: Record<string, () => Response>;
+let asked: string[];
+
+beforeEach(() => {
+  asked = [];
+  answers = {
+    'GET /api/mode': () => Response.json({ llm_mode: 'mock', key_set: false }),
+    'GET /api/catalog': () => Response.json({ values: {}, most: {}, text: {} }),
+    'GET /api/campaigns': () =>
+      Response.json({
+        campaigns: [
+          { id: 4, brief: "Konya'dakilere", status: 'completed', created_at: '2026-12-30T10:00:00Z', planned: 1240 },
+        ],
+      }),
+    'GET /api/campaigns/9': () => Response.json({ id: 9, brief: 'yeni', status: 'draft', rule: '', texts: {} }),
+    'POST /api/campaigns': () => Response.json({ id: 9 }, { status: 201 }),
+    'POST /api/campaigns/9/audience': () => Response.json({ outcome: 'unusable', current: true, criteria: [] }),
+  };
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+    const call = `${init?.method ?? 'GET'} ${path}`;
+    asked.push(call);
+    const answer = answers[call];
+    return answer ? Promise.resolve(answer()) : Promise.reject(new TypeError(call));
+  });
+});
+
+const at = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+
+it('lists the campaigns, and says when it is not Claude who answers', async () => {
+  at('/');
+  expect(await screen.findByRole('link', { name: "Konya'dakilere" })).toHaveAttribute('href', '/kampanya/4');
+  expect(screen.getByRole('cell', { name: '1.240' })).toBeInTheDocument();
+  expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
+});
+
+it('begins a campaign from an example and has its brief read', async () => {
+  at('/');
+  await userEvent.click(screen.getByRole('button', { name: 'Terk edilen sepet' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+  expect(await screen.findByText(/geçerli bir kural çıkmadı/)).toBeInTheDocument();
+  expect(asked.filter((c) => c.startsWith('POST'))).toEqual(['POST /api/campaigns', 'POST /api/campaigns/9/audience']);
+});
+
+it('has a word for an address that is none', async () => {
+  at('/kampanya/dokuz');
+  expect(await screen.findByText('Böyle bir kampanya yok.')).toBeInTheDocument();
+});
