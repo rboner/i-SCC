@@ -262,6 +262,12 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 	// Every customer, and an audience that nobody is in.
 	b.expect("everyone", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"]}`, http.StatusOK)
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
+	// What is wrong with a text is said in the language of who writes it, and has a code of its own.
+	faulty := b.expect("a text that is too long", "PUT", "/api/campaigns/1/content/sms", `{"body": "`+strings.Repeat("uzun ", 40)+`"}`, http.StatusUnprocessableEntity)
+	b.code(faulty, "faulty_text")
+	if problems, _ := faulty["problems"].([]any); len(problems) == 0 || !strings.Contains(fmt.Sprint(problems...), "karakter") {
+		t.Errorf("the problems of a text: %v", faulty)
+	}
 	b.code(b.expect("every customer, without the word for it", "POST", "/api/campaigns/1/review", `{}`, http.StatusUnprocessableEntity), "everyone")
 	if _, err := b.db.Exec(context.Background(), "update channel_consents set allowed = false"); err != nil {
 		t.Fatal(err)

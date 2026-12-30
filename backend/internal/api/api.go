@@ -443,7 +443,11 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		answer(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed", "changed": map[string]any{
 			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited, "everyone": changed.Everyone}})
 	case errors.As(err, &invalid):
-		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "code": "invalid", "problems": invalid.Problems})
+		code := "invalid"
+		if invalid.OfText {
+			code = "faulty_text"
+		}
+		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "code": code, "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
 		refuse(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, campaign.ErrApproved):

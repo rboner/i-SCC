@@ -48,6 +48,9 @@ var (
 // with it, in words for the person who made it.
 type Invalid struct {
 	Problems []string
+	// OfText says that the problems are those of a text. They are in the
+	// language of the person who writes it, as everything said about a text.
+	OfText bool
 }
 
 func (e *Invalid) Error() string { return strings.Join(e.Problems, "; ") }
@@ -298,7 +301,7 @@ func asInvalid(problems []content.Problem) error {
 	if len(problems) == 0 {
 		return nil
 	}
-	wrong := &Invalid{}
+	wrong := &Invalid{OfText: true}
 	for _, p := range problems {
 		if p.Example != "" {
 			p.Text += " En uzun örnek: " + p.Example
