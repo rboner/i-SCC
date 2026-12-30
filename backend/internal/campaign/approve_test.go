@@ -363,6 +363,31 @@ func TestAnApprovalRefusesTheTextsOfAnotherAudience(t *testing.T) {
 	nothingWritten(t, conn)
 }
 
+// The rule is the same one, and the text still is not for this campaign: it was
+// written for another offer, or it is not finished. The API writes neither yet.
+func TestAnApprovalRefusesATextThatDoesNotFit(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	for what, change := range map[string]string{
+		"another offer": `update segment_versions set offer = '{"code": "YAZ20"}' where id = (select current_segment_version_id from campaigns where id = $1)`,
+		"no text yet":   `update content_versions set status = 'generating' where id = (select current_sms_content_version_id from campaigns where id = $1)`,
+	} {
+		id := ready(t, conn)
+		// A version of its own for the audience, with the same rule: the texts
+		// stay, and belong to the one before.
+		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, change, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := campaign.Approve(ctx, conn, id, false, now); !wrong(err) || !strings.Contains(err.Error(), "not written for the current audience") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	nothingWritten(t, conn)
+}
+
 // A stored rule that the rule language no longer accepts, as after a change of
 // the catalogue: the approval says so, in words.
 func TestAnApprovalChecksTheStoredRuleAgain(t *testing.T) {

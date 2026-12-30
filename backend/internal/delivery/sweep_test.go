@@ -59,6 +59,31 @@ func TestALeaseThatRanOut(t *testing.T) {
 	}
 }
 
+// The sweeper counts the calls that were made before. A message that ends its
+// worker every time is repeated five times and then ends in the dead letter
+// queue, and not never.
+func TestTheSixthLeaseThatRunsOut(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	for n := 1; n <= 5; n++ {
+		fail(t, conn, id, n, Result{Kind: Retryable, Error: "503"})
+	}
+	due := read(t, conn, id).due
+	if c := claim(t, conn, id, 6, due); c.Outcome != Claimed {
+		t.Fatalf("the claim of the sixth call: %s", c.Outcome)
+	}
+	if n, err := SweepLeases(context.Background(), conn, due.Add(Lease+time.Second), steady); err != nil || n != 1 {
+		t.Fatalf("the sweep ended %d attempts, %v; want 1", n, err)
+	}
+	if r := read(t, conn, id); r.state != Dead || r.attempts != 6 || !r.maybe || r.finished == nil {
+		t.Errorf("the row after the sweep: %+v, want a dead one after six calls", r)
+	}
+	letters := outbox(t, conn, id)
+	if last := letters[len(letters)-1]; last.exchange != broker.DeadLetterExchange || last.message.Attempts != 6 {
+		t.Errorf("the last message: %+v, want one for the dead letter queue", last)
+	}
+}
+
 // The old worker comes back with its result while the sweeper is ending the
 // same attempt. It has to wait, and then finds that the lease is gone.
 func TestAResultWhileTheSweeperEndsTheAttempt(t *testing.T) {
