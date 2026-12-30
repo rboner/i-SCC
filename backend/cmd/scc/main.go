@@ -26,6 +26,8 @@ const usage = `usage: scc <command>
   api-health                    fail unless the API is ready
   worker                        publish the outbox and send what the queues hold
   llm-mock                      run the stand-in for the Claude API
+  eval                          measure the model with the cases of internal/eval
+  eval-cases                    only check the cases, and ask no model
   provider                      run the mock of the SMS and e-mail provider
   provider-health               fail unless the provider answers
   outage <channel> <seconds>    close the provider for that long
@@ -34,8 +36,11 @@ const usage = `usage: scc <command>
 migrate, seed, api and worker read the address of the database from
 DATABASE_URL, provider from PROVIDER_DATABASE_URL. api and worker also need
 AMQP_URL, and worker PROVIDER_URL. api has a brief read by the mock at
-LLM_MOCK_URL, or with LLM_MODE=real by Claude with ANTHROPIC_API_KEY. A
-channel is sms, email or all, and zero seconds end an outage or a throttle.
+LLM_MOCK_URL, or with LLM_MODE=real by Claude with ANTHROPIC_API_KEY, and
+eval asks the same one. eval works in a database of its own on the server of
+DATABASE_URL and writes to the folder EVAL_OUT; EVAL_APART is a folder with
+more briefs, and EVAL_MAX_USD ends a run that has cost that much. A channel is
+sms, email or all, and zero seconds end an outage or a throttle.
 `
 
 // errUsage marks a call that the binary cannot make sense of.
@@ -78,6 +83,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return serveWorker(ctx, getenv, out)
 	case "llm-mock":
 		return serveLLMMock(ctx, getenv, out)
+	case "eval", "eval-cases":
+		return runEval(ctx, getenv, out, args[0] == "eval")
 	case "provider":
 		return serveProvider(ctx, getenv, out)
 	case "provider-health":

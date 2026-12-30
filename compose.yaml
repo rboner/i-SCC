@@ -110,6 +110,31 @@ services:
       retries: 12
     restart: unless-stopped
 
+  # Measures the model with the briefs of backend/internal/eval. It does not
+  # run with the others: `make eval` starts it, for one run. It works in a
+  # database of its own and touches nothing of the application.
+  eval:
+    build: ./backend
+    pull_policy: build
+    command: ["eval"]
+    profiles: ["eval"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+      LLM_MODE: ${LLM_MODE:-mock}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_MOCK_URL: http://llm-mock:8090
+      EVAL_OUT: /results
+      # The run ends when its calls have cost that many US dollars.
+      EVAL_MAX_USD: ${EVAL_MAX_USD:-10}
+    volumes:
+      - ./docs/eval:/results
+    depends_on:
+      postgres:
+        condition: service_healthy
+      llm-mock:
+        condition: service_started
+    restart: "no"
+
   # Stands in for the Claude API. It speaks the same HTTP and knows a small
   # vocabulary, which the README lists.
   llm-mock:
