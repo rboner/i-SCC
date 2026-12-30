@@ -1,8 +1,11 @@
 package provider
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -114,6 +117,8 @@ func TestAPlaceIsGivenBackWhenTheDatabaseFails(t *testing.T) {
 	ctx := context.Background()
 	// The record cannot be written. The request gets as far as its place in
 	// the second and the insert of its key, and fails after that.
+	var log bytes.Buffer
+	h.server.log = slog.New(slog.NewTextHandler(&log, nil))
 	if _, err := h.pool.Exec(ctx, "alter table requests rename to requests_gone"); err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +129,9 @@ func TestAPlaceIsGivenBackWhenTheDatabaseFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.expectAccepted("a request whose record could not be written", 0)
+	if said := log.String(); !strings.Contains(said, "requests") {
+		t.Errorf("the log says %q, want why the request got a 500", said)
+	}
 	// The clock has not moved: the second is still the same one.
 	h.expectStatus("a new key in the same second", "k2", sms("hello"), http.StatusOK)
 }

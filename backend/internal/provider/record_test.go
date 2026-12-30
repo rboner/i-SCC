@@ -3,9 +3,42 @@ package provider
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
+
+// The record is what the sending code is checked against, so each column has to
+// say what came in and what was answered: in a line that the accepting writes,
+// and in one that a refusal writes.
+func TestALineOfTheRecord(t *testing.T) {
+	h := start(t, quiet())
+	h.expectStatus("an SMS", "s", sms("hello"), http.StatusOK)
+	h.control("throttle", Email, 60)
+	h.expectStatus("an e-mail in a throttle", "m", email("hello"), http.StatusTooManyRequests)
+	type line struct {
+		Key, Channel, Address, Result string
+		Status                        int
+		LostResponse                  bool
+	}
+	rows, err := h.pool.Query(context.Background(), "select key, channel, address, result, status, lost_response from requests order by id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[line])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []line{
+		{"s", SMS, sms("").Address, Accepted, http.StatusOK, false},
+		{"m", Email, email("").Address, Throttled, http.StatusTooManyRequests, false},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the record has %+v, want %+v", got, want)
+	}
+}
 
 // The time in the record is the moment a request arrived, and not the moment
 // of the answer.
