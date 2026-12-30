@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -24,13 +25,13 @@ const MaxBody = 1 << 20
 
 // DB is a pool.
 type DB interface {
-	campaign.DB
-	campaign.Reader
+	campaign.Pool
 }
 
 // Server answers the requests. Use New.
 type Server struct {
 	db    DB
+	ask   campaign.Asker
 	ready func(context.Context) error
 	log   *slog.Logger
 	now   func() time.Time
@@ -38,12 +39,16 @@ type Server struct {
 
 // New returns the handler of the API. ready is what /readyz asks: it returns
 // an error while the process should get no requests. hosts are the names the
-// API is reached under, next to localhost, 127.0.0.1 and ::1.
-func New(db DB, ready func(context.Context) error, log *slog.Logger, hosts ...string) http.Handler {
-	s := &Server{db: db, ready: ready, log: log, now: time.Now}
+// API is reached under, next to localhost, 127.0.0.1 and ::1. ask is the
+// model that reads a brief.
+func New(db DB, ask campaign.Asker, ready func(context.Context) error, log *slog.Logger, hosts ...string) http.Handler {
+	s := &Server{db: db, ask: ask, ready: ready, log: log, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/campaigns", s.create)
 	mux.HandleFunc("GET /api/campaigns/{id}", s.read)
+	mux.HandleFunc("PUT /api/campaigns/{id}/brief", s.brief)
+	mux.HandleFunc("POST /api/campaigns/{id}/audience", s.audience)
+	mux.HandleFunc("POST /api/campaigns/{id}/phrases/{index}/drop", s.dropPhrase)
 	mux.HandleFunc("PUT /api/campaigns/{id}/segment", s.segment)
 	mux.HandleFunc("PUT /api/campaigns/{id}/content/{channel}", s.content)
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", s.approve)
@@ -123,6 +128,75 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, status)
 }
 
+func (s *Server) brief(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	var request struct {
+		Brief string `json:"brief"`
+	}
+	if !s.decode(w, r, &request) {
+		return
+	}
+	if err := campaign.SetBrief(r.Context(), s.db, id, request.Brief); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, map[string]int64{"id": id})
+}
+
+// audience has the brief read. It takes as long as the model does, which
+// can be a minute.
+func (s *Server) audience(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	var request struct {
+		// Fresh asks the model again, also when there is an answer to this
+		// brief already.
+		Fresh bool `json:"fresh"`
+	}
+	if !s.decode(w, r, &request) {
+		return
+	}
+	reading, err := campaign.ReadBrief(r.Context(), s.db, s.ask, id, request.Fresh, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, reading)
+}
+
+func (s *Server) dropPhrase(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	index, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil {
+		answer(w, http.StatusNotFound, map[string]string{"error": "there is no such phrase"})
+		return
+	}
+	var request struct {
+		// Version is the audience the phrase was seen in.
+		Version int64 `json:"version"`
+	}
+	if !s.decode(w, r, &request) {
+		return
+	}
+	version, view, err := campaign.DropPhrase(r.Context(), s.db, id, request.Version, index, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, struct {
+		Version int64 `json:"version"`
+		campaign.View
+	}{version, view})
+}
+
 func (s *Server) segment(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.id(w, r)
 	if !ok {
@@ -131,11 +205,13 @@ func (s *Server) segment(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		segment.Segment
 		Channels []string `json:"channels"`
+		// Offer is left out when it stays as it is.
+		Offer *audience.Offer `json:"offer"`
 	}
 	if !s.decode(w, r, &request) {
 		return
 	}
-	version, sentence, err := campaign.SetSegment(r.Context(), s.db, id, request.Segment, request.Channels, s.now())
+	version, sentence, err := campaign.SetSegment(r.Context(), s.db, id, request.Segment, request.Channels, request.Offer, s.now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -235,12 +311,13 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 // only that it failed.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *campaign.Invalid
+	var noAnswer *campaign.NoAnswer
 	switch {
 	case errors.As(err, &invalid):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
 		answer(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrApproved):
+	case errors.Is(err, campaign.ErrApproved), errors.Is(err, campaign.ErrMoved):
 		answer(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, campaign.ErrEmpty), errors.Is(err, campaign.ErrEveryone):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "problems": []string{err.Error()}})
@@ -249,6 +326,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		// under way was given up. That is no fault, and nobody reads the answer.
 		s.log.Info("a request was given up", "method", r.Method, "path", r.URL.Path, "error", r.Context().Err())
 		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the request was given up"})
+	case errors.As(err, &noAnswer):
+		s.log.Error("Claude did not answer", "method", r.Method, "path", r.URL.Path, "error", err)
+		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude did not answer; try again in a moment"})
 	default:
 		s.log.Error("a request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 		answer(w, http.StatusInternalServerError, map[string]string{"error": "the request failed; the log of the server says why"})

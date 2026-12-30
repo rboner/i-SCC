@@ -11,8 +11,6 @@ package campaign
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,8 +21,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
-	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -92,12 +90,9 @@ type DB interface {
 
 // Create makes a campaign from a brief. It is a draft until it is approved.
 func Create(ctx context.Context, db DB, brief string) (id int64, err error) {
-	brief = strings.TrimSpace(brief)
-	if brief == "" {
-		return 0, invalid("a campaign needs a brief")
-	}
-	if !storable(brief) {
-		return 0, invalid("the brief holds a character that cannot be stored")
+	brief, err = checkBrief(brief)
+	if err != nil {
+		return 0, err
 	}
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "insert into campaigns (brief) values ($1) returning id", brief).Scan(&id)
@@ -125,10 +120,15 @@ func draft(ctx context.Context, tx pgx.Tx, id int64) (brief string, err error) {
 // out on, as a new version, and returns the id of that version and the rule
 // in words. A rule that the rule language does not accept is Invalid.
 //
-// A text belongs to the audience it was written for: when the rule is
-// another one than before, the texts are no longer the campaign's. When only
-// the channels change, they stay.
-func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channels []string, now time.Time) (version int64, sentence string, err error) {
+// What the model made of the brief goes along: the phrases with what was
+// decided about them, the offer, and the warnings that are still true. A
+// phrase whose condition is gone waits for a decision again. offer is nil
+// when it stays as it is.
+//
+// A text belongs to the audience it was written for: when the rule or the
+// offer is another one than before, the texts are no longer the campaign's.
+// When only the channels change, they stay.
+func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channels []string, offer *audience.Offer, now time.Time) (version int64, sentence string, err error) {
 	checked, problems := segment.Check(s)
 	if len(problems) > 0 {
 		wrong := &Invalid{}
@@ -141,42 +141,23 @@ func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channel
 	if err != nil {
 		return 0, "", err
 	}
-	rule, err := json.Marshal(checked)
-	if err != nil {
-		return 0, "", fmt.Errorf("encode the rule: %w", err)
-	}
-	if holdsNUL(rule) {
-		return 0, "", invalid("the rule holds a character that cannot be stored")
-	}
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		brief, err := draft(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		var sameRule bool
-		err = tx.QueryRow(ctx,
-			`select exists (select 1 from campaigns c join segment_versions s on s.id = c.current_segment_version_id
-			                where c.id = $1 and s.rule = $2::jsonb and s.offer = '{}'::jsonb)`, id, rule).Scan(&sameRule)
+		r, _, err := currentReading(ctx, tx, id, brief)
 		if err != nil {
-			return fmt.Errorf("compare the rule of campaign %d with the one before: %w", id, err)
+			return err
 		}
-		hash := sha256.Sum256([]byte(brief))
-		err = tx.QueryRow(ctx,
-			`insert into segment_versions (campaign_id, brief_hash, rule, channels, criteria, offer, origin, schema_version, catalog_version)
-			 values ($1, $2, $3, $4, '[]', '{}', 'human', $5, $6) returning id`,
-			id, hex.EncodeToString(hash[:]), rule, channels, SchemaVersion, catalog.Version).Scan(&version)
-		if err != nil {
-			return fmt.Errorf("write the rule of campaign %d: %w", id, err)
+		before := r.Segment
+		r.Segment, r.Channels = checked, channels
+		if offer != nil {
+			r.Offer = *offer
 		}
-		_, err = tx.Exec(ctx,
-			`update campaigns set current_segment_version_id = $2,
-			        current_sms_content_version_id = case when $3 then current_sms_content_version_id end,
-			        current_email_content_version_id = case when $3 then current_email_content_version_id end
-			 where id = $1`, id, version, sameRule)
-		if err != nil {
-			return fmt.Errorf("make the rule the current one of campaign %d: %w", id, err)
-		}
-		return nil
+		r.Warnings = audience.Carry(r.Warnings, before, checked, r.Offer)
+		version, err = writeVersion(ctx, tx, id, hashOf(brief), r, nil, true)
+		return err
 	})
 	if err != nil {
 		return 0, "", err
@@ -315,11 +296,11 @@ type Approval struct {
 func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Approval, error) {
 	approval := Approval{Channels: map[string]Counts{}}
 	err := within(ctx, db, func(tx pgx.Tx) error {
-		var status string
+		var brief, status string
 		var segmentVersion, smsVersion, emailVersion *int64
 		err := tx.QueryRow(ctx,
-			`select status, current_segment_version_id, current_sms_content_version_id, current_email_content_version_id
-			 from campaigns where id = $1 for update`, id).Scan(&status, &segmentVersion, &smsVersion, &emailVersion)
+			`select brief, status, current_segment_version_id, current_sms_content_version_id, current_email_content_version_id
+			 from campaigns where id = $1 for update`, id).Scan(&brief, &status, &segmentVersion, &smsVersion, &emailVersion)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return ErrNotFound
@@ -332,24 +313,33 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 			return invalid("the campaign has no audience yet")
 		}
 
-		var rule []byte
-		var channels []string
-		if err := tx.QueryRow(ctx, "select rule, channels from segment_versions where id = $1", *segmentVersion).Scan(&rule, &channels); err != nil {
-			return fmt.Errorf("read the rule of campaign %d: %w", id, err)
+		reading, version, err := currentReading(ctx, tx, id, brief)
+		if err != nil {
+			return err
 		}
-		if rule == nil {
+		if version == 0 {
+			return invalid("the audience was written for another brief")
+		}
+		// A phrase that nobody decided about stops the campaign, also when
+		// the rest of the brief makes a rule: it would go to people the
+		// brief did not mean.
+		if open := audience.Open(reading.Phrases, reading.Segment); len(open) > 0 {
+			waiting := &Invalid{}
+			for _, p := range open {
+				waiting.Problems = append(waiting.Problems, fmt.Sprintf("the phrase %q of the brief waits for a decision", p.Text))
+			}
+			return waiting
+		}
+		if reading.Segment.Scope == segment.Filtered && reading.Segment.Rule == nil {
 			return invalid("the campaign has no audience yet")
 		}
-		var stored segment.Segment
-		if err := json.Unmarshal(rule, &stored); err != nil {
-			return fmt.Errorf("the stored rule of campaign %d cannot be read: %w", id, err)
-		}
+		channels := reading.Channels
 		// Checked again: what runs is never a rule that only the past accepted.
-		audience, problems := segment.Check(stored)
+		people, problems := segment.Check(reading.Segment)
 		if len(problems) > 0 {
 			return invalid("the rule of the campaign is no longer one the rule language accepts: %s", problems[0])
 		}
-		if audience.Scope == segment.Everyone && !everyone {
+		if people.Scope == segment.Everyone && !everyone {
 			return ErrEveryone
 		}
 
@@ -388,7 +378,7 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 			texts[channel] = t
 		}
 
-		ids, err := segment.Audience(ctx, tx, audience, now)
+		ids, err := segment.Audience(ctx, tx, people, now)
 		if err != nil {
 			return fmt.Errorf("work out the audience of campaign %d: %w", id, err)
 		}
@@ -506,6 +496,11 @@ type Status struct {
 	// RuleProblem says why Rule is empty although the campaign has a rule:
 	// the rule language no longer accepts the one that is stored.
 	RuleProblem string `json:"rule_problem,omitempty"`
+	// Version is the version of the audience, and 0 while there is none.
+	// Whoever decides about a phrase names the version they looked at.
+	Version int64 `json:"version,omitempty"`
+	// Audience is what the brief was read as, or a person wrote.
+	Audience *View `json:"audience,omitempty"`
 	// Deliveries has, for each channel, how many rows are in which state.
 	Deliveries map[string]map[string]int `json:"deliveries"`
 }
@@ -520,11 +515,12 @@ type Reader interface {
 // between the two would give a draft that has rows.
 func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, error) {
 	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}}
-	var rule []byte
+	var rule, criteria, offer, warnings []byte
+	var version *int64
 	// Every row has the moment of the approval as the time it was made.
 	var approved *time.Time
 	err := db.QueryRow(ctx,
-		`select c.brief, c.status, s.rule, coalesce(s.channels, '{}'),
+		`select c.brief, c.status, s.id, s.rule, s.criteria, s.offer, s.warnings, coalesce(s.channels, '{}'),
 		        (select min(d.created_at) from deliveries d where d.campaign_id = c.id),
 		        coalesce((select jsonb_object_agg(by_channel.channel, by_channel.states)
 		                  from (select by_state.channel, jsonb_object_agg(by_state.state, by_state.n) as states
@@ -533,28 +529,34 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		                        group by by_state.channel) by_channel), '{}')
 		 from campaigns c
 		 left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1`, id).
-		Scan(&s.Brief, &s.Status, &rule, &s.Channels, &approved, &s.Deliveries)
+		Scan(&s.Brief, &s.Status, &version, &rule, &criteria, &offer, &warnings, &s.Channels, &approved, &s.Deliveries)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return s, ErrNotFound
 	case err != nil:
 		return s, fmt.Errorf("read campaign %d: %w", id, err)
 	}
+	if version == nil {
+		return s, nil
+	}
+	asOf := now
+	if s.Status != "draft" && approved != nil {
+		asOf = *approved
+	}
+	reading := audience.Reading{Channels: s.Channels}
+	if err := decodeVersion(&reading, rule, criteria, offer, warnings); err != nil {
+		return s, fmt.Errorf("campaign %d: %w", id, err)
+	}
 	if rule != nil {
-		var stored segment.Segment
-		if err := json.Unmarshal(rule, &stored); err != nil {
-			return s, fmt.Errorf("the stored rule of campaign %d cannot be read: %w", id, err)
-		}
-		asOf := now
-		if s.Status != "draft" && approved != nil {
-			asOf = *approved
-		}
-		if checked, problems := segment.Check(stored); len(problems) == 0 {
-			s.Rule = segment.Sentence(checked, asOf)
-		} else {
+		if _, problems := segment.Check(reading.Segment); len(problems) > 0 {
 			s.RuleProblem = "the rule of the campaign is no longer one the rule language accepts: " + problems[0].String()
 		}
 	}
+	seen := view(reading, asOf)
+	if s.RuleProblem != "" {
+		seen.Rule = ""
+	}
+	s.Version, s.Rule, s.Audience = *version, seen.Rule, &seen
 	return s, nil
 }
 

@@ -16,7 +16,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rboner/i-SCC/backend/internal/api"
+	"github.com/rboner/i-SCC/backend/internal/audience"
+	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/catalog"
+	"github.com/rboner/i-SCC/backend/internal/llm"
+	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 	"github.com/rboner/i-SCC/backend/internal/store"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
 )
@@ -77,7 +81,14 @@ func startAs(t *testing.T, hosts ...string) *bench {
 		}
 		return nil
 	}
-	b.handler = api.New(pool, ready, slog.New(slog.NewTextHandler(b.log, nil)), hosts...)
+	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
+	t.Cleanup(claude.Close)
+	model, err := llm.New("test-key", claude.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := campaign.Asker{Model: model, Config: audience.DefaultConfig(), As: "mock"}
+	b.handler = api.New(pool, ask, ready, slog.New(slog.NewTextHandler(b.log, nil)), hosts...)
 	web := httptest.NewServer(b.handler)
 	t.Cleanup(web.Close)
 	b.url = web.URL
@@ -380,4 +391,76 @@ func TestHealthAndReadiness(t *testing.T) {
 		t.Errorf("the answer does not say what is missing: %v", answer)
 	}
 	b.expect("up, although not ready", "GET", "/healthz", "", http.StatusOK)
+}
+
+// From a brief to an approval, with the brief read by the model: here the
+// mock, behind the real client. A phrase it does not know stops the campaign
+// until somebody goes on without it.
+func TestFromABriefThatIsRead(t *testing.T) {
+	b := start(t)
+	b.expect("a campaign", "POST", "/api/campaigns", `{"brief": "İstanbul'daki podcast dinleyen müşterilere %10 indirim, kod SES10."}`, http.StatusCreated)
+	reading := b.expect("the brief is read", "POST", "/api/campaigns/1/audience", `{}`, http.StatusOK)
+	if reading["outcome"] != "needs_decision" || reading["version"] != float64(1) || reading["current"] != true || reading["stored"] != false {
+		t.Fatalf("the reading: %v", reading)
+	}
+	again := b.expect("the same brief again", "POST", "/api/campaigns/1/audience", `{}`, http.StatusOK)
+	if again["stored"] != true || again["version"] != float64(2) {
+		t.Errorf("the same brief again: %v, want the stored answer", again)
+	}
+	if fresh := b.expect("asked anew", "POST", "/api/campaigns/1/audience", `{"fresh": true}`, http.StatusOK); fresh["stored"] != false {
+		t.Errorf("asked anew: %v", fresh)
+	}
+	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
+	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
+	refused := b.expect("an approval with an open phrase", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity)
+	if problems, _ := refused["problems"].([]any); len(problems) != 1 || !strings.Contains(problems[0].(string), "podcast") {
+		t.Errorf("the refusal: %v", refused)
+	}
+	b.expect("a decision about an old version", "POST", "/api/campaigns/1/phrases/1/drop", `{"version": 1}`, http.StatusConflict)
+	b.expect("a decision about a phrase that is mapped", "POST", "/api/campaigns/1/phrases/0/drop", `{"version": 3}`, http.StatusUnprocessableEntity)
+	b.expect("a decision about no phrase", "POST", "/api/campaigns/1/phrases/one/drop", `{"version": 3}`, http.StatusNotFound)
+	without := b.expect("without the phrase", "POST", "/api/campaigns/1/phrases/1/drop", `{"version": 3}`, http.StatusOK)
+	if without["version"] != float64(4) || !strings.Contains(without["rule"].(string), "İstanbul") {
+		t.Errorf("without the phrase: %v", without)
+	}
+	status := b.expect("the campaign", "GET", "/api/campaigns/1", "", http.StatusOK)
+	seen, _ := status["audience"].(map[string]any)
+	offer, _ := seen["offer"].(map[string]any)
+	if status["version"] != float64(4) || offer["code"] != "SES10" {
+		t.Errorf("the campaign: %v", status)
+	}
+	b.expect("the approval", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	if said := b.log.String(); said != "" {
+		t.Errorf("requests without a fault were logged: %q", said)
+	}
+}
+
+// Another brief, another offer, and a model that does not answer.
+func TestABriefIsWrittenAnew(t *testing.T) {
+	b := start(t)
+	b.expect("a campaign", "POST", "/api/campaigns", `{"brief": "mock:mesgul"}`, http.StatusCreated)
+	answer := b.expect("a model with no room", "POST", "/api/campaigns/1/audience", `{}`, http.StatusBadGateway)
+	if told, _ := answer["error"].(string); !strings.Contains(told, "Claude") || strings.Contains(told, "529") {
+		t.Errorf("the caller is told %v", answer)
+	}
+	if said := b.log.String(); !strings.Contains(said, "529") {
+		t.Errorf("the log does not say what the model answered: %q", said)
+	}
+	b.expect("another brief", "PUT", "/api/campaigns/1/brief", `{"brief": "İstanbul'daki müşterilere yazalım."}`, http.StatusOK)
+	b.expect("no brief", "PUT", "/api/campaigns/1/brief", `{"brief": ""}`, http.StatusUnprocessableEntity)
+	b.expect("a brief for nobody", "PUT", "/api/campaigns/999/brief", `{"brief": "x"}`, http.StatusNotFound)
+	if reading := b.expect("it is read", "POST", "/api/campaigns/1/audience", `{}`, http.StatusOK); reading["outcome"] != "ready" {
+		t.Errorf("the reading: %v", reading)
+	}
+	b.expect("another offer", "PUT", "/api/campaigns/1/segment", strings.TrimSuffix(rule, "}")+`, "offer": {"discount": "%30", "code": "", "ends": ""}}`, http.StatusOK)
+	status := b.expect("the campaign", "GET", "/api/campaigns/1", "", http.StatusOK)
+	seen, _ := status["audience"].(map[string]any)
+	if offer, _ := seen["offer"].(map[string]any); offer["discount"] != "%30" {
+		t.Errorf("the offer: %v", seen["offer"])
+	}
+	refused := b.expect("a brief the mock declines", "PUT", "/api/campaigns/1/brief", `{"brief": "mock:ret"}`, http.StatusOK)
+	if reading := b.expect("it is declined", "POST", "/api/campaigns/1/audience", `{}`, http.StatusOK); reading["outcome"] != "refused" || reading["version"] != nil {
+		t.Errorf("a refusal: %v after %v", reading, refused)
+	}
+	b.expect("nobody to read for", "POST", "/api/campaigns/999/audience", `{}`, http.StatusNotFound)
 }
