@@ -97,14 +97,17 @@ func (c *consumer) claim(ctx context.Context, m delivery.Message) (delivery.Clai
 }
 
 // waitUntilDue waits for a row that cannot be claimed yet. The message stays
-// unacknowledged meanwhile.
+// unacknowledged meanwhile. The clock can be set back during the wait, so it is
+// over when the clock says so.
 func (c *consumer) waitUntilDue(ctx context.Context, m delivery.Message, claim delivery.Claim) {
 	w := c.w
 	if claim.Early {
 		w.early.Add(1)
 		w.log.Warn("a message arrived before its row was due", "delivery", m.DeliveryID, "attempt", m.AttemptNo, "early", claim.Until.Sub(w.now()))
 	}
-	_ = sleep(ctx, claim.Until.Sub(w.now()))
+	for left := claim.Until.Sub(w.now()); left > 0 && ctx.Err() == nil; left = claim.Until.Sub(w.now()) {
+		_ = sleep(ctx, left)
+	}
 }
 
 // failed is for a failure of the database before the claim. The message is
