@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -171,7 +172,9 @@ func (c *Claude) Ask(ctx context.Context, r Request) (Answer, error) {
 // StatusError is a request that the API refused.
 type StatusError struct {
 	Status int
-	err    error
+	// RetryAfter is how long the API asks to wait, and 0 when it does not say.
+	RetryAfter time.Duration
+	err        error
 }
 
 func (e *StatusError) Error() string {
@@ -182,8 +185,19 @@ func (e *StatusError) Unwrap() error { return e.err }
 
 func explain(err error) error {
 	var refused *anthropic.Error
-	if errors.As(err, &refused) {
-		return &StatusError{Status: refused.StatusCode, err: err}
+	if !errors.As(err, &refused) {
+		return fmt.Errorf("ask Claude: %w", err)
 	}
-	return fmt.Errorf("ask Claude: %w", err)
+	if refused.StatusCode < http.StatusBadRequest {
+		// The request was taken, and the error came in the middle of the
+		// answer. Its status is that of the stream, 200, and says nothing.
+		return fmt.Errorf("the answer of Claude broke off: %w", err)
+	}
+	status := &StatusError{Status: refused.StatusCode, err: err}
+	if refused.Response != nil {
+		if seconds, err := strconv.Atoi(refused.Response.Header.Get("Retry-After")); err == nil && seconds > 0 {
+			status.RetryAfter = time.Duration(seconds) * time.Second
+		}
+	}
+	return status
 }

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,6 +26,12 @@ type Request struct {
 	System    string
 	User      string
 	Schema    map[string]any
+	// SchemaJSON is the schema letter by letter, with its fields in the
+	// order in which they were sent.
+	SchemaJSON string
+	// Cached says that the fixed part was sent with the mark that lets the
+	// API keep it.
+	Cached bool
 }
 
 // Reply is what the mock answers.
@@ -39,12 +46,17 @@ type Reply struct {
 
 	// Status, when set, answers with an error and no stream: 429, 529, ...
 	Status int
+	// RetryAfter goes with Status: the seconds the API asks to wait.
+	RetryAfter int
 	// FailAfter, when set, sends that many pieces of the text and then an
 	// error event, as an overloaded API does in the middle of an answer.
 	FailAfter int
 	// CutAfter, when set, sends that many pieces and closes the connection
-	// without a word.
+	// without a word, as if the answer were over.
 	CutAfter int
+	// BreakAfter, when set, sends that many pieces and breaks the connection
+	// in the middle of what it was sending.
+	BreakAfter int
 	// Pause is the wait between two pieces.
 	Pause time.Duration
 	// Unchecked sends a text that does not follow the schema with end_turn.
@@ -75,6 +87,9 @@ func Handler(reply func(Request) Reply) http.Handler {
 			kind := map[int]string{http.StatusTooManyRequests: "rate_limit_error", 529: "overloaded_error"}[answer.Status]
 			if kind == "" {
 				kind = "api_error"
+			}
+			if answer.RetryAfter > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(answer.RetryAfter))
 			}
 			refuse(w, answer.Status, kind, "the mock was told to answer with this status")
 			return
@@ -124,8 +139,8 @@ func read(body io.Reader) (Request, string) {
 		OutputConfig struct {
 			Effort string `json:"effort"`
 			Format struct {
-				Type   string         `json:"type"`
-				Schema map[string]any `json:"schema"`
+				Type   string          `json:"type"`
+				Schema json.RawMessage `json:"schema"`
 			} `json:"format"`
 		} `json:"output_config"`
 	}
@@ -148,7 +163,11 @@ func read(body io.Reader) (Request, string) {
 	case raw.OutputConfig.Format.Type != "json_schema":
 		return Request{}, "output_config.format.type: this mock answers with JSON only"
 	}
-	if err := takes(raw.OutputConfig.Format.Schema, "output_config.format.schema"); err != nil {
+	var schema map[string]any
+	if err := json.Unmarshal(raw.OutputConfig.Format.Schema, &schema); err != nil {
+		return Request{}, "output_config.format.schema: " + err.Error()
+	}
+	if err := takes(schema, "output_config.format.schema"); err != nil {
 		return Request{}, err.Error()
 	}
 	join := func(blocks []block) string {
@@ -160,7 +179,9 @@ func read(body io.Reader) (Request, string) {
 	}
 	return Request{
 		Model: raw.Model, Effort: raw.OutputConfig.Effort, MaxTokens: raw.MaxTokens,
-		System: join(raw.System), User: join(raw.Messages[0].Content), Schema: raw.OutputConfig.Format.Schema,
+		System: join(raw.System), User: join(raw.Messages[0].Content),
+		Schema: schema, SchemaJSON: string(raw.OutputConfig.Format.Schema),
+		Cached: slices.ContainsFunc(raw.System, func(b block) bool { return len(b.CacheControl) > 0 }),
 	}, ""
 }
 
@@ -184,10 +205,16 @@ func stream(ctx context.Context, w http.ResponseWriter, request Request, answer 
 	// there so that something is counted.
 	tokens := func(s string) int { return utf8.RuneCountInString(s)/4 + 1 }
 
+	// Without the mark nothing comes from a cache, and the fixed part is
+	// paid for like the rest.
+	fresh, kept := tokens(request.User)+tokens(request.System), 0
+	if request.Cached {
+		fresh, kept = tokens(request.User), tokens(request.System)
+	}
 	send("message_start", map[string]any{"message": map[string]any{
 		"id": "msg_mock", "type": "message", "role": "assistant", "model": request.Model, "content": []any{},
 		"stop_reason": nil, "stop_sequence": nil, "stop_details": nil,
-		"usage": map[string]any{"input_tokens": tokens(request.User), "cache_creation_input_tokens": 0, "cache_read_input_tokens": tokens(request.System), "output_tokens": 1},
+		"usage": map[string]any{"input_tokens": fresh, "cache_creation_input_tokens": 0, "cache_read_input_tokens": kept, "output_tokens": 1},
 	}})
 	send("content_block_start", map[string]any{"index": 0, "content_block": map[string]any{"type": "thinking", "thinking": "", "signature": ""}})
 	send("content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "thinking_delta", "thinking": ""}})
@@ -204,6 +231,9 @@ func stream(ctx context.Context, w http.ResponseWriter, request Request, answer 
 			}
 			if answer.CutAfter > 0 && i == answer.CutAfter {
 				return
+			}
+			if answer.BreakAfter > 0 && i == answer.BreakAfter {
+				panic(http.ErrAbortHandler) // the way to end a connection without its end
 			}
 			if answer.Pause > 0 {
 				select {

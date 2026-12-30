@@ -97,6 +97,9 @@ func TestAnAnswerThatStopsInTheMiddleIsAnError(t *testing.T) {
 	if answer, _, err := ask(t, question(), says(mockclaude.Reply{Text: long, CutAfter: 2})); !errors.Is(err, llm.ErrNoEnd) || answer.Text != "" {
 		t.Errorf("a connection that was closed: %+v, %v", answer, err)
 	}
+	if answer, _, err := ask(t, question(), says(mockclaude.Reply{Text: long, BreakAfter: 2})); err == nil || answer.Text != "" {
+		t.Errorf("a connection that broke: %+v, %v", answer, err)
+	}
 	if answer, _, err := ask(t, question(), says(mockclaude.Reply{Text: long, FailAfter: 2})); err == nil || answer.Text != "" {
 		t.Errorf("an error in the middle of the stream: %+v, %v", answer, err)
 	}
