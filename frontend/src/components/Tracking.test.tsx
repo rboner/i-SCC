@@ -17,7 +17,8 @@ const progress = (status: Progress['status'], sms: Partial<ChannelProgress>): Pr
   id: 1,
   status,
   at: '2026-12-30T10:00:00Z',
-  channels: { sms: channel(sms) },
+  // The API names both channels, also when a campaign goes out by one.
+  channels: { sms: channel(sms), email: channel({ planned: 0, states: {}, per_second: 0 }) },
 });
 
 let answers: (() => Promise<Response>)[];
@@ -26,10 +27,13 @@ const asked = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers();
   asked.mockClear();
-  vi.stubGlobal('fetch', () => {
+  vi.stubGlobal('fetch', (_: string, { signal }: { signal: AbortSignal }) => {
     asked();
     const next = answers.shift();
-    return next ? next() : new Promise<Response>(() => undefined);
+    // Who has nothing to say is silent until the question is given up.
+    return next
+      ? next()
+      : new Promise<Response>((_, fail) => signal.addEventListener('abort', () => fail(new Error('given up'))));
   });
 });
 afterEach(() => vi.useRealTimers());
@@ -44,6 +48,7 @@ it('asks every second, and stops when the campaign has ended', async () => {
   render(<Tracking id={1} focus={false} onEnd={onEnd} />);
   await pass(0);
   expect(screen.getByRole('progressbar', { name: 'SMS gönderimi' })).toHaveAttribute('aria-valuenow', '4');
+  expect(screen.queryByRole('progressbar', { name: 'E-posta gönderimi' })).not.toBeInTheDocument();
   expect(onEnd).not.toHaveBeenCalled();
   await pass(1000);
   expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
@@ -81,7 +86,7 @@ it('goes on asking, less often, while there is something that can be sent again'
 it('does not ask again before it has an answer', async () => {
   answers = [];
   render(<Tracking id={1} focus={false} onEnd={() => Promise.resolve()} />);
-  await pass(10_000);
+  await pass(4999);
   expect(asked).toHaveBeenCalledTimes(1);
 });
 
@@ -94,6 +99,18 @@ it('keeps the numbers when the connection is lost, says of when they are, and go
   await pass(1000);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByText('7 gönderildi')).toBeInTheDocument();
+});
+
+it('says that the connection is lost when a server is there and does not answer', async () => {
+  answers = [says(progress('sending', {}))];
+  render(<Tracking id={1} focus={false} onEnd={() => Promise.resolve()} />);
+  await pass(1000 + 4999);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await pass(1);
+  expect(screen.getByRole('alert')).toHaveTextContent(/Sunucuya ulaşılamıyor.*saatinden/);
+  expect(asked).toHaveBeenCalledTimes(2);
+  await pass(1000);
+  expect(asked).toHaveBeenCalledTimes(3);
 });
 
 it('says in words what the provider does', async () => {

@@ -10,6 +10,8 @@ import { CHANNEL, count, STATE, time } from '../words';
 
 const EVERY = 1000;
 const AFTER = 5000;
+// A server that is there and does not answer is lost as well.
+const LATE = 5000;
 
 // From what has ended well to what has not begun, the way the bar is filled.
 const ORDER: State[] = ['sent', 'skipped', 'failed', 'dead', 'sending', 'retry_wait', 'queued'];
@@ -36,14 +38,18 @@ export function Tracking({ id, focus, onEnd }: { id: number; focus: boolean; onE
   }, [focus]);
 
   useEffect(() => {
-    const stop = new AbortController();
+    let gone = false;
+    let question: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let told = false;
     const ask = async () => {
       let wait = EVERY;
+      const mine = new AbortController();
+      question = mine;
+      const late = setTimeout(() => mine.abort(), LATE);
       try {
-        const next = await api.progress(id, stop.signal);
-        if (stop.signal.aborted) return;
+        const next = await api.progress(id, mine.signal);
+        if (gone) return;
         setProgress(next);
         setLost(false);
         const ended = next.status === 'completed';
@@ -53,8 +59,10 @@ export function Tracking({ id, focus, onEnd }: { id: number; focus: boolean; onE
         // see that. Otherwise nothing comes after the end.
         if (ended) wait = CHANNELS.some((c) => next.channels[c]?.states.dead) ? AFTER : 0;
       } catch {
-        if (stop.signal.aborted) return;
+        if (gone) return;
         setLost(true);
+      } finally {
+        clearTimeout(late);
       }
       // The next question waits for the answer to this one, so a slow server
       // is not asked more and more.
@@ -62,10 +70,17 @@ export function Tracking({ id, focus, onEnd }: { id: number; focus: boolean; onE
     };
     void ask();
     return () => {
-      stop.abort();
+      gone = true;
+      question?.abort();
       clearTimeout(timer);
     };
   }, [id, onEnd]);
+
+  // The API names both channels, and one that nothing goes out by has no messages.
+  const used = CHANNELS.flatMap((channel) => {
+    const of = progress?.channels[channel];
+    return of && of.planned > 0 ? [{ channel, of }] : [];
+  });
 
   return (
     <Box component="section" aria-labelledby="tracking">
@@ -83,13 +98,12 @@ export function Tracking({ id, focus, onEnd }: { id: number; focus: boolean; onE
           sx={{
             display: 'grid',
             gap: 3,
-            gridTemplateColumns: { xs: '1fr', md: `repeat(${Object.keys(progress.channels).length}, 1fr)` },
+            gridTemplateColumns: { xs: '1fr', md: `repeat(${used.length}, 1fr)` },
           }}
         >
-          {CHANNELS.map((channel) => {
-            const of = progress.channels[channel];
-            return of && <OneChannel key={channel} id={id} channel={channel} of={of} at={progress.at} />;
-          })}
+          {used.map(({ channel, of }) => (
+            <OneChannel key={channel} id={id} channel={channel} of={of} at={progress.at} />
+          ))}
         </Box>
       )}
     </Box>
@@ -134,7 +148,7 @@ function OneChannel({ id, channel, of, at }: { id: number; channel: Channel; of:
       </Box>
       <Stack spacing={0.5} sx={{ mt: 1.5 }}>
         {done < of.planned && (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="textSecondary">
             Saniyede {of.per_second.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} mesaj
           </Typography>
         )}
@@ -160,7 +174,7 @@ function OneChannel({ id, channel, of, at }: { id: number; channel: Channel; of:
           </Typography>
         )}
         {of.maybe_delivered > 0 && (
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" color="textSecondary">
             {count(of.maybe_delivered)} mesajda sağlayıcının cevabı kayboldu, müşteriye ulaşmış olabilir.
           </Typography>
         )}
