@@ -22,6 +22,10 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/writer"
 )
 
+// apiPort is where the API listens, and where its healthcheck looks for it, when
+// nothing else is set.
+const apiPort = "8080"
+
 // serveAPI runs the HTTP API until ctx ends. It writes to PostgreSQL only:
 // an approval writes rows and their messages, and the workers carry them on.
 // It talks to the broker for one thing, the queues, which it declares when
@@ -42,7 +46,7 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	}
 	addr := getenv("API_ADDR")
 	if addr == "" {
-		addr = ":8080"
+		addr = ":" + apiPort
 	}
 
 	pool, err := pgxpool.New(ctx, databaseURL)
@@ -178,7 +182,7 @@ func apiHealth(ctx context.Context, getenv func(string) string) error {
 	defer cancel()
 	at := getenv("API_URL")
 	if at == "" {
-		at = "http://127.0.0.1:8080"
+		at = "http://127.0.0.1:" + apiPort
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(at, "/")+"/readyz", nil)
 	if err != nil {
