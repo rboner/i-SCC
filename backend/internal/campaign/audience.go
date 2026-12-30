@@ -2,9 +2,6 @@ package campaign
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
-	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -139,11 +135,6 @@ func checkBrief(brief string) (string, error) {
 	return brief, nil
 }
 
-func hashOf(brief string) string {
-	sum := sha256.Sum256([]byte(brief))
-	return hex.EncodeToString(sum[:])
-}
-
 // MaxReading is how long the reading of a brief may take, with its repeat
 // and its correction. Without a limit an API that takes a request and never
 // answers would keep it for as long as somebody waits.
@@ -171,23 +162,9 @@ func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, no
 	case status != "draft":
 		return Reading{}, ErrApproved
 	}
-
-	var result audience.Result
-	stored := false
-	if !fresh {
-		result.Reading, stored, err = storedReading(ctx, db, ask, brief)
-		if err != nil {
-			return Reading{}, fmt.Errorf("look for an answer to the brief of campaign %d: %w", id, err)
-		}
-		result.Outcome = audience.OutcomeOf(result.Reading)
-	}
-	if !stored {
-		asking, cancel := context.WithTimeout(ctx, MaxReading)
-		defer cancel()
-		result, err = audience.Understand(asking, ask.Model, ask.Config, brief, func(c llm.Call) { logCall(ctx, db, ask.Log, "audience", ask.As, audience.PromptVersion(), c) })
-		if err != nil {
-			return Reading{}, &NoAnswer{err: err}
-		}
+	result, stored, err := ask.read(ctx, db, id, brief, fresh)
+	if err != nil {
+		return Reading{}, err
 	}
 	out := Reading{Outcome: result.Outcome, Stored: stored, View: view(result.Reading, now), Refused: result.Refused, Problems: result.Problems}
 	switch result.Outcome {
@@ -211,6 +188,28 @@ func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, no
 	return out, err
 }
 
+// read returns the answer to a brief: one that is stored, unless fresh is set,
+// or a new one.
+func (ask Asker) read(ctx context.Context, db Pool, id int64, brief string, fresh bool) (result audience.Result, stored bool, err error) {
+	if !fresh {
+		result.Reading, stored, err = storedReading(ctx, db, ask, brief)
+		if err != nil {
+			return result, false, fmt.Errorf("look for an answer to the brief of campaign %d: %w", id, err)
+		}
+		if stored {
+			result.Outcome = audience.OutcomeOf(result.Reading)
+			return result, true, nil
+		}
+	}
+	asking, cancel := context.WithTimeout(ctx, MaxReading)
+	defer cancel()
+	result, err = audience.Understand(asking, ask.Model, ask.Config, brief, func(c llm.Call) { logCall(ctx, db, ask.Log, "audience", ask.As, audience.PromptVersion(), c) })
+	if err != nil {
+		return result, false, &NoAnswer{err: err}
+	}
+	return result, false, nil
+}
+
 // current is what a campaign has at one moment: its audience and its texts,
 // each by the id of its version.
 type current struct{ segment, sms, email *int64 }
@@ -226,126 +225,8 @@ func (c current) same(d current) bool {
 type NoAnswer struct{ err error }
 
 func (e *NoAnswer) Error() string { return "Claude did not answer: " + e.err.Error() }
+
 func (e *NoAnswer) Unwrap() error { return e.err }
-
-// storedReading looks for an answer of the model to this very brief. The
-// five versions have to be the same: an answer to another prompt, or from
-// another catalogue, says what an older system would have said.
-func storedReading(ctx context.Context, db Reader, ask Asker, brief string) (r audience.Reading, ok bool, err error) {
-	var rule, criteria, offer, warnings []byte
-	err = db.QueryRow(ctx,
-		`select rule, channels, criteria, offer, warnings from segment_versions
-		 where origin = 'model' and brief_hash = $1 and model = $2 and effort = $3 and prompt_version = $4
-		   and schema_version = $5 and catalog_version = $6
-		 order by id desc limit 1`,
-		hashOf(brief), ask.As, ask.Config.Effort, audience.PromptVersion(), SchemaVersion, catalog.Version).
-		Scan(&rule, &r.Channels, &criteria, &offer, &warnings)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return r, false, nil
-	}
-	if err != nil {
-		return r, false, err
-	}
-	err = decodeVersion(&r, rule, criteria, offer, warnings)
-	return r, err == nil, err
-}
-
-// decodeVersion reads the parts of a stored version. No rule is a filter
-// that does not say yet what it filters by.
-func decodeVersion(r *audience.Reading, rule, criteria, offer, warnings []byte) error {
-	r.Segment = segment.Segment{Scope: segment.Filtered}
-	for _, part := range []struct {
-		what string
-		raw  []byte
-		into any
-	}{{"rule", rule, &r.Segment}, {"phrases", criteria, &r.Phrases}, {"offer", offer, &r.Offer}, {"warnings", warnings, &r.Warnings}} {
-		if part.raw == nil {
-			continue
-		}
-		if err := json.Unmarshal(part.raw, part.into); err != nil {
-			return fmt.Errorf("the stored %s cannot be read: %w", part.what, err)
-		}
-	}
-	return nil
-}
-
-// writeVersion writes an audience as a new version, and makes it the
-// campaign's when current is set. by is the model that wrote it, or nil for
-// a person.
-func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r audience.Reading, by *Asker, current bool) (version int64, err error) {
-	var rule []byte
-	if r.Segment.Scope == segment.Everyone || r.Segment.Rule != nil {
-		if rule, err = json.Marshal(r.Segment); err != nil {
-			return 0, fmt.Errorf("encode the rule: %w", err)
-		}
-	}
-	if r.Phrases == nil {
-		r.Phrases = []audience.Phrase{}
-	}
-	if r.Warnings == nil {
-		r.Warnings = []audience.Warning{}
-	}
-	criteria, err := json.Marshal(r.Phrases)
-	if err != nil {
-		return 0, fmt.Errorf("encode the phrases: %w", err)
-	}
-	offer, err := json.Marshal(r.Offer)
-	if err != nil {
-		return 0, fmt.Errorf("encode the offer: %w", err)
-	}
-	warnings, err := json.Marshal(r.Warnings)
-	if err != nil {
-		return 0, fmt.Errorf("encode the warnings: %w", err)
-	}
-	if holdsNUL(rule) || holdsNUL(criteria) || holdsNUL(offer) || holdsNUL(warnings) {
-		return 0, invalid("the audience holds a character that cannot be stored")
-	}
-
-	origin := "human"
-	var model, effort, prompt *string
-	if by != nil {
-		version := audience.PromptVersion()
-		origin, model, effort, prompt = "model", &by.As, &by.Config.Effort, &version
-	}
-	err = tx.QueryRow(ctx,
-		`insert into segment_versions (campaign_id, brief_hash, rule, channels, criteria, offer, warnings, origin,
-		                               model, effort, prompt_version, schema_version, catalog_version)
-		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-		id, briefHash, rule, r.Channels, criteria, offer, warnings, origin, model, effort, prompt, SchemaVersion, catalog.Version).Scan(&version)
-	if err != nil {
-		return 0, fmt.Errorf("write the audience of campaign %d: %w", id, err)
-	}
-	if !current {
-		return version, nil
-	}
-	// The texts stay the campaign's, also when they were written for another
-	// rule: they are stale then, and the review asks about them.
-	if _, err := tx.Exec(ctx, "update campaigns set current_segment_version_id = $2 where id = $1", id, version); err != nil {
-		return 0, fmt.Errorf("make the audience the current one of campaign %d: %w", id, err)
-	}
-	return version, nil
-}
-
-// currentReading returns the audience a draft has now, for the brief it has
-// now, and the id of its version. Without one the id is 0.
-func currentReading(ctx context.Context, tx pgx.Tx, id int64, brief string) (r audience.Reading, version int64, err error) {
-	var rule, criteria, offer, warnings []byte
-	err = tx.QueryRow(ctx,
-		`select s.id, s.rule, s.channels, s.criteria, s.offer, s.warnings from campaigns c
-		 join segment_versions s on s.id = c.current_segment_version_id
-		 where c.id = $1 and s.brief_hash = $2`, id, hashOf(brief)).
-		Scan(&version, &rule, &r.Channels, &criteria, &offer, &warnings)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return audience.Reading{}, 0, nil
-	}
-	if err != nil {
-		return r, 0, fmt.Errorf("read the audience of campaign %d: %w", id, err)
-	}
-	if err := decodeVersion(&r, rule, criteria, offer, warnings); err != nil {
-		return r, 0, fmt.Errorf("campaign %d: %w", id, err)
-	}
-	return r, version, nil
-}
 
 // DropPhrase goes on without an open phrase of the brief: a person has seen
 // that it cannot be a condition and wants the campaign all the same. version

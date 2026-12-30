@@ -154,25 +154,37 @@ func Storable(s string) string {
 // has the name each recipient is greeted with, empty for the neutral one;
 // with no recipients the text is measured with the neutral name.
 func Check(t Text, names []string) []Problem {
+	return slices.Concat(checkParts(t), checkWords(t), checkLength(t, names))
+}
+
+func problem(code, format string, args ...any) Problem {
+	return Problem{Code: code, Text: fmt.Sprintf(format, args...)}
+}
+
+// checkParts looks at what a text of its channel has to have.
+func checkParts(t Text) []Problem {
 	var out []Problem
-	add := func(code, format string, args ...any) {
-		out = append(out, Problem{Code: code, Text: fmt.Sprintf(format, args...)})
-	}
 	if t.Body == "" {
-		add(Empty, "Metin boş.")
+		out = append(out, problem(Empty, "Metin boş."))
 	}
 	switch {
 	case t.Channel == broker.SMS && t.Subject != "":
-		add(NeedlessSubj, "SMS'in konusu olmaz.")
+		out = append(out, problem(NeedlessSubj, "SMS'in konusu olmaz."))
 	case t.Channel == broker.Email && t.Subject == "":
-		add(NoSubject, "E-postanın konusu boş.")
+		out = append(out, problem(NoSubject, "E-postanın konusu boş."))
 	}
+	return out
+}
+
+// checkWords looks for what may not stand in a text.
+func checkWords(t Text) []Problem {
+	var out []Problem
 	if strings.ContainsFunc(t.Subject, func(r rune) bool { return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029' }) {
-		add(SubjectBreak, "Konuda satır sonu olamaz.")
+		out = append(out, problem(SubjectBreak, "Konuda satır sonu olamaz."))
 	}
 	both := t.Subject + "\n" + t.Body
 	if !utf8.ValidString(both) || strings.ContainsFunc(both, unusable) {
-		add(Unstorable, "Metin kullanılamayan bir karakter içeriyor.")
+		out = append(out, problem(Unstorable, "Metin kullanılamayan bir karakter içeriyor."))
 	}
 	var others []string
 	for _, v := range variable.FindAllString(strings.ReplaceAll(both, FirstName, ""), -1) {
@@ -181,16 +193,20 @@ func Check(t Text, names []string) []Problem {
 		}
 	}
 	if len(others) > 0 {
-		add(OtherVariable, "Yalnızca %s kullanılabilir; metinde şu da var: %s", FirstName, strings.Join(others, ", "))
+		out = append(out, problem(OtherVariable, "Yalnızca %s kullanılabilir; metinde şu da var: %s", FirstName, strings.Join(others, ", ")))
 	}
 	if found := markup.FindString(both); found != "" {
-		add(Markup, "Metin HTML içeremez: %s", found)
+		out = append(out, problem(Markup, "Metin HTML içeremez: %s", found))
 	}
 	if found := link.FindString(both); found != "" {
-		add(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", strings.TrimSpace(found))
+		out = append(out, problem(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", strings.TrimSpace(found)))
 	}
+	return out
+}
 
-	// The length, for every recipient as they get it.
+// checkLength measures a text for every recipient as they get it.
+func checkLength(t Text, names []string) []Problem {
+	var out []Problem
 	if len(names) == 0 {
 		names = []string{""}
 	}
@@ -218,7 +234,7 @@ func Check(t Text, names []string) []Problem {
 			Text: fmt.Sprintf("%s %d alıcıda %d karakteri aşıyor; en uzunu %d karakter.", what, tooLong, limit, longest)})
 	}
 	if utf8.RuneCountInString(t.Body) > MaxBody {
-		add(TooLong, "Metin %d karakteri aşıyor.", MaxBody)
+		out = append(out, problem(TooLong, "Metin %d karakteri aşıyor.", MaxBody))
 	}
 	return out
 }

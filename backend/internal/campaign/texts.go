@@ -154,34 +154,12 @@ func StartWriting(ctx context.Context, db DB, id int64, channel string, now time
 	}
 	w := &Writing{id: id, channel: channel}
 	err := within(ctx, db, func(tx pgx.Tx) error {
-		brief, err := draft(ctx, tx, id)
+		r, version, err := settledReading(ctx, tx, id, channel)
 		if err != nil {
 			return err
 		}
-		r, version, err := currentReading(ctx, tx, id, brief)
-		switch {
-		case err != nil:
+		if err := giveUpAbandoned(ctx, tx, id, channel, now); err != nil {
 			return err
-		case version == 0 || r.Segment.Scope != segment.Everyone && r.Segment.Rule == nil:
-			return invalid("the campaign has no audience yet: a text is written for an audience")
-		case !slices.Contains(r.Channels, channel):
-			return invalid("the campaign does not go out by %s", channel)
-		}
-		if open := audience.Open(r.Phrases, r.Segment); len(open) > 0 {
-			return invalid("the phrase %q of the brief waits for a decision", open[0].Text)
-		}
-		// The campaign is locked, so nobody else looks at the same moment.
-		var busy bool
-		if err := tx.QueryRow(ctx,
-			"select exists (select 1 from content_versions where campaign_id = $1 and channel = $2 and status = 'generating' and created_at > $3)",
-			id, channel, now.Add(-Abandoned)).Scan(&busy); err != nil {
-			return fmt.Errorf("look for a text of campaign %d that is being written: %w", id, err)
-		}
-		if busy {
-			return ErrWriting
-		}
-		if _, err := tx.Exec(ctx, "update content_versions set status = 'failed' where campaign_id = $1 and channel = $2 and status = 'generating'", id, channel); err != nil {
-			return fmt.Errorf("give up an old text of campaign %d: %w", id, err)
 		}
 		if w.names, err = namesNow(ctx, tx, id, channel, now); err != nil {
 			return err
@@ -205,6 +183,47 @@ func StartWriting(ctx context.Context, db DB, id int64, channel string, now time
 	return w, nil
 }
 
+// settledReading returns the audience a text can be written for: one that
+// nobody has to decide about any more, and that goes out on the channel.
+func settledReading(ctx context.Context, tx pgx.Tx, id int64, channel string) (r audience.Reading, version int64, err error) {
+	brief, err := draft(ctx, tx, id)
+	if err != nil {
+		return r, 0, err
+	}
+	r, version, err = currentReading(ctx, tx, id, brief)
+	switch {
+	case err != nil:
+		return r, 0, err
+	case version == 0 || r.Segment.Scope != segment.Everyone && r.Segment.Rule == nil:
+		return r, 0, invalid("the campaign has no audience yet: a text is written for an audience")
+	case !slices.Contains(r.Channels, channel):
+		return r, 0, invalid("the campaign does not go out by %s", channel)
+	}
+	if open := audience.Open(r.Phrases, r.Segment); len(open) > 0 {
+		return r, 0, invalid("the phrase %q of the brief waits for a decision", open[0].Text)
+	}
+	return r, version, nil
+}
+
+// giveUpAbandoned makes way for a new text. It fails with ErrWriting while
+// another one is being written. The campaign is locked, so nobody else looks at
+// the same moment.
+func giveUpAbandoned(ctx context.Context, tx pgx.Tx, id int64, channel string, now time.Time) error {
+	var busy bool
+	if err := tx.QueryRow(ctx,
+		"select exists (select 1 from content_versions where campaign_id = $1 and channel = $2 and status = 'generating' and created_at > $3)",
+		id, channel, now.Add(-Abandoned)).Scan(&busy); err != nil {
+		return fmt.Errorf("look for a text of campaign %d that is being written: %w", id, err)
+	}
+	if busy {
+		return ErrWriting
+	}
+	if _, err := tx.Exec(ctx, "update content_versions set status = 'failed' where campaign_id = $1 and channel = $2 and status = 'generating'", id, channel); err != nil {
+		return fmt.Errorf("give up an old text of campaign %d: %w", id, err)
+	}
+	return nil
+}
+
 // Finish has the text written and closes its row, whatever happens to it.
 // show gets what there is to see on the way.
 //
@@ -217,13 +236,40 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 	result, asked := writer.Write(asking, by.Model, by.Config, w.order, w.names, show, func(c llm.Call) {
 		logCall(ctx, db, by.Log, w.channel, by.As, writer.PromptVersion(), c)
 	})
+	out := w.written(result)
+	if asked != nil && out.Body == "" {
+		out.Outcome = writer.Failed
+	}
+	problems, err := json.Marshal(out.Problems)
+	if err != nil {
+		return out, fmt.Errorf("write down what is wrong with a text: %w", err)
+	}
+
+	// The row is closed also when the time was up or the caller has gone:
+	// otherwise it would say for two minutes that a text is on its way.
+	closing, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer done()
+	err = within(closing, db, func(tx pgx.Tx) (err error) {
+		out.Current, err = w.close(closing, tx, out, problems)
+		return err
+	})
+	if err != nil {
+		// Nothing was stored, whatever was found out on the way to it.
+		out.Outcome, out.Current = writer.Failed, false
+		return out, err
+	}
+	if asked != nil {
+		return out, &NoAnswer{err: asked}
+	}
+	return out, nil
+}
+
+// written is a result as it is stored and shown.
+func (w *Writing) written(result writer.Result) Written {
 	out := Written{Outcome: result.Outcome, Version: w.version, Subject: result.Text.Subject, Body: result.Text.Body,
 		Problems: result.Problems, Refused: result.Refused, Reason: result.Reason, Warnings: []content.Warning{}}
 	if out.Problems == nil {
 		out.Problems = []content.Problem{}
-	}
-	if asked != nil && out.Body == "" {
-		out.Outcome = writer.Failed
 	}
 	// PostgreSQL takes no NUL, and a model can write one. The row has to be
 	// closed all the same, with the words that can be kept.
@@ -238,56 +284,40 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 			out.Parts = content.Parts(body)
 		}
 	}
+	return out
+}
 
-	problems, err := json.Marshal(out.Problems)
+// close writes the text into its row, and makes it the campaign's when that is
+// still as it was at the start.
+func (w *Writing) close(ctx context.Context, tx pgx.Tx, out Written, problems []byte) (current bool, err error) {
+	var status string
+	var now *int64
+	var same bool
+	err = tx.QueryRow(ctx,
+		`select c.status, c.`+column(w.channel)+`, coalesce(cur.rule = mine.rule and cur.offer = mine.offer and cur.brief_hash = mine.brief_hash, false)
+		 from campaigns c left join segment_versions cur on cur.id = c.current_segment_version_id
+		 join segment_versions mine on mine.id = $2 where c.id = $1 for update of c`, w.id, w.segmentVersion).Scan(&status, &now, &same)
 	if err != nil {
-		return out, fmt.Errorf("write down what is wrong with a text: %w", err)
+		return false, fmt.Errorf("read campaign %d: %w", w.id, err)
 	}
-
-	// The row is closed also when the time was up or the caller has gone:
-	// otherwise it would say for two minutes that a text is on its way.
-	closing, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer done()
-	err = within(closing, db, func(tx pgx.Tx) error {
-		var status string
-		var now *int64
-		var same bool
-		err := tx.QueryRow(closing,
-			`select c.status, c.`+column(w.channel)+`, coalesce(cur.rule = mine.rule and cur.offer = mine.offer and cur.brief_hash = mine.brief_hash, false)
-			 from campaigns c left join segment_versions cur on cur.id = c.current_segment_version_id
-			 join segment_versions mine on mine.id = $2 where c.id = $1 for update of c`, w.id, w.segmentVersion).Scan(&status, &now, &same)
-		if err != nil {
-			return fmt.Errorf("read campaign %d: %w", w.id, err)
-		}
-		state := TextFailed
-		if out.Outcome == writer.Ready {
-			state = TextReady
-		}
-		tag, err := tx.Exec(closing,
-			`update content_versions set status = $2, subject = case when channel = 'email' then nullif($3, '') end, body = nullif($4, ''), problems = $5
-			 where id = $1 and status = 'generating'`, w.version, state, out.Subject, out.Body, problems)
-		if err != nil {
-			return fmt.Errorf("close the %s text of campaign %d: %w", w.channel, w.id, err)
-		}
-		untouched := (now == nil) == (w.before == nil) && (now == nil || *now == *w.before)
-		if tag.RowsAffected() != 1 || state != TextReady || status != "draft" || !same || !untouched {
-			return nil
-		}
-		if _, err := tx.Exec(closing, "update campaigns set "+column(w.channel)+" = $2 where id = $1", w.id, w.version); err != nil {
-			return fmt.Errorf("make the %s text the current one of campaign %d: %w", w.channel, w.id, err)
-		}
-		out.Current = true
-		return nil
-	})
+	state := TextFailed
+	if out.Outcome == writer.Ready {
+		state = TextReady
+	}
+	tag, err := tx.Exec(ctx,
+		`update content_versions set status = $2, subject = case when channel = 'email' then nullif($3, '') end, body = nullif($4, ''), problems = $5
+		 where id = $1 and status = 'generating'`, w.version, state, out.Subject, out.Body, problems)
 	if err != nil {
-		// Nothing was stored, whatever was found out on the way to it.
-		out.Outcome, out.Current = writer.Failed, false
-		return out, err
+		return false, fmt.Errorf("close the %s text of campaign %d: %w", w.channel, w.id, err)
 	}
-	if asked != nil {
-		return out, &NoAnswer{err: asked}
+	untouched := (now == nil) == (w.before == nil) && (now == nil || *now == *w.before)
+	if tag.RowsAffected() != 1 || state != TextReady || status != "draft" || !same || !untouched {
+		return false, nil
 	}
-	return out, nil
+	if _, err := tx.Exec(ctx, "update campaigns set "+column(w.channel)+" = $2 where id = $1", w.id, w.version); err != nil {
+		return false, fmt.Errorf("make the %s text the current one of campaign %d: %w", w.channel, w.id, err)
+	}
+	return true, nil
 }
 
 // GiveUpWriting closes the rows that a process left behind that is gone. The
