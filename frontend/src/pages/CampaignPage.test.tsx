@@ -540,6 +540,16 @@ describe('the approval', () => {
     expect(screen.getByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
     expect(await screen.findByRole('checkbox', { name: /^Kitle neredeyse herkes/ })).not.toBeChecked();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // It is not said once more about something that the person does here later.
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      const none = { ...audience, criteria: [], segment: { scope: 'filtered' as const, rule: null } };
+      campaign = { ...campaign, version: 9, audience: none };
+      return Response.json({});
+    };
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Gönderim' })).not.toBeInTheDocument());
+    expect(screen.queryByText(/Kampanya bu arada değişti/)).not.toBeInTheDocument();
   });
 
   it('whose answer was lost is not called the one of somebody else', async () => {
