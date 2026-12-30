@@ -93,6 +93,8 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    # Like the provider itself: after a restart of Docker both come back.
+    restart: unless-stopped
 
   # The mock of the SMS and e-mail provider. docs/provider-contract.md says
   # what the sending code may rely on. It publishes no port.
