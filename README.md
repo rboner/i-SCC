@@ -2,7 +2,7 @@
 
 A marketer writes a campaign request in plain language. The system is meant to turn it into an audience and into SMS and e-mail texts with Claude, wait for a person to approve them, send the messages through a queue to a mock provider, and show the state of every message.
 
-**State on 2026-12-30: three steps.** What exists is the two services, the database schema for customers, consent, campaigns and reviews, a seed of 5,000 made-up customers, the queues in the broker, and tests against a real PostgreSQL and a real RabbitMQ. There is no API, no worker, no mock provider and no frontend yet.
+**State on 2026-12-30.** The way from a brief to the last message works with the HTTP API: Claude, or a small stand-in for it, reads the brief and writes the texts; a person reviews and approves; two workers send through RabbitMQ to a mock provider; numbers and a comparison with the provider's own record say what became of it. The page for it is the next step. The model has been measured with the stand-in only, which says nothing about Claude.
 
 ## Run
 
@@ -12,7 +12,7 @@ Needs Docker with Compose, GNU Make and git. No `.env` file is needed. It was ru
 docker compose up
 ```
 
-Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Three more commands keep running: `api`, the HTTP API at http://localhost:8080 (`API_PORT=8081 docker compose up` when that port is taken); `provider`, the mock of the SMS and e-mail provider; and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. A campaign is started through the API, see "A campaign by hand" below.
+Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Four more commands keep running: `api`, the HTTP API at http://localhost:8080 (`API_PORT=8081 docker compose up` when that port is taken); `llm-mock`, which answers the API in the place of Claude, see "Who reads the brief and writes the texts"; `provider`, the mock of the SMS and e-mail provider; and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. A campaign is started through the API, see "A campaign by hand" below.
 
 ```bash
 make hooks
@@ -30,6 +30,8 @@ make check
 
 ## A campaign by hand
 
+The commands follow one another, on a stack without campaigns: each names a campaign by its number.
+
 There is no page yet. A campaign is a brief, the audience that is read from it, a text for each channel, and an approval:
 
 ```bash
@@ -43,10 +45,22 @@ curl -X POST localhost:8080/api/campaigns/1/audience -d '{}'
 The answer has the rule in words, every phrase of the brief with what it became, the offer, and warnings: what no phrase used, a number the brief does not say. Its `outcome` is `ready`, or `needs_decision` when a phrase about the audience cannot be a condition. Such a phrase stops the campaign until somebody writes the brief anew (`PUT /api/campaigns/1/brief`) or goes on without the phrase, which is named by its place in `criteria`, counted from 0, and by the `version` that was looked at:
 
 ```bash
+curl -X POST localhost:8080/api/campaigns -d '{"brief": "İzmir'"'"'deki podcast dinleyen müşterilere %10 indirim, kod SES10."}'
+```
+
+```bash
+curl -X POST localhost:8080/api/campaigns/2/audience -d '{}'
+```
+
+```bash
 curl -X POST localhost:8080/api/campaigns/2/phrases/1/drop -d '{"version": 2}'
 ```
 
 The rule can also be written or changed by hand, with the phrases, the offer and the warnings going along. A phrase whose condition is gone, or is another one now, waits for a decision again. In a campaign of its own:
+
+```bash
+curl -X POST localhost:8080/api/campaigns -d '{"brief": "İstanbul için, kuralı elle yazılan bir kampanya"}'
+```
 
 ```bash
 curl -X PUT localhost:8080/api/campaigns/3/segment -d '{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}'
@@ -120,17 +134,18 @@ The mock speaks the same HTTP, so the real client and all the checks run, and it
 
 - a city or a tier of the catalogue, one or several, also with "hariç" behind a city: "Konya ve Adana'da yaşayan müşterilere", "gümüş ya da platin üyelere", "Kayseri'dekiler hariç"
 - "son N gün, hafta ya da ay", "en az N kez" and "hiç" before "alışveriş yapan/yapmayan", "satın alan/almayan", "siteye giren/girmeyen" and "sitemizi ziyaret eden/etmeyen"
-- "sepetini doldurup almayan", "sepetinde ürün bırakan"
+- "sepetini doldurup almayan", "sepetine ürün ekleyip alışveriş yapmayan", "sepetinde ürün bırakan"
 - "N yaş üstü", "N yaş altı", "en fazla N yaşında", "en az N TL harcayan"
 - "bütün müşteriler", "herkes"
-- "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille"
+- "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille", "samimi ama kısa olsun"
 
 A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used.
 
 `mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
 
-Three briefs to try with it:
+Four briefs to try with it. The first is the one of the task, word for word:
 
+- "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun." is ready at once.
 - "Bursa'daki gold üyelerimize %20 indirim yapalım. Kod BURSA20, son gün 10 Ocak." is ready at once.
 - "Son 14 günde sepetini doldurup almayan müşterilere SMS ile hatırlatma yapalım." is for people who left a cart, by one channel.
 - "İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10." needs a decision about the podcast.
@@ -296,7 +311,7 @@ The API counts in the database when it is asked, so its numbers are right after 
 ## Known limits
 
 - A warning tells when the offer has a number, a code or a last day that the brief does not have. Other words next to a number that is right are not compared: when the brief says "%20 indirim" and the model reads "%20 indirim ve ücretsiz kargo", nothing says so but the offer itself, which stands on the page and in the review.
-- The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
+- The image holds the binary, the certificates of the authorities and nothing else: no time zone data. The rule language needs none: it counts days in Turkey with a fixed offset of three hours.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - Two people who approve the same review at the same moment are not told apart from one who clicks twice: the second is told that it was done.
 - The rate limit of a worker is exact for the turns it gives and not for the calls: a call follows its turn after the claim, and when one is later than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this.
