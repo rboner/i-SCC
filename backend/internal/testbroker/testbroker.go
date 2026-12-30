@@ -7,6 +7,7 @@ package testbroker
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -179,4 +180,61 @@ func Deaf(t *testing.T, amqpURL string) (address string, deaf *atomic.Bool, hang
 	}()
 	u.Host = listener.Addr().String()
 	return u.String(), deaf, hangUp
+}
+
+// Drop closes connections to the virtual host of amqpURL from the side of the
+// broker, as an operator does in the management UI, with the given reason. It
+// waits until the broker lists at least atLeast connections, which takes some
+// seconds after they were opened, and closes all it lists.
+func Drop(t *testing.T, amqpURL string, atLeast int, reason string) {
+	t.Helper()
+	u, err := url.Parse(amqpURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := u.User.Username()
+	password, _ := u.User.Password()
+	api := "http://" + u.Hostname() + ":" + managementPort + "/api"
+	client := &http.Client{Timeout: 30 * time.Second}
+	call := func(method, address string) (*http.Response, error) {
+		request, err := http.NewRequest(method, address, nil)
+		if err != nil {
+			return nil, err
+		}
+		request.SetBasicAuth(user, password)
+		request.Header.Set("X-Reason", reason)
+		return client.Do(request)
+	}
+	var names []string
+	for deadline := time.Now().Add(30 * time.Second); len(names) < atLeast; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the broker lists %d connections to the virtual host, want %d", len(names), atLeast)
+		}
+		response, err := call(http.MethodGet, api+"/vhosts/"+strings.TrimPrefix(u.Path, "/")+"/connections")
+		if err != nil {
+			t.Fatalf("list the connections: %v", err)
+		}
+		var listed []struct {
+			Name string `json:"name"`
+		}
+		err = json.NewDecoder(response.Body).Decode(&listed)
+		_ = response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("list the connections: status %d, %v", response.StatusCode, err)
+		}
+		names = names[:0]
+		for _, connection := range listed {
+			names = append(names, connection.Name)
+		}
+	}
+	for _, name := range names {
+		response, err := call(http.MethodDelete, api+"/connections/"+url.PathEscape(name))
+		if err != nil {
+			t.Fatalf("close the connection %s: %v", name, err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode < 200 || response.StatusCode > 299 {
+			t.Fatalf("close the connection %s: status %d", name, response.StatusCode)
+		}
+	}
 }
