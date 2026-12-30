@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,13 +22,13 @@ import (
 // it starts and again whenever it is asked whether it is ready.
 func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	log := slog.New(slog.NewTextHandler(out, nil))
-	databaseURL := getenv("DATABASE_URL")
-	if databaseURL == "" {
-		return errors.New("DATABASE_URL is not set")
+	databaseURL, err := setting(getenv, "DATABASE_URL")
+	if err != nil {
+		return err
 	}
-	amqpURL := getenv("AMQP_URL")
-	if amqpURL == "" {
-		return errors.New("AMQP_URL is not set")
+	amqpURL, err := setting(getenv, "AMQP_URL")
+	if err != nil {
+		return err
 	}
 	addr := getenv("API_ADDR")
 	if addr == "" {
@@ -81,12 +80,7 @@ func declareQueues(ctx context.Context, amqpURL string) error {
 			return
 		}
 		defer within(closeWait, func() { _ = conn.Close() })
-		ch, err := conn.Channel()
-		if err != nil {
-			done <- fmt.Errorf("open an AMQP channel: %w", err)
-			return
-		}
-		done <- broker.Declare(ch)
+		done <- declareOn(conn)
 	}()
 	select {
 	case err := <-done:
