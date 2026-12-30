@@ -310,3 +310,91 @@ func TestRatesThatAddUpToMoreThanOneAreRefused(t *testing.T) {
 		t.Errorf("rates that add up to exactly 1: %v", err)
 	}
 }
+
+// A provider that is told to stop lets the answer it is working on finish.
+// Every answer of the mock takes at least 20 ms, and the stop comes as soon
+// as the request is in the record, which the provider writes before it takes
+// that time.
+func TestTheProviderLetsAnAnswerFinishWhenItStops(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	database := testdb.New(t)
+	var out lines
+	served := make(chan error, 1)
+	go func() {
+		served <- run(ctx, []string{"provider"}, env(map[string]string{
+			"PROVIDER_DATABASE_URL": database,
+			"PROVIDER_ADDR":         "127.0.0.1:0",
+			// The time an answer takes stays, the faults go.
+			"PROVIDER_RETRYABLE_RATE": "0",
+			"PROVIDER_PERMANENT_RATE": "0",
+			"PROVIDER_THROTTLE_RATE":  "0",
+			"PROVIDER_LOST_RATE":      "0",
+			"PROVIDER_SLOW_RATE":      "0",
+		}), &out)
+	}()
+	var address string
+	for deadline := time.Now().Add(10 * time.Second); address == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if line, _, found := strings.Cut(out.String(), "\n"); found {
+			address = strings.TrimPrefix(line, "provider: listening on ")
+		}
+	}
+	if address == "" {
+		t.Fatal("the provider did not say where it listens")
+	}
+
+	type answer struct {
+		status int
+		err    error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		request, err := http.NewRequest(http.MethodPost, "http://"+address+"/v1/messages",
+			strings.NewReader(`{"channel": "sms", "address": "905321110001", "text": "hello"}`))
+		if err != nil {
+			answered <- answer{0, err}
+			return
+		}
+		request.Header.Set("Idempotency-Key", "k1")
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			answered <- answer{0, err}
+			return
+		}
+		_ = response.Body.Close()
+		answered <- answer{response.StatusCode, nil}
+	}()
+
+	conn := testdb.Connect(t, database)
+	recorded := false
+	for deadline := time.Now().Add(10 * time.Second); !recorded && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if err := conn.QueryRow(ctx, "select exists (select 1 from requests)").Scan(&recorded); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !recorded {
+		t.Fatal("the request did not reach the record")
+	}
+	select {
+	case got := <-answered:
+		t.Fatalf("the answer was there before the stop, so the test shows nothing: %+v", got)
+	default:
+	}
+	stop()
+	select {
+	case got := <-answered:
+		if got.err != nil || got.status != http.StatusOK {
+			t.Errorf("the answer that was on its way when the provider stopped: status %d, %v; want 200", got.status, got.err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no answer")
+	}
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the provider ended with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the provider did not stop")
+	}
+}

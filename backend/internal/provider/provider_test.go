@@ -1017,3 +1017,74 @@ func TestARequestIsRecordedWhenTheSenderGivesUpDuringTheDatabase(t *testing.T) {
 		t.Errorf("the record is %v, want one replayed line", got)
 	}
 }
+
+// post sends a body as it is, and returns the status of the answer whatever
+// the answer holds.
+func (h *harness) post(key, body string) int {
+	h.t.Helper()
+	request, err := http.NewRequest(http.MethodPost, h.url+"/v1/messages", strings.NewReader(body))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	request.Header.Set("Idempotency-Key", key)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	return response.StatusCode
+}
+
+// Bytes that are not UTF-8 inside the body. Go's decoder replaces each of
+// them with the same sign and says nothing: the provider would accept the
+// message, and another text under the same key would look like a repeat of
+// it. Such a body is one the provider cannot read.
+func TestBytesThatAreNotUTF8InsideTheBody(t *testing.T) {
+	h := start(t, quiet())
+	for _, text := range []string{"\xff", "\xfe"} {
+		body := `{"channel": "sms", "address": "905321110001", "text": "` + text + `"}`
+		if status := h.post("k", body); status != http.StatusBadRequest {
+			t.Errorf("a text of the byte %x: status %d, want 400", text, status)
+		}
+	}
+	if got := h.record("k"); !slices.Equal(got, []string{PermanentError, PermanentError}) {
+		t.Errorf("the record of the key is %v, want two requests that were not read", got)
+	}
+	if n := h.count("select count(*) from accepted_keys"); n != 0 {
+		t.Errorf("%d keys were accepted", n)
+	}
+	// The channel is still seen: in an outage the answer is that of an outage.
+	h.control("outage", SMS, 60)
+	if status := h.post("k2", "{\"channel\": \"sms\", \"address\": \"905321110001\", \"text\": \"\xff\"}"); status != http.StatusServiceUnavailable {
+		t.Errorf("such a body in an outage: status %d, want 503", status)
+	}
+}
+
+// The limit counts acceptances. A request that had its place in the second
+// and then could not be written, because the database failed, gives the
+// place back: otherwise failed writes would use the limit up with nothing
+// accepted.
+func TestAPlaceIsGivenBackWhenTheDatabaseFails(t *testing.T) {
+	cfg := quiet()
+	cfg.Limit = 1
+	h := start(t, cfg)
+	ctx := context.Background()
+	// The record cannot be written. The request gets as far as its place in
+	// the second and the insert of its key, and fails after that.
+	if _, err := h.pool.Exec(ctx, "alter table requests rename to requests_gone"); err != nil {
+		t.Fatal(err)
+	}
+	if status := h.post("k1", `{"channel": "sms", "address": "905321110001", "text": "hello"}`); status != http.StatusInternalServerError {
+		t.Fatalf("a request while the record cannot be written: status %d, want 500", status)
+	}
+	if _, err := h.pool.Exec(ctx, "alter table requests_gone rename to requests"); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count("select count(*) from accepted_keys"); n != 0 {
+		t.Fatalf("%d keys were accepted although the record could not be written", n)
+	}
+	// The clock has not moved: the second is still the same one.
+	if status, _ := h.send("k2", sms("hello")); status != http.StatusOK {
+		t.Errorf("a new key in the same second: status %d, although the only request so far was not accepted", status)
+	}
+}
