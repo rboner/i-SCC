@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -397,5 +398,55 @@ func TestTheProviderLetsAnAnswerFinishWhenItStops(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the provider did not stop")
+	}
+}
+
+// What `docker compose stop` sends is a SIGTERM. The binary has to turn it
+// into the stop that the tests above make by hand, and end with 0: without
+// that, the signal ends the process at once, in the middle of its answers.
+// The provider runs in a process of its own here, this test binary started
+// again, as in TestAFailureExitsWithOne.
+func TestASIGTERMStopsTheProviderInOrder(t *testing.T) {
+	if os.Getenv("SCC_TEST_MAIN") == "provider" {
+		os.Args = []string{"scc", "provider"}
+		main()
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestASIGTERMStopsTheProviderInOrder$")
+	cmd.Env = append(os.Environ(),
+		"SCC_TEST_MAIN=provider",
+		"PROVIDER_DATABASE_URL="+testdb.New(t),
+		"PROVIDER_ADDR=127.0.0.1:0",
+		"PROVIDER_FAULTS=off",
+	)
+	var out lines
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	for deadline := time.Now().Add(20 * time.Second); !strings.Contains(out.String(), "provider: listening on "); time.Sleep(20 * time.Millisecond) {
+		select {
+		case err := <-ended:
+			t.Fatalf("the provider ended before it served: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			t.Fatalf("the provider did not say where it listens: %q", out.String())
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Errorf("the provider ended with %v after a SIGTERM, want exit code 0", err)
+		}
+	case <-time.After(20 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("the provider did not end after a SIGTERM")
 	}
 }
