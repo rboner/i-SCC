@@ -9,7 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +28,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/deadletter"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
+	mock "github.com/rboner/i-SCC/backend/internal/provider"
 	"github.com/rboner/i-SCC/backend/internal/relay"
 	"github.com/rboner/i-SCC/backend/internal/sender"
 	"github.com/rboner/i-SCC/backend/internal/store"
@@ -765,6 +769,95 @@ func TestTheWayThroughTheDeadLetterQueue(t *testing.T) {
 	if err := <-relayed; err != nil {
 		t.Errorf("the relay ended with %v", err)
 	}
+}
+
+// The answer to the first call is lost: the provider has the message, and
+// nobody here knows. Then the provider is closed until the row is dead. After
+// the redrive the key says that the message was accepted long ago: the row is
+// sent, and the customer has one message. This one runs against the mock
+// provider itself.
+func TestALostAnswerOutlivesTheDeadLetterQueue(t *testing.T) {
+	b := start(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	record, err := pgxpool.New(ctx, testdb.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer record.Close()
+	if err := mock.CreateSchema(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	web := httptest.NewServer(mock.New(record, mock.Config{Limit: 100, RetryAfter: mock.RetryAfterSeconds, LostRate: 1}))
+	defer web.Close()
+	client, err := sender.New(web.URL, time.Second, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	control := func(seconds int) {
+		t.Helper()
+		response, err := http.Post(web.URL+"/control/outage", "application/json", strings.NewReader(fmt.Sprintf(`{"seconds": %d}`, seconds)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+	}
+	// The outage begins with the first acceptance, so that no repeat gets through.
+	sms, email := b.approve()
+	b.exec("update outbox set published_at = now() where delivery_id = $1", email)
+	closing := senderFunc(func(ctx context.Context, id string, m sender.Message) delivery.Result {
+		result := client.Send(ctx, id, m)
+		if len(b.provider.got(id)) == 0 {
+			control(3600)
+		}
+		_ = b.provider.Send(ctx, id, m) // counts the call
+		return result
+	})
+	relayed := make(chan error, 1)
+	go func() { relayed <- b.relay.Run(ctx, b.db, 10*time.Millisecond, slog.New(slog.DiscardHandler)) }()
+	cfg := quick()
+	cfg.Backoff.Unit = 10 * time.Millisecond
+	conn := testbroker.Dial(t, b.vhost)
+	w, err := New(conn, b.db, closing, cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- w.Run(ctx) }()
+
+	if r := b.until(sms, delivery.Dead); !r.maybe || r.attempts != 6 {
+		t.Errorf("the row is %+v, want dead with the mark of the lost answer", r)
+	}
+	control(0)
+	var campaign int64
+	if err := b.db.QueryRow(ctx, "select campaign_id from deliveries where id = $1", sms).Scan(&campaign); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := delivery.Redrive(ctx, b.db, campaign, time.Now()); err != nil || back[broker.SMS] != 1 {
+		t.Fatal(back, err)
+	}
+	if r := b.until(sms, delivery.Sent); r.attempts != 1 || !r.maybe {
+		t.Errorf("the row is %+v, want sent at the first call after the redrive", r)
+	}
+	var results string
+	if err := record.QueryRow(ctx, "select string_agg(result, ' ' order by id) from requests").Scan(&results); err != nil {
+		t.Fatal(err)
+	}
+	if results != "accepted outage outage outage outage outage replayed" {
+		t.Errorf("the provider wrote down %q", results)
+	}
+	stop()
+	for what, end := range map[string]chan error{"relay": relayed, "worker": ended} {
+		if err := <-end; err != nil {
+			t.Errorf("the %s ended with %v", what, err)
+		}
+	}
+}
+
+type senderFunc func(ctx context.Context, id string, m sender.Message) delivery.Result
+
+func (f senderFunc) Send(ctx context.Context, id string, m sender.Message) delivery.Result {
+	return f(ctx, id, m)
 }
 
 // A queue loses its messages. The rows stay open, and nothing repairs them
