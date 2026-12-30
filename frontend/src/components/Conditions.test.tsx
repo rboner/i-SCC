@@ -33,7 +33,7 @@ const reach: Reach = {
 
 const open = () => {
   const onSave = vi.fn<(edit: Edit) => void>();
-  render(<Conditions audience={audience} reach={reach} catalog={catalog} busy={false} onSave={onSave} />);
+  render(<Conditions audience={audience} reach={reach} catalog={catalog} focus={false} busy={false} onSave={onSave} />);
   return { onSave, save: () => screen.getByRole('button', { name: 'Değişikliği kaydet' }) };
 };
 
@@ -80,4 +80,34 @@ it('says next to a condition what it does and what was assumed', () => {
   expect(screen.getByText('Bu koşul olmasa 1.200 müşteri daha eklenirdi.')).toBeInTheDocument();
   expect(screen.getByText('Bu koşul kimseyi elemiyor.')).toBeInTheDocument();
   expect(screen.getByText('Brief süre belirtmiyor, sistem 30 gün varsaydı')).toBeInTheDocument();
+});
+
+it('lets a number of times be typed anew, and saves none that is empty', async () => {
+  const often: Audience = {
+    ...audience,
+    segment: {
+      scope: 'filtered',
+      rule: {
+        match: 'all',
+        conditions: [
+          { id: 'c1', type: 'event', event: 'purchase', operator: 'happened', within_days: 30, min_count: 3 },
+        ],
+      },
+    },
+  };
+  render(
+    <Conditions audience={often} reach={undefined} catalog={catalog} focus={false} busy={false} onSave={vi.fn()} />,
+  );
+  const times = screen.getByRole('textbox', { name: 'En az kaç kez' });
+  await userEvent.type(times, '{Backspace}');
+  expect(times).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeDisabled();
+  await userEvent.type(times, '5');
+  expect(times).toHaveValue('5');
+  expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled();
+});
+
+it('says what the two boxes are for', () => {
+  open();
+  expect(screen.getByRole('group', { name: 'Kanallar' })).toBeInTheDocument();
 });

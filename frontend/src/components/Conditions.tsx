@@ -7,7 +7,7 @@ import FormGroup from '@mui/material/FormGroup';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   type Audience,
@@ -36,12 +36,15 @@ export function Conditions({
   audience,
   reach,
   catalog,
+  focus,
   busy,
   onSave,
 }: {
   audience: Audience;
   reach: Reach | undefined;
   catalog: Catalog | undefined;
+  /** Takes the keyboard when it appears: it was on the button of the form before this one. */
+  focus: boolean;
   busy: boolean;
   onSave: (edit: Edit) => void;
 }) {
@@ -60,15 +63,24 @@ export function Conditions({
   const changed = JSON.stringify(edit) !== JSON.stringify(before);
   const wrong = channels.length === 0 || conditions.some((c) => !complete(c));
 
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (focus) form.current?.focus();
+  }, [focus]);
+
   return (
     <form
+      ref={form}
+      tabIndex={-1}
+      aria-label="Kural, kanallar ve teklif"
+      style={{ outline: 'none' }}
       onSubmit={(e) => {
         e.preventDefault();
         onSave(edit);
       }}
     >
       {conditions.length > 1 && (
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
           {rule?.match === 'any' ? 'Bu koşullardan biri yeter.' : 'Bu koşulların hepsi aranır.'}
         </Typography>
       )}
@@ -110,7 +122,7 @@ export function Conditions({
           <Typography variant="h3" component="h4" id="channels">
             Kanallar
           </Typography>
-          <FormGroup row aria-labelledby="channels">
+          <FormGroup row role="group" aria-labelledby="channels">
             {CHANNELS.map((channel) => (
               <FormControlLabel
                 key={channel}
@@ -176,6 +188,8 @@ export function Conditions({
 function complete(c: Condition): boolean {
   if (c.type === 'attribute') return (c.values?.length ?? 0) > 0;
   if (c.type === 'number') return c.value !== undefined;
+  // A condition that counts goes on counting: its field is not empty.
+  if ('min_count' in c && !c.min_count) return false;
   return c.within_days !== undefined && c.within_days > 0;
 }
 
@@ -220,12 +234,12 @@ function Values({
         most={catalog?.most.within_days}
         onChange={(within_days) => onChange({ ...condition, within_days, window_assumed: undefined })}
       />
-      {condition.min_count !== undefined && (
+      {'min_count' in condition && (
         <Whole
           label="En az kaç kez"
           value={condition.min_count}
           most={catalog?.most.min_count}
-          onChange={(min_count) => onChange({ ...condition, min_count: Math.max(min_count ?? 1, 1) })}
+          onChange={(min_count) => onChange({ ...condition, min_count })}
         />
       )}
     </>
@@ -265,7 +279,7 @@ function Effect({ of, any, only }: { of: Reach['conditions'][string] | undefined
   if (!of) return null;
   const people = `${count(of.people)} müşteri`;
   return (
-    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+    <Typography variant="body2" color="textSecondary" sx={{ mt: 0.75 }}>
       {of.note ??
         (any
           ? `Kitledeki ${people} yalnızca bu koşulla giriyor.`

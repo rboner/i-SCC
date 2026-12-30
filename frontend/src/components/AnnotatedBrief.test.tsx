@@ -39,6 +39,20 @@ describe('cut', () => {
     ]);
   });
 
+  it('finds a phrase across a line break or two spaces, as the server does', () => {
+    expect(marked('podcast\n  dinleyen üyelere', phrase('podcast dinleyen'), phrase('üyelere'))).toEqual([
+      'podcast\n  dinleyen',
+      'üyelere',
+    ]);
+  });
+
+  it('finds a phrase that is written with signs of their own over the letters', () => {
+    // "ş" as an s and a cedilla, and "i̇" as an i and a dot.
+    expect(marked('Eskis\u0327ehir’deki', phrase("Eskişehir'deki"))).toEqual(['Eskişehir’deki']);
+    expect(marked('i\u0307zmirli üyeler', phrase('İzmirli'))).toEqual(['i\u0307zmirli']);
+    expect(marked('🎉 gold üyeler', phrase('gold'))).toEqual(['gold']);
+  });
+
   it('gives a phrase that stands there twice two places, and never one stretch to two', () => {
     expect(marked('gold ve gold', phrase('gold'), phrase('gold'), phrase('gold'))).toEqual(['gold', 'gold']);
     expect(marked('silver üyelere', phrase('üyelere'), phrase('silver üyelere'))).toEqual(['silver üyelere']);
