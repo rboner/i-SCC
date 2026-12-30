@@ -760,7 +760,11 @@ The two reviewers of this change found that some of what had just been closed wa
 - With three groups joined by "ya da" the mock asked about one, and "yorum yapmayan" after a cart was a cart that was left.
 - Nothing tested that the mock is asked every time, what the version of the checks is made of, the certificates in the image and the refusal of a folder in the repository. The last two are checks of `make check` now, which looks at the Dockerfile and runs the script with a docker that does nothing.
 
-Twenty-two guards of these were broken on purpose, and the two checks, and each was caught.
+- Of two windows for the purchase next to a cart the longer one is told. The AI review found this one.
+
+Twenty-four guards of these were broken on purpose, and the two checks, and each was caught. At first some were caught for a wrong reason: the test of the version of the checks reads the files from the disk, and falls for every break in one of them. The breaks were run again without it, and one place had no test.
+
+The check of this branch failed in CI and not on the developer's machine: the test of the gate wanted eight claims at the same time, and a pool of connections has four on a machine with four processors. The test makes its pool as large as it needs now.
 
 ## Agent mistakes
 
