@@ -874,9 +874,13 @@ Four agents who could only read attacked the finished change, each from one side
 
 A bundle and a gift are compared in both directions now, "3 alın 2 ödeyin" is seen, and the code BEDAVA no longer stands for a promise. Eight breaks of the page had been caught by no test; each has one now. Left as they are: a 500 of the mock whose database fails after it has kept the message, the comment of migration 0008, "alışveriş yapan müşterilere kargo bedava", which nobody can tell from a group, a gift at the end of a line, and "1 alana ikincisi bedava", which gives two warnings.
 
+**A test that fell by a third of a millisecond**
+
+`TestARoundHasATimeLimit` failed once in the last runs of `make check`: "given up after 599.676ms, want three times its wait of 200 ms". The relay was right. The test began to measure inside the database call, when the clock of the round was already running. It measures from the start of the relay now, and the limit stays at 600 ms: twice the wait instead of three times still fails it. A tolerance would have hidden the same thing.
+
 **What the review of it found**
 
-Three reviewer agents and the one request of the CI read the change with the same packet. All they found was right, and it has a test now:
+Three reviewer agents read the change, each with the same packet, and the CI read the text of the pull request and the diff. All they found was right, and it has a test now:
 
 - The text and the offer were not prepared in the same way before their promises were compared. "250 TL hediye" on both sides gave "Teklifte var ama metinde yok: hediye". A test now takes thirteen offers and has the text say each word for word. "Hediyemiz" next to a day was taken for the discount, and an offer of half the price and free shipping lost its warning about the shipping when the text said "%50".
 - "Kayseri müşterilerimize" passed, because Kayseri ends in i like an object. A city of the catalogue is a name now. "Gold hariç tüm üyelere" counted as a phrase that has "gold", so an offer for gold members went to everybody but them. The same kind of test, the audience said twice in the same words, found that a list with a comma stopped without need.
@@ -887,7 +891,7 @@ Three reviewer agents and the one request of the CI read the change with the sam
 
 Both kinds of mistake in the words came from rules that were tried with single examples. A sentence that has to hold for every input, "what is the same on both sides gives no warning", finds them sooner than one more example.
 
-Broken on purpose, each once: 88 guards of the Go code that this change adds or touches, and 118 of the page, which are all it has. Each was caught, and by a test about it. In the first round one of the page was not: that the customers are counted again after a refusal, because this change had made the test for it say less. Two of the Go code were caught only by the test of the version of the checks, which falls whenever one of those files changes. They have tests of their own now.
+Broken on purpose, each once: 88 guards of the Go code that this change adds or touches, and 118 of the page, which are all it has. In the end each was caught by a test about it. That was not so at first. One of the page passed: that the customers are counted again after a refusal, because this change had made the test for it say less. One of the Go code passed after the fixes: that a gift of the offer is missed in the text, because the fix had given it a second way. Two more were caught only by the test of the version of the checks, which falls whenever one of those files changes. All four have a test of their own now.
 
 ## Agent mistakes
 
@@ -995,3 +999,9 @@ The agent wrote the types of the page, the answers in its tests and the page its
 To see whether a guard has a test, the agent breaks it and runs the tests: when one falls, the guard is "caught". Three times on this day a whole list came back as caught for another reason. The copies of the page lay in a folder that could not be written, so every test failed. Two tests of what serves the page failed without any break. And on a busy machine the first page of a test file took longer than the one second a test waits, so an unrelated test failed in seven breaks, and only the first failure was printed. The agent had reported the first list to the developer as a success.
 
 A break says something only when the same tests pass without it, and when the test that falls is about the guard. The runner now tests the untouched code first and stops when it fails, and prints the failures by name; the list is read for the reason and not only for the word.
+
+### 2026-12-30 A rule that stops campaigns stopped the page's own example
+
+The agent wrote a rule that stops a campaign when a phrase that is called a part of the offer names a group of people. It tried the rule with sentences it had thought of for the rule, twenty of them, and all passed. The page offers seven briefs to begin with, and one of them has the code HERKES10. The rule read that as "herkes", everybody, and would have stopped it for whoever tries the system first. None of the seven was in a test. An agent that was told to attack the change found it, before the pull request was opened.
+
+A rule for words is tried with the sentences that are there already, the examples of the page and the briefs of the eval, and not only with those that were made up for it. `TestTheExamplesOfThePage` has the seven.
