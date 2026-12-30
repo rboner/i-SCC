@@ -106,7 +106,7 @@ func problem(err error) string {
 func texts(t *testing.T, conn *pgx.Conn, id int64) {
 	t.Helper()
 	for channel, subject := range map[string]string{broker.SMS: "", broker.Email: "Offer"} {
-		if _, err := campaign.SetContent(context.Background(), conn, id, channel, subject, "hello"); err != nil {
+		if _, err := campaign.SetContent(context.Background(), conn, id, channel, subject, "hello", now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -347,7 +347,7 @@ func TestALateAnswerDoesNotTakeThePlaceOfAPerson(t *testing.T) {
 			return err
 		}, "human", true},
 		"another text": {func(id int64) error {
-			_, err := campaign.SetContent(ctx, other, id, broker.SMS, "", "a new text")
+			_, err := campaign.SetContent(ctx, other, id, broker.SMS, "", "a new text", now)
 			return err
 		}, "human", true},
 		"another brief": {func(id int64) error { return campaign.SetBrief(ctx, other, id, "another brief") }, "", false},
@@ -506,13 +506,8 @@ func TestEveryCallIsWrittenDown(t *testing.T) {
 
 // A caller that went away in the middle leaves a call behind that was paid for.
 func TestACallIsWrittenDownWhenItsCallerHasGone(t *testing.T) {
-	conn, database := openAt(t)
+	conn, pool := openPool(t)
 	id := draftWith(t, conn, brief)
-	pool, err := pgxpool.New(context.Background(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := halfKnown(t)
@@ -607,4 +602,17 @@ func TestAnOfferFromBeforeIsTheSameOffer(t *testing.T) {
 	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
 		t.Errorf("the texts of a draft from before: %v", err)
 	}
+}
+
+// openPool returns the database of open as one connection and as a pool, for
+// a test whose caller goes away: a connection goes with its caller.
+func openPool(t *testing.T) (*pgx.Conn, *pgxpool.Pool) {
+	t.Helper()
+	conn, database := openAt(t)
+	pool, err := pgxpool.New(context.Background(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return conn, pool
 }

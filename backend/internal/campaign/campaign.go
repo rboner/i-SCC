@@ -23,6 +23,7 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -30,13 +31,6 @@ import (
 // SchemaVersion is the version of the form in which a rule is stored: the
 // whole segment, its scope and its rule, as the rule language writes it.
 const SchemaVersion = "1"
-
-// FirstName is the one variable a text may hold.
-const FirstName = "{{first_name}}"
-
-// Neutral is what stands for the first name when there is none to use: the
-// customer has none, or the address is one that several customers have.
-const Neutral = "Değerli müşterimiz"
 
 // The errors a caller can do something about.
 var (
@@ -188,22 +182,13 @@ func knownChannels(channels []string) ([]string, error) {
 // SetContent gives a draft its text for one channel, as a new version that
 // belongs to the current rule. An e-mail has a subject, an SMS has none.
 //
-// Only what the sending path cannot do without is checked here. The rules of
-// a text, its length and what it may hold, are not written yet.
-func SetContent(ctx context.Context, db DB, id int64, channel, subject, body string) (version int64, err error) {
-	subject, body = strings.TrimSpace(subject), strings.TrimSpace(body)
-	switch {
-	case channel != broker.SMS && channel != broker.Email:
+// It passes the same rules as a text of the model, measured for the people
+// the rule selects now. A text that breaks one is not stored.
+func SetContent(ctx context.Context, db DB, id int64, channel, subject, body string, now time.Time) (version int64, err error) {
+	if channel != broker.SMS && channel != broker.Email {
 		return 0, invalid("%q is not a channel", channel)
-	case body == "":
-		return 0, invalid("the text is empty")
-	case channel == broker.SMS && subject != "":
-		return 0, invalid("an SMS has no subject")
-	case channel == broker.Email && subject == "":
-		return 0, invalid("an e-mail needs a subject")
-	case !storable(subject) || !storable(body):
-		return 0, invalid("the text holds a character that cannot be stored")
 	}
+	text := content.Tidy(content.Text{Channel: channel, Subject: subject, Body: body})
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		if _, err := draft(ctx, tx, id); err != nil {
 			return err
@@ -222,20 +207,25 @@ func SetContent(ctx context.Context, db DB, id int64, channel, subject, body str
 		if !slices.Contains(channels, channel) {
 			return invalid("the campaign does not go out by %s", channel)
 		}
+		names, err := namesNow(ctx, tx, id, channel, now)
+		if err != nil {
+			return err
+		}
+		if err := asInvalid(content.Check(text, names)); err != nil {
+			return err
+		}
 		var subjectOrNone *string
 		if channel == broker.Email {
-			subjectOrNone = &subject
+			subjectOrNone = &text.Subject
 		}
 		err = tx.QueryRow(ctx,
 			`insert into content_versions (campaign_id, segment_version_id, channel, status, subject, body, origin)
 			 values ($1, $2, $3, 'ready', $4, $5, 'human') returning id`,
-			id, *segmentVersion, channel, subjectOrNone, body).Scan(&version)
+			id, *segmentVersion, channel, subjectOrNone, text.Body).Scan(&version)
 		if err != nil {
 			return fmt.Errorf("write the %s text of campaign %d: %w", channel, id, err)
 		}
-		// The name of the column is one of two fixed words, never a value of the caller.
-		column := map[string]string{broker.SMS: "current_sms_content_version_id", broker.Email: "current_email_content_version_id"}[channel]
-		if _, err := tx.Exec(ctx, "update campaigns set "+column+" = $2 where id = $1", id, version); err != nil {
+		if _, err := tx.Exec(ctx, "update campaigns set "+column(channel)+" = $2 where id = $1", id, version); err != nil {
 			return fmt.Errorf("make the %s text the current one of campaign %d: %w", channel, id, err)
 		}
 		return nil
@@ -347,13 +337,13 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 		// In the order of the channels, so that a campaign without its texts
 		// is told the same thing every time.
 		current := map[string]*int64{broker.SMS: smsVersion, broker.Email: emailVersion}
-		texts := map[string]text{}
+		texts := map[string]content.Text{}
 		for _, channel := range channels {
 			version := current[channel]
 			if version == nil {
 				return invalid("the campaign has no %s text yet", channel)
 			}
-			var t text
+			t := content.Text{Channel: channel}
 			var forThisRule bool
 			var contentStatus string
 			var subject *string
@@ -366,7 +356,7 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 				 join segment_versions w on w.id = t.segment_version_id
 				 join segment_versions cur on cur.id = $2
 				 where t.id = $1`, *version, *segmentVersion).
-				Scan(&forThisRule, &contentStatus, &subject, &t.body)
+				Scan(&forThisRule, &contentStatus, &subject, &t.Body)
 			if err != nil {
 				return fmt.Errorf("read the %s text of campaign %d: %w", channel, id, err)
 			}
@@ -374,7 +364,7 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 				return invalid("the %s text was not written for the current audience", channel)
 			}
 			if subject != nil {
-				t.subject = *subject
+				t.Subject = *subject
 			}
 			texts[channel] = t
 		}
@@ -385,12 +375,21 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 		}
 		var recipients []delivery.Recipient
 		for _, channel := range channels {
-			counts, chosen, err := reach(ctx, tx, channel, ids, texts[channel])
+			counts, chosen, err := reach(ctx, tx, channel, ids)
 			if err != nil {
 				return fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)
 			}
 			approval.Channels[channel] = counts
-			recipients = append(recipients, chosen...)
+			// Once more, for the people of this moment: somebody with a
+			// longer name may have come to the audience since the text was
+			// written.
+			if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil {
+				return err
+			}
+			for _, p := range chosen {
+				subject, body := content.Render(texts[channel], p.name)
+				recipients = append(recipients, delivery.Recipient{CustomerID: p.customer, Channel: channel, Address: p.address, Subject: subject, Body: body})
+			}
 		}
 		if len(recipients) == 0 {
 			return ErrEmpty
@@ -400,17 +399,72 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 	return approval, err
 }
 
-type text struct{ subject, body string }
+// person is somebody who gets a message.
+type person struct {
+	customer int64
+	address  string
+	name     string // to greet with, and empty for the neutral word
+}
 
-// reach returns, for one channel, the recipients among the customers of an
-// audience, each with the text as that customer gets it.
+func greetings(people []person) []string {
+	names := make([]string, len(people))
+	for i, p := range people {
+		names[i] = p.name
+	}
+	return names
+}
+
+// asInvalid returns the problems of a text as an error, or nil without any.
+func asInvalid(problems []content.Problem) error {
+	if len(problems) == 0 {
+		return nil
+	}
+	wrong := &Invalid{}
+	for _, p := range problems {
+		wrong.Problems = append(wrong.Problems, p.Text)
+	}
+	return wrong
+}
+
+// namesNow returns the names a text of a draft would greet with if it went
+// out now. A rule that cannot be run has nobody: whether it can is not a
+// question about the text.
+func namesNow(ctx context.Context, tx pgx.Tx, id int64, channel string, now time.Time) ([]string, error) {
+	var rule []byte
+	err := tx.QueryRow(ctx, "select s.rule from campaigns c join segment_versions s on s.id = c.current_segment_version_id where c.id = $1", id).Scan(&rule)
+	if err != nil {
+		return nil, fmt.Errorf("read the rule of campaign %d: %w", id, err)
+	}
+	if rule == nil {
+		return nil, nil
+	}
+	var s segment.Segment
+	if err := json.Unmarshal(rule, &s); err != nil {
+		return nil, fmt.Errorf("the stored rule of campaign %d cannot be read: %w", id, err)
+	}
+	if _, problems := segment.Check(s); len(problems) > 0 {
+		return nil, nil
+	}
+	ids, err := segment.Audience(ctx, tx, s, now)
+	if err != nil {
+		return nil, fmt.Errorf("work out the audience of campaign %d: %w", id, err)
+	}
+	_, people, err := reach(ctx, tx, channel, ids)
+	if err != nil {
+		return nil, fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)
+	}
+	return greetings(people), nil
+}
+
+// reach returns, for one channel, who of the customers of an audience gets a
+// message, and with which name.
 //
 // An address gets one message: of several customers with one address, the
 // one with the lowest id stands for it. The first name is used when the
 // customer has one and the address belongs to nobody else, in the whole
 // table and not only in this audience: a message to a number that two
 // people share must not greet one of them by name.
-func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64, t text) (Counts, []delivery.Recipient, error) {
+func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64) (Counts, []person, error) {
 	counts := Counts{Matched: len(ids)}
 	rows, err := tx.Query(ctx,
 		`with holders as (
@@ -427,7 +481,7 @@ func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64, t text) 
 	}
 	defer rows.Close()
 	seen := map[string]bool{}
-	var recipients []delivery.Recipient
+	var people []person
 	for rows.Next() {
 		var customer int64
 		var address, reason, firstName string
@@ -444,21 +498,15 @@ func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64, t text) 
 			counts.Duplicate++
 		default:
 			seen[address] = true
-			name := Neutral
-			if strings.TrimSpace(firstName) != "" && holders == 1 {
+			name := ""
+			if holders == 1 {
 				name = strings.TrimSpace(firstName)
 			}
-			recipients = append(recipients, delivery.Recipient{
-				CustomerID: customer,
-				Channel:    channel,
-				Address:    address,
-				Subject:    strings.ReplaceAll(t.subject, FirstName, name),
-				Body:       strings.ReplaceAll(t.body, FirstName, name),
-			})
+			people = append(people, person{customer, address, name})
 		}
 	}
-	counts.Sending = len(recipients)
-	return counts, recipients, rows.Err()
+	counts.Sending = len(people)
+	return counts, people, rows.Err()
 }
 
 // written fills in, for a campaign that was approved before, how many rows
@@ -502,6 +550,8 @@ type Status struct {
 	Version int64 `json:"version,omitempty"`
 	// Audience is what the brief was read as, or a person wrote.
 	Audience *View `json:"audience,omitempty"`
+	// Texts has the texts of each channel that has one.
+	Texts map[string]ChannelTexts `json:"texts"`
 	// Deliveries has, for each channel, how many rows are in which state.
 	Deliveries map[string]map[string]int `json:"deliveries"`
 }
@@ -515,8 +565,8 @@ type Reader interface {
 // with a question for the campaign and another for its rows, an approval
 // between the two would give a draft that has rows.
 func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, error) {
-	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}}
-	var rule, criteria, offer, warnings []byte
+	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}, Texts: map[string]ChannelTexts{}}
+	var rule, criteria, offer, warnings, texts []byte
 	var version *int64
 	// Every row has the moment of the approval as the time it was made.
 	var approved *time.Time
@@ -527,10 +577,16 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		                  from (select by_state.channel, jsonb_object_agg(by_state.state, by_state.n) as states
 		                        from (select d.channel, d.state, count(*) as n from deliveries d
 		                              where d.campaign_id = c.id group by d.channel, d.state) by_state
-		                        group by by_state.channel) by_channel), '{}')
+		                        group by by_state.channel) by_channel), '{}'),
+		        (select jsonb_agg(jsonb_build_object('channel', t.channel, 'version', t.id, 'status', t.status, 'origin', t.origin,
+		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current) order by t.id)
+		         from (select v.*, coalesce(v.id in (c.current_sms_content_version_id, c.current_email_content_version_id), false) as current,
+		                      row_number() over (partition by v.channel order by v.id desc) as age
+		               from content_versions v where v.campaign_id = c.id) t
+		         where t.current or t.age = 1)
 		 from campaigns c
 		 left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1`, id).
-		Scan(&s.Brief, &s.Status, &version, &rule, &criteria, &offer, &warnings, &s.Channels, &approved, &s.Deliveries)
+		Scan(&s.Brief, &s.Status, &version, &rule, &criteria, &offer, &warnings, &s.Channels, &approved, &s.Deliveries, &texts)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return s, ErrNotFound
@@ -538,7 +594,7 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		return s, fmt.Errorf("read campaign %d: %w", id, err)
 	}
 	if version == nil {
-		return s, nil
+		return s, addTexts(&s, texts, audience.Offer{}, now)
 	}
 	asOf := now
 	if s.Status != "draft" && approved != nil {
@@ -558,7 +614,7 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		seen.Rule = ""
 	}
 	s.Version, s.Rule, s.Audience = *version, seen.Rule, &seen
-	return s, nil
+	return s, addTexts(&s, texts, reading.Offer, now)
 }
 
 // within runs f in a transaction, and commits when f returns no error.

@@ -13,6 +13,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/catalog"
+	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 	"github.com/rboner/i-SCC/backend/internal/store"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
@@ -90,10 +91,10 @@ func ready(t *testing.T, conn *pgx.Conn) int64 {
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "Merhaba {{first_name}}, indirim başladı."); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "Merhaba {{first_name}}, indirim başladı.", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.Email, "{{first_name}}, size özel", "Merhaba {{first_name}}!"); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.Email, "{{first_name}}, size özel", "Merhaba {{first_name}}!", now); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -157,10 +158,10 @@ func TestAnApprovalWritesWhoGetsWhat(t *testing.T) {
 	sms := rows(t, conn, id, broker.SMS)
 	wantSMS := []sent{
 		// The phone of two customers: nobody is greeted by name.
-		{1, "905321110001", "", "Merhaba Değerli müşterimiz, indirim başladı."},
+		{1, "905321110001", "", "Merhaba Değerli müşterimiz, indirim başladı." + content.OptOut},
 		// No first name.
-		{2, "905321110002", "", "Merhaba Değerli müşterimiz, indirim başladı."},
-		{4, "905321110004", "", "Merhaba Deniz, indirim başladı."},
+		{2, "905321110002", "", "Merhaba Değerli müşterimiz, indirim başladı." + content.OptOut},
+		{4, "905321110004", "", "Merhaba Deniz, indirim başladı." + content.OptOut},
 	}
 	if len(sms) != len(wantSMS) {
 		t.Fatalf("the SMS rows: %+v, want %+v", sms, wantSMS)
@@ -172,11 +173,11 @@ func TestAnApprovalWritesWhoGetsWhat(t *testing.T) {
 	}
 	mail := rows(t, conn, id, broker.Email)
 	wantMail := []sent{
-		{1, "a@example.com", "Ayşe, size özel", "Merhaba Ayşe!"},
-		{2, "b@example.com", "Değerli müşterimiz, size özel", "Merhaba Değerli müşterimiz!"},
+		{1, "a@example.com", "Ayşe, size özel", "Merhaba Ayşe!" + content.Store},
+		{2, "b@example.com", "Değerli müşterimiz, size özel", "Merhaba Değerli müşterimiz!" + content.Store},
 		// The address of a second customer, who is not in this audience:
 		// whoever opens the message may be the other one.
-		{3, "c@example.com", "Değerli müşterimiz, size özel", "Merhaba Değerli müşterimiz!"},
+		{3, "c@example.com", "Değerli müşterimiz, size özel", "Merhaba Değerli müşterimiz!" + content.Store},
 	}
 	if len(mail) != len(wantMail) {
 		t.Fatalf("the e-mail rows: %+v, want %+v", mail, wantMail)
@@ -236,10 +237,10 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, quiet, in(elsewhere), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, quiet, broker.SMS, "", "hello"); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, quiet, broker.SMS, "", "hello", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, quiet, broker.Email, "Offer", "hello"); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, quiet, broker.Email, "Offer", "hello", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(ctx, "update channel_consents set allowed = false where channel = 'email'"); err != nil {
@@ -410,7 +411,7 @@ func TestAChangeDuringAnApprovalIsRefused(t *testing.T) {
 		newRule <- err
 	}()
 	go func() {
-		_, err := campaign.SetContent(ctx, third, id, broker.SMS, "", "another text")
+		_, err := campaign.SetContent(ctx, third, id, broker.SMS, "", "another text", now)
 		newText <- err
 	}()
 	waiting(t, database, 3)
@@ -462,7 +463,7 @@ func TestAnApprovalRunsTheRuleAsOfItsMoment(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, id, visited, []string{broker.SMS}, nil, then.AddDate(0, 0, -7)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "hello"); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "hello", now); err != nil {
 		t.Fatal(err)
 	}
 	draft, err := campaign.Read(ctx, conn, id, then)
@@ -543,7 +544,7 @@ func TestAnApprovedCampaignCannotBeChanged(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(elsewhere), both, nil, now); !errors.Is(err, campaign.ErrApproved) {
 		t.Errorf("a new rule for an approved campaign: %v", err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "another text"); !errors.Is(err, campaign.ErrApproved) {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "another text", now); !errors.Is(err, campaign.ErrApproved) {
 		t.Errorf("a new text for an approved campaign: %v", err)
 	}
 	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1", id); n != 1 {
@@ -583,7 +584,7 @@ func TestWhatAnApprovalRefuses(t *testing.T) {
 			t.Fatalf("a campaign without its texts: %v, want the word that the SMS text is missing", err)
 		}
 	}
-	if _, err := campaign.SetContent(ctx, conn, bare, broker.SMS, "", "hello"); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, bare, broker.SMS, "", "hello", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := campaign.Approve(ctx, conn, bare, false, now); !wrong(err) || !strings.Contains(err.Error(), "email") {
@@ -647,7 +648,7 @@ func TestWhatAnApprovalRefuses(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, all, segment.Segment{Scope: segment.Everyone}, []string{broker.SMS}, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, all, broker.SMS, "", "hello"); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, all, broker.SMS, "", "hello", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := campaign.Approve(ctx, conn, all, false, now); !errors.Is(err, campaign.ErrEveryone) {
@@ -697,7 +698,7 @@ func TestWhatADraftRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "hello"); !wrong(err) {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "hello", now); !wrong(err) {
 		t.Errorf("a text before there is an audience: %v", err)
 	}
 	for what, c := range map[string]struct {
@@ -746,14 +747,14 @@ func TestWhatADraftRefuses(t *testing.T) {
 		"a subject with a NUL":                {broker.Email, "Of\x00fer", "hello"},
 		"a channel that is none":              {"push", "", "hello"},
 	} {
-		if _, err := campaign.SetContent(ctx, conn, id, c.channel, c.subject, c.body); !wrong(err) {
+		if _, err := campaign.SetContent(ctx, conn, id, c.channel, c.subject, c.body, now); !wrong(err) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "Offer", "hello"); !wrong(err) {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "Offer", "hello", now); !wrong(err) {
 		t.Errorf("an SMS with a subject: %v", err)
 	}
 	if n := count(t, conn, "select count(*) from content_versions"); n != 0 {
