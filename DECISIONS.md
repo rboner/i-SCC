@@ -312,6 +312,50 @@ Seen in those runs, and not part of the relay: the first of the three proofs of 
 
 Not in this step: the process that runs the relay, and a measurement of how many rows it publishes in a second.
 
+### 2026-12-30 The worker: the call to the provider, the rate limit and the six steps
+
+`internal/sender`, `internal/worker` and the command `scc worker`, as section 11 of the plan describes them ("Bir mesajın yolu", "Hız sınırı ve 429", "Hata ve kapanma kuralları"). With them a message goes from the outbox to the mock provider. Choices, each open to change:
+
+The call:
+
+- Every call has a connection of its own. Go's client sends a request again by itself when a connection it had used before breaks before the first byte of the answer, and it counts a request with an `Idempotency-Key` among those it may send again (`shouldRetryRequest` in `net/http/transport.go` and `isReplayable` in `request.go` of Go 1.27.5 were read for this). Such a call would be one that the retry rule did not count and the rate limit did not see. A new connection is never one that was used before. Alternative: keep the connections and take from the request what makes it repeatable, which depends on how the client decides today.
+- A connection that cannot be made is "retryable": no request left, so nobody has to wonder whether it arrived. Everything else without an answer is "unknown". An answer that the contract does not have, a redirect for example, is "unknown" too and is not followed.
+- `Retry-After` is obeyed as it comes, without an upper limit, as the plan says. A number too large to count becomes the longest wait there is, about 292 years, and is not taken for a header that cannot be read, which would make one second of it. Missing, not a number of seconds, not a date, or a date that has passed: one second, and a line in the log.
+- The text of the last error is the status and the word the provider gives in its body, `503 outage`. The contract did not have that body; it is among the agent's additions in `docs/provider-contract.md` now. What an answer means is decided by its status alone.
+
+The rate limit:
+
+- Thirty lines of its own, not `golang.org/x/time/rate`: one caller per interval and nothing saved up is all it does, and a module more is five points to check and one more thing to audit.
+- The first caller of a consumer waits one second, and the others behind it: the hold of the plan for a consumer that may just have taken a queue over.
+- A caller that gives up loses its turn. Handing it on would need a queue of callers for something that happens when the worker stops.
+- The limit is exact for the turns and not for the calls. With the real clock and twenty callers a second once held 202 calls at a limit of 200: a call that is late after its turn comes closer to the ones behind it. The test of the measurement allows a tenth; the room between the 85 calls a second of a channel and the 100 the provider takes is for this, and for the calls that come out together after the database held them up, which the plan names.
+
+The consumers:
+
+- All four queues are consumed from the start, the two retry queues too, although day 2 of the plan names the `send` queue and puts the retry queue on day 4. A failed call already goes to `retry_wait` and its message to the retry queue, since the steps of a message were written; without a consumer there it would wait in a queue nobody reads. The handler is the same code for both. What day 4 still has to bring is listed below.
+- A consumer has an AMQP channel of its own and asks the broker for as many unacknowledged messages as it has handlers, 20 and 10.
+- A message that cannot be read is rejected, and the broker puts it into the dead letter queue. A message that can be read and names no row, `{}` for example, is stale: acknowledged, with an error in the log.
+- With less than six seconds of the lease left, the time of the longest call and one more, no call is made and the message is acknowledged; the sweeper ends the attempt.
+- A 429 pauses the channel before the result is written, and also when the lease is lost by then.
+- A write that fails after the call is tried again every second until the lease is over. The call is not made again.
+- A stop: the consumer is cancelled, the handlers get six seconds, and what is still unacknowledged is put back with one `basic.nack`. A run showed that such a message carries `x-acquired-count` and no `x-delivery-count`, as the plan says; one that is lost with its channel carries `x-delivery-count: 1`.
+- A consumer learns that it cannot go on from one stream of the client, the one for cancelled consumers: a value means that the broker cancelled it, and the end of the stream without a value means that the channel is closed. The first version listened to the stream of closed channels as well and reported a closed connection as a cancelled consumer about every other time, because the client ends both streams together.
+- A message that comes before its row is due is counted and waits. The count is not zero on a healthy system, see "The relay" above; the plan calls a growing count a fault of the setup, which holds only for a count that grows fast.
+
+The command and compose:
+
+- `scc worker` runs the relay and the consumers on two connections to the broker. When one of the two ends, the other is stopped and the command ends; compose starts it again. It takes no message before the database answers, and it declares the queues when it starts.
+- Two workers, with `deploy.replicas`. Alternative: two services with two names, which says the same in more lines.
+- `WORKER_SEND_RATE` and `WORKER_RETRY_RATE` set the two rates. Their names belong into `.env.example`, which the agent's settings do not let it edit.
+
+Not in this step, and day 4 of the plan: the loop that runs the sweeper and the completion check, the command that takes rows out of the dead letter queue, a test with two workers on one queue, publishing overdue rows again, the reconciliation with the provider's record, and the metrics. Not in this step, and next: the approval and the API, without which nothing but a test starts a campaign.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: 64 guards, 20 of the call, 38 of the limiter, the look and the consumers, and 6 of the command. Among them: a client that keeps its connections, follows a redirect or reads no `Retry-After`; a stale message that takes a turn; a message that is acknowledged before its call, or not at all; a paused channel that is asked again and again; a 429 that pauses nothing, or only with the lease; a stop that ends a call on its way, loses what was not claimed, or waits for ever; a consumer whose end goes unnoticed; a worker without its relay, without its consumers, or without its database.
+
+The breaks found four things that the tests had not: a row that was skipped and whose message was not acknowledged passed every test, because the queue was looked at a moment before the message was back in it; a closed connection was reported as a cancelled consumer; the test of a database that fails measured its pauses across two messages and was short of its own number by a few milliseconds in most runs; and the measurement of the limiter allowed one call more than the rate in a second and saw two. All four are fixed, and the last is a fact about the limit that the README states.
+
+A run of the whole stack, `docker compose up` with nothing set: two workers, and the management API of the broker shows two consumers on each `send` and `retry` queue, one active and one waiting. A campaign of 1,982 SMS and 2,000 e-mails, written into the tables by hand because nothing else can start one yet, was through in 37 seconds: 3,968 rows sent, 14 failed with the permanent errors the mock injects. In the provider's record the most accepted requests in any second were 70 for SMS and 72 for e-mail, the limit of the provider was never reached, 105 repeats went through the retry queues, and no key was accepted twice; eight repeats after a lost or late answer were `replayed`. The workers logged nothing, so no message came early. `docker compose stop worker` took one second, with exit code 0 for both.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
