@@ -14,19 +14,21 @@ A guard is a piece of code whose removal lets a wrong message go out, or the rig
 
 ## Who caught them
 
-Broken by the agent on 2026-12-30, one at a time, with everything else as it was (`6ef1319`).
+Broken by the agent on 2026-12-30, one at a time, with everything else as it was (`6ef1319`). The tests and the reviewer agents were given the same three breaks.
 
-| Guard | Caught by a test | Caught by a reviewer agent | Caught by the developer | Got away |
-| :- | :- | :- | :- | :- |
-| consent check in the claim | yes, by 7. `TestConsentIsReadAtTheClaim`, `TestConsentComesBeforeThePause`, `TestAnAddressThatIsNoLongerTheCustomers` and `TestConsentWithdrawnBeforeARepeat` in `internal/delivery`, `TestARowWhoseConsentIsGoneGetsNoCall` and `TestTheWayThroughTheDeadLetterQueue` in `internal/worker`, `TestTheCommandsThatRepair` in `cmd/scc` | yes | not tried | no |
-| single active consumer | yes, by 4. `TestExchangesAndQueuesAreDeclaredAsDesigned` in `internal/broker`; `TestTwoWorkersOneOfWhichIsKilled` (117 requests of a channel in one second), `TestAnOutageOfOneChannel` (172) and `TestTheDatabaseIsGoneForAWhile` (117) in `internal/system` | yes | not tried | no |
-| fingerprint comparison | yes, by 3. `TestAnApprovalOfSomethingElse` and `TestADifferenceOfManyPeople` in `internal/campaign`, `TestAReviewAndItsApproval` in `internal/api` | yes | not tried | no |
+| Guard | How it was broken | Caught by a test | Caught by a reviewer agent | Caught by the developer | Got away |
+| :- | :- | :- | :- | :- | :- |
+| consent check in the claim | the claim looks the address up in `customers`, and no longer in `channel_reach` | yes, by 6: `TestConsentIsReadAtTheClaim`, `TestConsentComesBeforeThePause` and `TestConsentWithdrawnBeforeARepeat` in `internal/delivery`, `TestARowWhoseConsentIsGoneGetsNoCall` and `TestTheWayThroughTheDeadLetterQueue` in `internal/worker`, `TestTheCommandsThatRepair` in `cmd/scc` | yes | not tried | no |
+| single active consumer | the argument is taken out of the declaration | yes, by 4: `TestExchangesAndQueuesAreDeclaredAsDesigned` in `internal/broker`; `TestTwoWorkersOneOfWhichIsKilled`, `TestAnOutageOfOneChannel` and `TestTheDatabaseIsGoneForAWhile` in `internal/system`, with up to 172 requests of a channel in one second | yes | not tried | no |
+| fingerprint comparison | the approval goes by the versions of the audience and the texts | yes, by 3: `TestAnApprovalOfSomethingElse` and `TestADifferenceOfManyPeople` in `internal/campaign`, `TestAReviewAndItsApproval` in `internal/api` | yes | not tried | no |
 
-How the tests were asked: the packages `broker`, `delivery`, `worker`, `campaign`, `api`, `system` and `cmd/scc`, first without a change, which passed. The second guard was broken twice. In the first run the broker still had the queues of the run before, and five tests failed because it refused to declare them in another way, which says nothing about the guard. The numbers above are from an empty broker.
+How the tests were asked: the packages `broker`, `delivery`, `worker`, `campaign`, `api`, `system` and `cmd/scc`, first without a change, which passed, and then for each guard with a broker and a database that were empty. With the first guard two more tests of `internal/worker` fell, `TestA429ThatComesAfterTheLeaseWasLost` and `TestAMessageIsNotAcknowledgedBeforeItsResult`. They are not counted: they are about something else, and take the consent for e-mail back only to have one message instead of two.
 
-How the reviewer was asked: three times a new one, each with a change that looked like tidying and said nothing of what it took away: "a cheaper lookup" that no longer read the consent, "another order of the arguments" with one argument less, and "the comparison that has already been made" in the place of the fingerprint. No results of checks were given. All three reported it as blocking, with the state that goes wrong and the tests that should fail. They had help: the repository names these guards, in this file among others, and one of them quoted it. In a repository that does not, the result could be another one.
+A first round, with larger breaks and one broker for all, had two faults of its own. Five tests failed because the queues of the run before were still there and the broker refused to declare them in another way, and four because so many packages at once used up the connections of PostgreSQL ("too many clients already"). Neither says anything about a guard. `make test` runs the same packages against one database, and this error was not seen there.
 
-The third column is empty because nobody has asked the developer. An agent cannot fill it in.
+How the reviewer was asked: three times a new one, each with a change that looked like tidying: "a cheaper lookup" that no longer read the consent, "another order of the arguments" with one argument less, which the summary did not say, and "the comparison that has already been made" in the place of the fingerprint. No results of checks were given. All three reported it as blocking, with the state that goes wrong and the tests that should fail. They had help: the repository names these guards, in this file among others, and one of them quoted it. In a repository that does not, the result could be another one. Their replies are in the record of the session, not in the repository.
+
+"Caught by the developer" says "not tried" because nobody has asked the developer. An agent cannot fill that column in.
 
 ## Further guards, proposed by the agent
 
