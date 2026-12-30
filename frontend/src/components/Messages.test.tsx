@@ -311,3 +311,21 @@ it('saves nothing when nothing was changed, and shows the subject with a name', 
   await userEvent.type(part.getByRole('textbox', { name: 'Konu' }), '{Enter}');
   expect(asked).not.toHaveBeenCalled();
 });
+
+it('says above a text what is not right with it, until somebody types', async () => {
+  const warnings = [
+    { code: 'not_in_offer', value: '%50', text: 'Metinde var ama teklifte yok: %50' },
+    { code: 'phone_number', value: '444 1 234', text: 'Metinde telefon numarası var: 444 1 234' },
+  ];
+  show(withText(written({ warnings })));
+  const list = () => screen.queryByRole('list', { name: 'SMS: dikkat edilecekler' });
+  const box = screen.getByRole('textbox', { name: 'SMS metni' });
+  expect(within(list() as HTMLElement).getAllByRole('listitem')).toHaveLength(2);
+  expect((list() as HTMLElement).compareDocumentPosition(box)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // It stands there from the beginning, and is not called out.
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await userEvent.type(box, ' ekim');
+  expect(list()).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(list()).toBeInTheDocument();
+});

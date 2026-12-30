@@ -50,8 +50,9 @@ const FAILURE: Record<string, string> = {
   writing: 'Bu kanalın metni zaten yazılıyor.',
   review_over: 'Bu önizlemenin süresi doldu ya da yerine yenisi açıldı.',
   nobody: 'Bu kitleden mesaj alabilecek kimse yok. Kitleyi genişletin ya da kanal ekleyin.',
-  everyone: 'Kitle bütün müşteriler. Bunu istediğinizi işaretleyin.',
-  not_accepted: 'Önce listedekileri gördüğünüzü işaretleyin.',
+  everyone: 'Kitle bütün müşteriler ya da neredeyse hepsi. Bunu istediğinizi işaretleyin.',
+  not_accepted: 'Önce listeyi görüp kutuyu işaretleyin.',
+  approved_other: 'Bu kampanya başka bir önizlemeden onaylandı. Sayfayı yenileyin.',
   no_answer: 'Claude cevap vermedi. Birazdan yeniden deneyin.',
   key_refused:
     'Claude bu sunucunun anahtarını kabul etmiyor. Yeniden denemek işe yaramaz, anahtara bakılması gerekiyor.',

@@ -1,3 +1,4 @@
+import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -123,9 +124,9 @@ export function Conditions({
             {audience.warnings
               .filter((w) => w.condition_id === condition.id)
               .map((w) => (
-                <Typography key={w.kind} variant="body2" sx={{ mt: 0.5 }}>
+                <Alert key={w.kind} severity="warning" role="note" icon={false} sx={{ mt: 0.5, py: 0 }}>
                   {w.text}
-                </Typography>
+                </Alert>
               ))}
           </Box>
         ))}
@@ -189,6 +190,11 @@ export function Conditions({
             >
               Vazgeç
             </Button>
+          )}
+          {changed && wrong && (
+            <Typography color="textSecondary" sx={{ alignSelf: 'center' }}>
+              {channels.length === 0 ? 'En az bir kanal seçin.' : 'Boş kalan alanı doldurun.'}
+            </Typography>
           )}
         </Stack>
       </Stack>

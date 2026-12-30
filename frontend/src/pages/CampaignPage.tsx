@@ -13,6 +13,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import {
   api,
+  ApiError,
   type Audience,
   type Campaign,
   type Catalog,
@@ -39,7 +40,10 @@ import { CHANNEL, count, messages } from '../words';
 export function CampaignPage({ id }: { id: number }) {
   const { value: campaign, error, reload } = useLoaded((signal) => api.read(id, signal), String(id));
   const { value: catalog, error: noCatalog } = useLoaded(api.catalog, 'catalog');
-  const [approved, setApproved] = useState(false);
+  const [approved, setApproved] = useState<'here' | 'elsewhere'>();
+  // Whoever saw a draft here and did not send it is told that it has been sent.
+  const [draft, setDraft] = useState(false);
+  if (!draft && campaign?.status === 'draft') setDraft(true);
   if (!campaign)
     return error === undefined ? <LinearProgress aria-label="Kampanya yükleniyor" /> : <Failure error={error} />;
   return (
@@ -47,18 +51,28 @@ export function CampaignPage({ id }: { id: number }) {
       <title>{`${campaign.brief.slice(0, 60)} | Kampanyalar`}</title>
       <Failure error={error ?? noCatalog} />
       {/* Approved is approved, also when the campaign could not be loaded again after it. */}
-      {campaign.status === 'draft' && !approved ? (
+      {campaign.status === 'draft' && approved !== 'here' ? (
         <DraftCampaign
           campaign={campaign}
           catalog={catalog}
           onChange={reload}
           onApproved={() => {
-            setApproved(true);
+            setApproved('here');
+            void reload();
+          }}
+          // What this page shows is not what went out, so it says nothing before that is here.
+          onElsewhere={() => {
+            setApproved('elsewhere');
             void reload();
           }}
         />
       ) : (
-        <SentCampaign campaign={campaign} catalog={catalog} approved={approved} onEnd={reload} />
+        <SentCampaign
+          campaign={campaign}
+          catalog={catalog}
+          approved={approved ?? (draft ? 'meanwhile' : undefined)}
+          onEnd={reload}
+        />
       )}
     </Stack>
   );
@@ -72,15 +86,25 @@ function SentCampaign({
 }: {
   campaign: Campaign;
   catalog: Catalog | undefined;
-  /** It was approved on this page, just now. */
-  approved: boolean;
+  /** It was approved while this page was open: from its own preview, from another one, or nobody knows. */
+  approved: 'here' | 'elsewhere' | 'meanwhile' | undefined;
   onEnd: () => Promise<void>;
 }) {
   return (
     <>
       <Hidden component="h1">Kampanya {campaign.id}</Hidden>
       <AnnotatedBrief brief={campaign.brief} phrases={campaign.audience?.criteria ?? []} />
-      <Tracking id={campaign.id} focus={approved} onEnd={onEnd} />
+      {approved === 'elsewhere' && (
+        <Alert severity="warning">
+          Bu kampanya başka bir önizlemeden onaylandı. Giden mesajlar sizin gördüğünüzden farklı olabilir.
+        </Alert>
+      )}
+      {approved === 'meanwhile' && (
+        <Alert severity="warning">
+          Bu kampanya bu arada onaylandı. Kaydetmediğiniz değişiklikler gönderilmedi. Giden kural ve metinler aşağıda.
+        </Alert>
+      )}
+      <Tracking id={campaign.id} focus={approved !== undefined} onEnd={onEnd} />
       <Box component="section" aria-labelledby="who">
         <Typography variant="h2" id="who" sx={{ mb: 1 }}>
           Kitle
@@ -118,11 +142,14 @@ function DraftCampaign({
   catalog,
   onChange,
   onApproved,
+  onElsewhere,
 }: {
   campaign: Campaign;
   catalog: Catalog | undefined;
   onChange: () => Promise<void>;
   onApproved: () => void;
+  /** It turns out that somebody has approved it from another preview. */
+  onElsewhere: () => void;
 }) {
   // The list opens this page and asks for the first reading. It is asked for
   // once, also when the page is loaded again. One that is under way, from an
@@ -131,7 +158,9 @@ function DraftCampaign({
   const navigate = useNavigate();
   const wanted = (location.state as { read?: boolean } | null)?.read === true && !campaign.audience;
   const [reading, setReading] = useState<Reading>();
-  const [asking, setAsking] = useState(() => wanted || readingOf(campaign.id) !== undefined);
+  // Taken when the page is drawn: a reading can end before the effect below runs, and nobody would ever say that it is over.
+  const [found] = useState(() => readingOf(campaign.id));
+  const [asking, setAsking] = useState(wanted || found !== undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const audience = campaign.audience;
@@ -163,11 +192,11 @@ function DraftCampaign({
   };
 
   useEffect(() => {
-    const under = readingOf(campaign.id);
+    const under = found ?? readingOf(campaign.id);
     if (!wanted && !under) return;
     if (wanted) void navigate('.', { replace: true, state: null });
     void finish(under ?? readBrief(campaign.id, false));
-  }, [wanted, navigate, finish, campaign.id]);
+  }, [wanted, navigate, finish, found, campaign.id]);
 
   // What is changed on the page and not saved. A new reading would throw it
   // away, and an approval would send something else than what is seen here.
@@ -250,8 +279,11 @@ function DraftCampaign({
                 audience={audience}
                 unsaved={unsaved}
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
+                reach={reach.value}
                 onRefused={() => void reach.reload()}
+                onChanged={onChange}
                 onApproved={onApproved}
+                onElsewhere={onElsewhere}
               />
             </>
           )}
@@ -262,6 +294,16 @@ function DraftCampaign({
 }
 
 const ruled = (audience: Audience) => audience.segment.scope === 'everyone' || !!audience.segment.rule;
+
+/** What was said about one version of an audience before its approval. */
+interface Said {
+  version: number;
+  everyone?: boolean;
+  asked?: boolean;
+  error?: unknown;
+}
+
+const moved = (error: unknown) => error instanceof ApiError && error.code === 'moved';
 
 /** What has to be done before the page may begin again or send. */
 const UNSAVED = 'Önce değişikliği kaydedin ya da vazgeçin.';
@@ -444,6 +486,16 @@ function Who({
           {typed && ' Önce kuraldaki değişikliği kaydedin ya da vazgeçin.'}
         </Alert>
       )}
+      {warnings.length > 0 && (
+        // Not an announcement: it stands here from the beginning, and says what the review asks to accept.
+        <Alert severity="warning" role="note" sx={{ mb: 2 }}>
+          <Box component="ul" sx={{ m: 0, pl: 2 }} aria-label="Dikkat edilecekler">
+            {warnings.map((w, i) => (
+              <li key={i}>{w.text}</li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {reach && <Unreachable reach={reach} />}
       <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
         <Phrases
@@ -473,13 +525,6 @@ function Who({
             />
           ) : (
             <Typography>Henüz kural yok.</Typography>
-          )}
-          {warnings.length > 0 && (
-            <Box component="ul" sx={{ mb: 0, pl: 2.5 }} aria-label="Dikkat edilecekler">
-              {warnings.map((w, i) => (
-                <li key={i}>{w.text}</li>
-              ))}
-            </Box>
           )}
         </Paper>
       </Box>
@@ -515,23 +560,38 @@ function Approval({
   audience,
   unsaved,
   everybody,
+  reach,
   onRefused,
+  onChanged,
   onApproved,
+  onElsewhere,
 }: {
   campaign: Campaign;
   audience: Audience;
   unsaved: boolean;
-  /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
+  /** The audience is every customer or nearly: by its scope, or because the rule leaves hardly anybody out. */
   everybody: boolean;
+  reach: Reach | undefined;
   /** The customers can be others than when they were counted, and then everybody needs the word. */
   onRefused: () => void;
+  /** What the page shows is not what the campaign has any more. */
+  onChanged: () => Promise<void>;
   onApproved: () => void;
+  onElsewhere: () => void;
 }) {
   const [review, setReview] = useState<Review>();
-  const [everyone, setEveryone] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
+  // Another audience is another decision, so what was said about one version
+  // of it is forgotten with the next: the word for everyone, that the server
+  // has asked for it, and what went wrong. Only that it has moved stays.
+  const version = campaign.version ?? 0;
+  const [said, setSaid] = useState<Said>({ version });
+  const now: Partial<Said> = said.version === version ? said : moved(said.error) ? { error: said.error } : {};
+  const { everyone = false, asked = false, error } = now;
+  const say = (more: Partial<Said>) => setSaid((s) => ({ ...(s.version === version ? s : {}), ...more, version }));
 
+  // Also when the server has just said so and the numbers could not be loaded.
+  const needsWord = everybody || asked;
   const missing = audience.channels.filter((c) => !campaign.texts[c]?.current).map((c) => CHANNEL[c]);
   const why = audience.criteria.some((p) => p.open)
     ? 'Önce karar bekleyen ifadeye karar verin.'
@@ -539,17 +599,21 @@ function Approval({
       ? `Önce ${missing.join(' ve ')} metnini yazdırın.`
       : unsaved
         ? UNSAVED
-        : undefined;
+        : needsWord && !everyone
+          ? 'Önce yukarıdaki kutuyu işaretleyin.'
+          : undefined;
 
   const open = async () => {
     setBusy(true);
-    setError(undefined);
+    say({ error: undefined });
     try {
-      setReview(await api.review(campaign.id, everybody && everyone));
+      setReview(await api.review(campaign.id, version, needsWord && everyone));
     } catch (e) {
       setReview(undefined);
-      setError(e);
-      onRefused();
+      const code = e instanceof ApiError ? e.code : undefined;
+      say({ error: e, ...(code === 'everyone' && { asked: true }) });
+      if (code === 'approved' || code === 'moved') await onChanged();
+      else onRefused();
     }
     setBusy(false);
   };
@@ -562,25 +626,27 @@ function Approval({
       <Typography sx={{ mb: 1.5 }}>
         Önce kimin hangi mesajı alacağını görürsünüz. Siz onaylamadan hiçbir şey gönderilmez.
       </Typography>
-      {everybody && (
+      {needsWord && (
         <Box>
           <FormControlLabel
-            control={<Checkbox checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />}
-            label="Kitle bütün müşteriler, bunu istiyorum"
+            control={<Checkbox checked={everyone} onChange={(e) => say({ everyone: e.target.checked })} />}
+            label={
+              audience.segment.scope === 'everyone' || (reach && reach.matched === reach.customers)
+                ? 'Kitle bütün müşteriler, bunu istiyorum'
+                : reach?.everyone
+                  ? `Kitle neredeyse herkes: ${count(reach.customers)} müşteriden ${count(reach.matched)} müşteri. Bunu istiyorum`
+                  : 'Kitle neredeyse herkes, bunu istiyorum'
+            }
           />
         </Box>
       )}
       <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button
-          variant="contained"
-          disabled={busy || why !== undefined || (everybody && !everyone)}
-          onClick={() => void open()}
-        >
+        <Button variant="contained" disabled={busy || why !== undefined} onClick={() => void open()}>
           Önizle ve onayla
         </Button>
         {why && <Typography color="textSecondary">{why}</Typography>}
       </Stack>
-      <Failure error={error} onClose={() => setError(undefined)} />
+      <Failure error={error} onClose={() => say({ error: undefined })} />
       {review && (
         <ReviewDialog
           // Another review is another decision: nothing stays ticked.
@@ -588,8 +654,10 @@ function Approval({
           campaign={campaign.id}
           review={review}
           onAgain={() => void open()}
+          onEdited={() => void onChanged()}
           onClose={() => setReview(undefined)}
           onApproved={onApproved}
+          onElsewhere={onElsewhere}
         />
       )}
     </Box>

@@ -14,7 +14,7 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { api, ApiError, type Changed, type Channel, CHANNELS, type Review, type Sample } from '../api';
 import { CHANNEL, count, messages, time } from '../words';
@@ -37,15 +37,21 @@ export function ReviewDialog({
   campaign,
   review,
   onAgain,
+  onEdited,
   onClose,
   onApproved,
+  onElsewhere,
 }: {
   campaign: number;
   review: Review;
   /** Opens a new review in the place of this one. */
   onAgain: () => void;
+  /** What the page behind shows has been saved over. */
+  onEdited: () => void;
   onClose: () => void;
   onApproved: () => void;
+  /** Somebody has approved the campaign from another preview. */
+  onElsewhere: () => void;
 }) {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,7 +59,13 @@ export function ReviewDialog({
 
   const changed = error instanceof ApiError ? error.changed : undefined;
   const over = error instanceof ApiError && error.code === 'review_over';
+  // The box can be below the edge of what is shown, and then nothing else
+  // would say why the button is off.
+  const mustTick = review.to_accept.length > 0 && !accepted && !changed && !over && !busy;
+  const reason = useId();
+  const box = useRef<HTMLInputElement>(null);
   const channels = CHANNELS.filter((c) => review.channels[c]);
+  const most = review.channels.sms?.most_parts ?? 0;
   const sending = Object.fromEntries(channels.map((c) => [c, review.channels[c]?.counts.sending ?? 0]));
   const offer = [
     review.audience.offer.discount,
@@ -70,6 +82,8 @@ export function ReviewDialog({
     } catch (e) {
       setError(e);
       setBusy(false);
+      if (e instanceof ApiError && e.code === 'approved_other') onElsewhere();
+      if (e instanceof ApiError && e.changed?.edited) onEdited();
     }
   };
 
@@ -139,6 +153,8 @@ export function ReviewDialog({
             ))}
           </Box>
 
+          {most > 1 && <Typography>Bir SMS en fazla {count(most)} SMS olarak ücretlenir.</Typography>}
+
           {review.to_accept.length > 0 && (
             <Alert severity="warning" icon={false}>
               <Typography sx={{ fontWeight: 600 }}>Göndermeden önce görmeniz gerekenler</Typography>
@@ -148,7 +164,13 @@ export function ReviewDialog({
                 ))}
               </ul>
               <FormControlLabel
-                control={<Checkbox checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />}
+                control={
+                  <Checkbox
+                    checked={accepted}
+                    onChange={(e) => setAccepted(e.target.checked)}
+                    slotProps={{ input: { ref: box } }}
+                  />
+                }
                 label="Hepsini gördüm, bu hâliyle gönderilsin"
               />
             </Alert>
@@ -169,9 +191,19 @@ export function ReviewDialog({
         </Box>
       )}
       <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', rowGap: 1 }}>
-        <Typography variant="body2" color="textSecondary" sx={{ mr: 'auto', width: { xs: '100%', sm: 'auto' } }}>
-          {time(review.expires_at)} saatine kadar geçerli
-        </Typography>
+        <Box sx={{ mr: 'auto', width: { xs: '100%', sm: 'auto' } }}>
+          <Typography variant="body2" color="textSecondary">
+            {time(review.expires_at)} saatine kadar geçerli
+          </Typography>
+          {mustTick && (
+            <Typography variant="body2">
+              <span id={reason}>Önce listeyi görüp kutuyu işaretleyin.</span>{' '}
+              <Button size="small" onClick={() => box.current?.focus()} sx={{ py: 0 }}>
+                Listeye git
+              </Button>
+            </Typography>
+          )}
+        </Box>
         <Button onClick={onClose} disabled={busy}>
           Vazgeç
         </Button>
@@ -183,6 +215,7 @@ export function ReviewDialog({
           <Button
             variant="contained"
             disabled={busy || (review.to_accept.length > 0 && !accepted)}
+            aria-describedby={mustTick ? reason : undefined}
             onClick={() => void approve()}
           >
             {messages(sending)} gönder
@@ -230,7 +263,7 @@ function Samples({
 function Difference({ changed }: { changed: Changed }) {
   const names = (people: Changed['left'], n: number) => {
     const shown = people.map((p) => `${p.name} (${CHANNEL[p.channel]})`).join(', ');
-    return n > people.length ? `${shown} ve ${count(n - people.length)} kişi daha` : shown;
+    return n > people.length ? `${shown} ve ${count(n - people.length)} mesaj daha` : shown;
   };
   return (
     <Alert severity="warning" role="alert">
@@ -240,7 +273,11 @@ function Difference({ changed }: { changed: Changed }) {
       {changed.texts > 0 && <Typography>{count(changed.texts)} kişinin metni değişti.</Typography>}
       {changed.edited && <Typography>Kampanyanın kitlesi, teklifi ya da metni düzenlendi.</Typography>}
       {changed.everyone && (
-        <Typography>Kitle artık bütün müşteriler ya da artık herkes değil. Kuralı yeniden okuyun.</Typography>
+        <Typography>
+          {changed.everyone_now
+            ? 'Kitle artık bütün müşteriler ya da neredeyse hepsi. Kuralı yeniden okuyun.'
+            : 'Kitle artık neredeyse herkes değil. Kuralı yeniden okuyun.'}
+        </Typography>
       )}
     </Alert>
   );

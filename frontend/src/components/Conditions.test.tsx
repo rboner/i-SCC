@@ -1,9 +1,12 @@
+import { ThemeProvider } from '@mui/material/styles';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
 import type { Audience, Catalog, Reach } from '../api';
+import { theme } from '../theme';
 import { Conditions, type Edit } from './Conditions';
+import { Failure } from './Failure';
 
 const audience: Audience = {
   rule: '',
@@ -26,6 +29,7 @@ const audience: Audience = {
 const catalog = { values: {}, most: { age: 120, within_days: 365, min_count: 1000 } } as unknown as Catalog;
 const reach: Reach = {
   matched: 5,
+  customers: 5000,
   everyone: false,
   channels: {},
   conditions: { c1: { people: 1200 }, c2: { people: 0, note: 'Bu koşul kimseyi elemiyor.' } },
@@ -53,7 +57,9 @@ it('saves another window as one that a person chose', async () => {
   const days = screen.getByRole('textbox', { name: 'Son kaç gün' });
   await userEvent.clear(days);
   expect(save()).toBeDisabled();
+  expect(screen.getByText('Boş kalan alanı doldurun.')).toBeInTheDocument();
   await userEvent.type(days, '14');
+  expect(screen.queryByText('Boş kalan alanı doldurun.')).not.toBeInTheDocument();
   await userEvent.click(save());
   const sent = onSave.mock.calls[0]?.[0].segment.rule?.conditions[1];
   expect(sent).toMatchObject({ id: 'c2', within_days: 14 });
@@ -153,4 +159,54 @@ it('takes nothing while the rule is saved', () => {
 it('says what the two boxes are for', () => {
   open();
   expect(screen.getByRole('group', { name: 'Kanallar' })).toBeInTheDocument();
+});
+
+it('has Turkish names for what the library brings along', async () => {
+  const inCity: Audience = {
+    ...audience,
+    segment: {
+      scope: 'filtered',
+      rule: {
+        match: 'all',
+        conditions: [{ id: 'c1', type: 'attribute', field: 'city', operator: 'in', values: ['Bursa'] }],
+      },
+    },
+  };
+  const onClose = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <Conditions
+        audience={inCity}
+        reach={undefined}
+        catalog={{ ...catalog, values: { city: ['Bursa', 'Ankara'] } }}
+        focus={false}
+        busy={false}
+        onTyped={vi.fn()}
+        onSave={vi.fn()}
+      />
+    </ThemeProvider>,
+  );
+  expect(screen.getByRole('button', { name: 'Aç' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('combobox', { name: 'Değerler' }));
+  expect(screen.getByRole('button', { name: 'Kapat' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Temizle' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^(Open|Close|Clear)$/ })).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  render(
+    <ThemeProvider theme={theme}>
+      <Failure error={new TypeError('x')} onClose={onClose} />
+    </ThemeProvider>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+  expect(onClose).toHaveBeenCalled();
+});
+
+it('says what is missing when no channel is left', async () => {
+  const { save } = open();
+  for (const name of ['SMS', 'E-posta']) {
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name });
+    if (box.checked) await userEvent.click(box);
+  }
+  expect(save()).toBeDisabled();
+  expect(screen.getByText('En az bir kanal seçin.')).toBeInTheDocument();
 });

@@ -461,6 +461,16 @@ function Editor({
         if (changed && !saving) void save();
       }}
     >
+      {/* They are about the text that is saved, and say nothing about one that is being typed. */}
+      {text.warnings.length > 0 && !changed && (
+        <Alert severity="warning" role="note" sx={{ mb: 2 }}>
+          <Box component="ul" sx={{ m: 0, pl: 2 }} aria-label={`${CHANNEL[channel]}: dikkat edilecekler`}>
+            {text.warnings.map((w) => (
+              <li key={w.code + w.value}>{w.text}</li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {channel === 'email' && (
         <TextField
           label="Konu"
@@ -508,11 +518,6 @@ function Editor({
         )}
       </Stack>
       {catalog && <Preview channel={channel} subject={subject} body={body} text={catalog.text} />}
-      {text.warnings.map((w) => (
-        <Typography key={w.code + w.value} variant="body2" sx={{ mt: 1 }}>
-          {w.text}
-        </Typography>
-      ))}
       {error !== undefined && (
         <Alert severity="error" sx={{ mt: 1.5 }}>
           {explain(error).title}
