@@ -203,12 +203,20 @@ func (s *Server) message(w http.ResponseWriter, r *http.Request) {
 	key := r.Header.Get("Idempotency-Key")
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBody))
 	var m message
-	// A body with one field of the wrong kind still gives the other fields,
-	// and so does one with bytes that are not UTF-8. Those the decoder
-	// replaces without a word: two different texts would become the same
-	// one, and the request would look like one the provider can read. So
-	// they are looked for here, in what was sent.
-	readable := json.Unmarshal(body, &m) == nil && err == nil && utf8.Valid(body)
+	// A body that is longer than the provider reads is not decoded at all:
+	// its first part could look like a whole message. A body with one field
+	// of the wrong kind still gives the other fields.
+	readable := err == nil && json.Unmarshal(body, &m) == nil
+	// What is not text the decoder replaces without a word, by the sign for
+	// "here was something I could not read": a byte that is not UTF-8, and
+	// half of a pair of escapes. Two different texts would become the same
+	// one, and the request would look like one the provider can read. Nobody
+	// sends that sign on purpose, so a value that holds it is not read.
+	for _, value := range []string{m.Channel, m.Address, m.Subject, m.Text} {
+		if strings.ContainsRune(value, utf8.RuneError) {
+			readable = false
+		}
+	}
 	channel := m.Channel == SMS || m.Channel == Email
 	// A key that is too long is not one the provider can keep. It is cut for
 	// the record, before the cleaning below, which also mends a letter that
