@@ -171,12 +171,14 @@ function DraftCampaign({
 
   // What is changed on the page and not saved. A new reading would throw it
   // away, and an approval would send something else than what is seen here.
-  const [typed, setTyped] = useState<Partial<Record<Channel | 'rule', boolean>>>({});
-  const onTyped = useCallback((what: Channel | 'rule', is: boolean) => {
+  const [typed, setTyped] = useState<Partial<Record<Channel | 'rule' | 'brief', boolean>>>({});
+  const onTyped = useCallback((what: Channel | 'rule' | 'brief', is: boolean) => {
     setTyped((t) => ({ ...t, [what]: is }));
   }, []);
   const onRuleTyped = useCallback((is: boolean) => onTyped('rule', is), [onTyped]);
-  const unsaved = Object.values(typed).some(Boolean);
+  const onBriefTyped = useCallback((is: boolean) => onTyped('brief', is), [onTyped]);
+  const below = typed.rule === true || CHANNELS.some((c) => typed[c]);
+  const unsaved = below || typed.brief === true;
 
   const change = async (what: () => Promise<unknown>) => {
     setBusy(true);
@@ -196,10 +198,17 @@ function DraftCampaign({
         <Brief
           campaign={campaign}
           disabled={asking || busy}
-          unsaved={unsaved}
+          unsaved={below}
+          onTyped={onBriefTyped}
           onRead={() => void read(audience !== undefined)}
           onSave={async (brief) => {
-            await api.setBrief(campaign.id, brief);
+            // From the first click on, so that a second one asks for nothing.
+            setBusy(true);
+            try {
+              await api.setBrief(campaign.id, brief);
+            } finally {
+              setBusy(false);
+            }
             await read(false);
           }}
         />
@@ -261,17 +270,26 @@ function Brief({
   campaign,
   disabled,
   unsaved,
+  onTyped,
   onRead,
   onSave,
 }: {
   campaign: Campaign;
   disabled: boolean;
+  /** Something below the brief is changed and not saved. */
   unsaved: boolean;
+  /** Says whether another brief is written here and not read yet. */
+  onTyped: (is: boolean) => void;
   onRead: () => void;
   onSave: (brief: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<string>();
   const [error, setError] = useState<unknown>();
+  const changed = editing !== undefined && editing.trim() !== campaign.brief;
+  useEffect(() => {
+    onTyped(changed);
+    return () => onTyped(false);
+  }, [onTyped, changed]);
   if (editing === undefined) {
     return (
       <>
@@ -322,17 +340,18 @@ function Brief({
         slotProps={{ input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } } }}
       />
       <Failure error={error} />
-      <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
-        <Button
-          type="submit"
-          variant="contained"
-          disabled={disabled || editing.trim() === '' || editing.trim() === campaign.brief}
-        >
+      <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center' }}>
+        <Button type="submit" variant="contained" disabled={disabled || unsaved || editing.trim() === '' || !changed}>
           Kitleyi bul
         </Button>
         <Button disabled={disabled} onClick={() => setEditing(undefined)}>
           Vazgeç
         </Button>
+        {unsaved && (
+          <Typography variant="body2" color="textSecondary">
+            {UNSAVED}
+          </Typography>
+        )}
       </Stack>
     </form>
   );

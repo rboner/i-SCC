@@ -347,6 +347,47 @@ describe('what is changed and not saved', () => {
   });
 });
 
+describe('another brief', () => {
+  const write = async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Brief' }), ' yazalım');
+  };
+
+  it('that is written and not read holds up the approval of the one before', async () => {
+    await write();
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled();
+  });
+
+  it('is not read over a rule that is changed and not saved', async () => {
+    await write();
+    expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeDisabled();
+  });
+
+  it('is sent once, however often the button is pressed', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      const response = others(path, init);
+      return path.endsWith('/brief') ? slow : response;
+    });
+    answers['PUT /api/campaigns/1/brief'] = () => Response.json({});
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'ready', current: true });
+    await write();
+    const button = screen.getByRole('button', { name: 'Kitleyi bul' });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    answer(Response.json({}));
+    await waitFor(() => expect(times('POST /api/campaigns/1/audience')).toBe(1));
+    expect(times('PUT /api/campaigns/1/brief')).toBe(1);
+  });
+});
+
 describe('the approval', () => {
   const change = async () => {
     open();
