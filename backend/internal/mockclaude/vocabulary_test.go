@@ -49,6 +49,14 @@ func TestTheVocabulary(t *testing.T) {
 		"Son 10 günde siteye girenlere":                      {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10)}},
 		"31 yaşın altındaki müşterilere":                     {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
 		"31 yaş altı üyelere":                                {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"Son 10 günde en az 3 kez siteye girenlere":          {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
+		"Son 10 günde siteye en az 3 kez girenlere":          {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
+		"Son 60 günde hiç siteye girmeyen müşterilere":       {{Type: segment.Event, Event: segment.Visit, Operator: segment.NotHappened, WithinDays: day(60)}},
+		"Kayseri'dekiler Hariç":                              {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Son 30 günde alışveriş yapMAYAN müşterilere":        {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
+		"Son 30 günde satın alma yapanlara":                  {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},
+		"Son 30 günde satın almamış müşterilere":             {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
+		"istanbul'daki müşterilere":                          {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"İstanbul"}}},
 		"30 yaş üstü müşterilere":                            {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
 		"En fazla 30 yaşında olan müşterilere":               {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
 		"Toplam en az 5.000 TL harcayan müşterilere":         {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
@@ -81,10 +89,15 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 	// "Hiç" without a window, everyone, and nobody.
 	for brief, want := range map[string]audience.Outcome{
-		"Hiç alışveriş yapmayan müşterilere":           audience.NeedsDecision,
-		"Bütün müşterilerimize %20 indirim.":           audience.Ready,
-		"Yeni sezon geldi, samimi bir dille anlatalım": audience.NoAudience,
-		"Altınordu'daki müşterilere":                   audience.NeedsDecision,
+		"Hiç alışveriş yapmayan müşterilere":                  audience.NeedsDecision,
+		"İzmir'deki podcast dinleyenlere %10 indirim":         audience.NeedsDecision,
+		"Podcast dinleyen gold üyelere":                       audience.NeedsDecision,
+		"Podcast dinleyen bütün müşterilere":                  audience.NeedsDecision,
+		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere": audience.NeedsDecision,
+		"Son 14 günde sepetinde ayakkabı bırakan müşterilere": audience.NeedsDecision,
+		"Bütün müşterilerimize %20 indirim.":                  audience.Ready,
+		"Yeni sezon geldi, samimi bir dille anlatalım":        audience.NoAudience,
+		"Altınordu'daki müşterilere":                          audience.NeedsDecision,
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != want {

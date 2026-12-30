@@ -72,31 +72,45 @@ const (
 
 var (
 	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*(?: \p{L}+){0,3}? (?:almayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
-	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın al)(\p{L}+)` + who)
-	visitWords    = regexp.MustCompile(`(?i)` + window + `site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
+	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
+	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
 	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)? altı\p{L}*` + who)
 	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*(?: olan\p{L}*)?` + who)
 	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca\p{L}+` + who)
+	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // how a verb says that it did not happen
 	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
 	offerWords    = regexp.MustCompile(`(?i)(?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
 	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = regexp.MustCompile(`(?i)(?:samimi|resmi|nazik|eğlenceli|kısa) bir (?:dil|ton|üslup)\p{L}*`)
-	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*|[\p{L}'’]+(?: [\p{L}'’]+){0,2} (?:olan|kullanan|seven)lar\p{L}*`)
+	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
+	// People by what they do or did: "podcast dinleyenlere", and "podcast
+	// dinleyen" in front of a group that is known.
+	doingWords    = regexp.MustCompile(`(?i)(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
+	categoryWords = regexp.MustCompile(`(?i)` + strings.Join(everyName(catalog.Category), "|"))
 )
+
+// everyName returns the values of a field and their other names, ready to be
+// put into a pattern.
+func everyName(field string) []string {
+	var all []string
+	for _, value := range catalog.Values(field) {
+		all = append(all, value)
+		all = append(all, catalog.Synonyms(field, value)...)
+	}
+	for i, name := range all {
+		// "(?i)" does not know that İ is an i.
+		all[i] = strings.ReplaceAll(regexp.QuoteMeta(name), "İ", "[İIi]")
+	}
+	return all
+}
 
 // names returns a pattern for the values of a field and their other names,
 // one or several joined by "ve", "veya", "ya da" or a comma.
 func names(field string) (*regexp.Regexp, *regexp.Regexp) {
-	var all []string
-	for _, value := range catalog.Values(field) {
-		all = append(all, regexp.QuoteMeta(value))
-		for _, also := range catalog.Synonyms(field, value) {
-			all = append(all, regexp.QuoteMeta(also))
-		}
-	}
+	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)(?:['’]\p{L}+)?`
 	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + `(?: hariç| dışında\p{L}*)?`),
 		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
@@ -148,12 +162,16 @@ func readBrief(brief string) string {
 	}
 
 	add(cartWords, func(m []string) (found, bool) {
+		if categoryWords.MatchString(m[0]) {
+			return found{role: "audience", verdict: "unsupported", note: "Terk edilmiş sepet için kategori seçilemiyor."}, true
+		}
 		return condition(segment.Condition{Type: segment.CartAbandoned, WithinDays: days(m[1], m[2])})
 	})
-	event := func(kind string) func(m []string) (found, bool) {
+	event := func(kind string, order func(m []string) []string) func(m []string) (found, bool) {
 		return func(m []string) (found, bool) {
+			m = order(m)
 			c := segment.Condition{Type: segment.Event, Event: kind, Operator: segment.Happened, WithinDays: days(m[1], m[2]), MinCount: count(m[3])}
-			if strings.HasPrefix(m[5], "ma") || strings.HasPrefix(m[5], "me") {
+			if negated.MatchString(m[5]) {
 				c.Operator, c.MinCount = segment.NotHappened, nil
 			}
 			if m[4] != "" && c.WithinDays == nil {
@@ -162,12 +180,15 @@ func readBrief(brief string) string {
 			return condition(c)
 		}
 	}
-	add(purchaseWords, event(segment.Purchase))
-	add(visitWords, event(segment.Visit))
+	add(purchaseWords, event(segment.Purchase, func(m []string) []string { return m }))
+	// The count and the "hiç" can stand on either side of the site.
+	add(visitWords, event(segment.Visit, func(m []string) []string {
+		return []string{m[0], m[1], m[2], m[3] + m[5], m[4] + m[6], m[7]}
+	}))
 	list := func(field string, name *regexp.Regexp) func(m []string) (found, bool) {
 		return func(m []string) (found, bool) {
 			c := segment.Condition{Type: segment.Attribute, Field: field, Operator: segment.In}
-			if strings.HasSuffix(m[0], "hariç") || strings.Contains(m[0], " dışında") {
+			if words := strings.ToLower(m[0]); strings.HasSuffix(words, "hariç") || strings.Contains(words, " dışında") {
 				c.Operator = segment.NotIn
 			}
 			for _, n := range name.FindAllString(m[0], -1) {
@@ -217,6 +238,9 @@ func readBrief(brief string) string {
 	add(toneWords, func([]string) (found, bool) { return found{role: "tone"}, true })
 	// Whoever is left is somebody the mock does not know.
 	add(peopleWords, func(m []string) (found, bool) {
+		return found{role: "audience", verdict: "unsupported", note: "Mock bu ifadeyi tanımıyor."}, true
+	})
+	add(doingWords, func([]string) (found, bool) {
 		return found{role: "audience", verdict: "unsupported", note: "Mock bu ifadeyi tanımıyor."}, true
 	})
 	slices.SortFunc(all, func(a, b found) int { return a.from - b.from })
