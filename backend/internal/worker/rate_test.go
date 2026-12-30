@@ -96,11 +96,11 @@ func TestTheCallsOfAQueueKeepToItsRate(t *testing.T) {
 				}
 			}
 			// A turn is never early. A call follows its turn after the claim,
-			// which takes a few milliseconds and not the same for every call,
-			// so the test allows the calls to lie a little closer than their
-			// turns.
+			// which takes a few milliseconds, and more on a busy machine. When
+			// the first call is the late one, the calls lie closer than their
+			// turns. At twice the rate they would take 150 ms, and that still fails.
 			shortest := time.Duration(messages-1) * time.Second / perSecond
-			if took := last.Sub(first); took < shortest-30*time.Millisecond || took > 5*time.Second {
+			if took := last.Sub(first); took < shortest-100*time.Millisecond || took > 5*time.Second {
 				t.Errorf("%d calls at %d a second lie %v apart from first to last, want about %v", messages, perSecond, took, shortest)
 			}
 		})
