@@ -1060,6 +1060,51 @@ func TestBytesThatAreNotUTF8InsideTheBody(t *testing.T) {
 	}
 }
 
+// The same through the back door: half of a pair of escapes is plain ASCII
+// in the body, and the decoder makes the same sign of it.
+func TestHalfAPairOfEscapesInsideTheBody(t *testing.T) {
+	h := start(t, quiet())
+	for _, text := range []string{`\ud800`, `\ud801`, `a\udc00b`} {
+		body := `{"channel": "sms", "address": "905321110001", "text": "` + text + `"}`
+		if status := h.post("k", body); status != http.StatusBadRequest {
+			t.Errorf("a text of %s: status %d, want 400", text, status)
+		}
+	}
+	if got := h.record("k"); !slices.Equal(got, []string{PermanentError, PermanentError, PermanentError}) {
+		t.Errorf("the record of the key is %v, want three requests that were not read", got)
+	}
+	// A whole pair is a letter like any other.
+	h.expect("a pair of escapes", "k2", sms("\U0001F600"), http.StatusOK, Accepted)
+	if status := h.post("k2", `{"channel": "sms", "address": "905321110001", "text": "\ud83d\ude00"}`); status != http.StatusOK {
+		t.Errorf("the same letter written as a pair of escapes: status %d, want the 200 of a repeat", status)
+	}
+}
+
+// The provider reads a body up to its limit and no further. A longer one is
+// a 400, also in an outage and also when its first part is a whole message:
+// the provider did not read it, so it does not know the channel.
+func TestABodyThatIsTooLong(t *testing.T) {
+	h := start(t, quiet())
+	message := `{"channel": "sms", "address": "905321110001", "text": "hello"}`
+	padded := func(length int) string { return message + strings.Repeat(" ", length-len(message)) }
+	if status := h.post("k1", padded(MaxBody)); status != http.StatusOK {
+		t.Errorf("a body of exactly the limit: status %d, want 200", status)
+	}
+	if status := h.post("k2", padded(MaxBody+1)); status != http.StatusBadRequest {
+		t.Errorf("a body one byte over the limit: status %d, want 400", status)
+	}
+	h.control("outage", SMS, 60)
+	if status := h.post("k3", padded(MaxBody+1)); status != http.StatusBadRequest {
+		t.Errorf("a body over the limit in an outage: status %d, want 400", status)
+	}
+	if status := h.post("k4", padded(MaxBody)); status != http.StatusServiceUnavailable {
+		t.Errorf("a body of exactly the limit in an outage: status %d, want 503", status)
+	}
+	if n := h.count("select count(*) from accepted_keys"); n != 1 {
+		t.Errorf("%d keys were accepted, want the one of the body that was read", n)
+	}
+}
+
 // The limit counts acceptances. A request that had its place in the second
 // and then could not be written, because the database failed, gives the
 // place back: otherwise failed writes would use the limit up with nothing
