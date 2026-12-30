@@ -1065,3 +1065,9 @@ Two of the first three are the same mistake: a question moved to the other side 
 ### 2026-12-31 The agent called a pull request done without looking at it
 
 The developer asked whether everything in #13 was answered. The agent said yes, and that it had not looked at the CI since the last push. After that push two AI reviews had come, with six findings, five of them open. The agent found them a minute later, when it looked, and took the answer back. "Done" is said after a look at the checks and at the comments since the last push, and a sentence that begins with "I have not looked" is a reason to look, not to answer.
+
+### 2026-12-31 A merge lost a test, and nobody missed it
+
+Carrying the change upward meant to put what a branch had added to an old file into the new ones. A script did it, file by file. For #24 it stopped at a file it could not read; the agent repaired the script and ran it again for three files, and not for the fourth, the tests of the audience. `TestTheSameEditKeepsTheTexts` and a change to another test were gone in #24 and in the seven pull requests above it. `make check` passed: a test that is not there does not fail. The reviewers said that they had no tests to compare with, and the agent looked only then.
+
+A script now compares every declaration of every test file, and every line a branch had added to production code, before and after, for each branch. It found that one test and nothing else. After a merge by hand the question is not only "does it pass" but "is everything still here", and that one has to be asked separately.
