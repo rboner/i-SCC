@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1156,4 +1157,99 @@ func TestAnInjectedFaultTakesNoPlaceInTheLimit(t *testing.T) {
 	h.set(cfg)
 	// The clock has not moved: the one place of this second is still free.
 	h.expect("a new key in the same second", "b", sms("hello"), http.StatusOK, Accepted)
+}
+
+// Switching off what is not on must not look like an outage to a request
+// that is on its way: one that arrived a moment before the command, and
+// whose body the provider is still reading.
+func TestSwitchingOffIsNoOutageForARequestOnItsWay(t *testing.T) {
+	for _, what := range []string{"outage", "throttle"} {
+		h := start(t, quiet())
+		body, write := io.Pipe()
+		request, err := http.NewRequest(http.MethodPost, h.url+"/v1/messages", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Idempotency-Key", "k")
+		type answer struct {
+			status int
+			err    error
+		}
+		done := make(chan answer, 1)
+		go func() {
+			response, err := http.DefaultClient.Do(request)
+			if err != nil {
+				done <- answer{0, err}
+				return
+			}
+			_ = response.Body.Close()
+			done <- answer{response.StatusCode, nil}
+		}()
+		time.Sleep(200 * time.Millisecond) // the request has arrived, and its body has not
+		h.clock.Add(time.Millisecond)
+		h.control(what, SMS, 0)
+		if _, err := write.Write([]byte(`{"channel": "sms", "address": "905321110001", "text": "hello"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := write.Close(); err != nil {
+			t.Fatal(err)
+		}
+		got := <-done
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if got.status != http.StatusOK {
+			t.Errorf("a request that arrived before \"%s 0\": status %d, want 200", what, got.status)
+		}
+		if record := h.record("k"); !slices.Equal(record, []string{Accepted}) {
+			t.Errorf("the record after \"%s 0\" is %v, want one accepted line", what, record)
+		}
+		// What is off is stored as off, for a provider that starts again.
+		if n := h.count("select count(*) from controls where channel = 'sms' and " + what + "_until is null"); n != 1 {
+			t.Errorf("\"%s 0\" left a moment in the table", what)
+		}
+	}
+}
+
+// The dice can say "lost" for a request that then turns out to be a repeat,
+// or a conflict. There is no acceptance then whose answer could be lost: the
+// sender gets its answer, and the record does not call it lost.
+func TestOnlyAnAcceptanceCanLoseItsAnswer(t *testing.T) {
+	cfg := quiet()
+	cfg.LostRate = 1
+	h := start(t, cfg)
+	m := sms("hello")
+	if status := h.overlap("same", m, m); status != http.StatusOK {
+		t.Errorf("a repeat with the dice at lost: status %d, want 200", status)
+	}
+	if got := h.record("same"); !slices.Equal(got, []string{Replayed}) {
+		t.Errorf("the record of the key is %v, want one replayed line", got)
+	}
+	if status := h.overlap("other", sms("the other text"), m); status != http.StatusUnprocessableEntity {
+		t.Errorf("a conflict with the dice at lost: status %d, want 422", status)
+	}
+	if n := h.count("select count(*) from requests where lost_response"); n != 0 {
+		t.Errorf("%d lines of the record say that an answer was lost, and nothing was accepted", n)
+	}
+}
+
+// The provider that compose starts is the one of the brief: a hundred a
+// second, and the fault rates the README names. A test that sets its own
+// limit does not notice another default.
+func TestTheDefaults(t *testing.T) {
+	want := Config{
+		Limit:         100,
+		RetryableRate: 0.02,
+		PermanentRate: 0.005,
+		ThrottleRate:  0.001,
+		LostRate:      0.002,
+		SlowRate:      0.001,
+		DelayMin:      20 * time.Millisecond,
+		DelayMax:      150 * time.Millisecond,
+		SlowDelay:     5500 * time.Millisecond,
+		RetryAfter:    RetryAfterMixed,
+	}
+	if got := DefaultConfig(); got != want {
+		t.Errorf("the defaults are %+v, want %+v", got, want)
+	}
 }
