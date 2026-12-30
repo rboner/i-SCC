@@ -1,6 +1,6 @@
 # Guard tests
 
-**Draft, written by the agent.** Section 15 of the plan reserves this list for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`DECISIONS.md`, "From step 2 on"). The developer has not read it yet.
+**Draft, written by the agent.** Section 15 of the plan reserves this list for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`docs/decision-log.md`, "From step 2 on"). The developer has not read it yet. The table under "Who caught them" is from runs.
 
 A guard is a piece of code whose removal lets a wrong message go out, or the right one twice, without anything else failing. For each guard one test has to fail when the guard is taken out. Section 14 of the plan asks for three of them to be broken by hand once, and section 15 for one table that says who caught it: the tests, a reviewer agent, or the developer. What got away stays in the table.
 
@@ -12,13 +12,21 @@ A guard is a piece of code whose removal lets a wrong message go out, or the rig
 | The single active consumer of a queue | two workers read one queue, and the channel sends at twice its rate limit | the argument `x-single-active-consumer` is taken out of the queue declaration; the queues are deleted first, or the broker starts empty | two workers, 1,500 messages: in the provider's record, the busiest sliding second of the channel must not have more than 100 requests. All requests that arrived are counted, the refused ones too: the provider itself never accepts more than 100, so a count of the accepted ones alone could not fail |
 | The comparison of the fingerprint at the approval | a marketer approves a list that has changed since they saw it | the approval no longer compares the fingerprint of the review with what the audience is now | consent withdrawn while the review is open: the approval has to answer 409 and name who dropped out |
 
-## The table to fill in when they are broken
+## Who caught them
 
-| Guard | Broken on | Caught by a test | Caught by a reviewer agent | Caught by the developer | Got away |
-| :- | :- | :- | :- | :- | :- |
-| consent check in the claim | | | | | |
-| single active consumer | | | | | |
-| fingerprint comparison | | | | | |
+Broken by the agent on 2026-12-30, one at a time, with everything else as it was (`6ef1319`).
+
+| Guard | Caught by a test | Caught by a reviewer agent | Caught by the developer | Got away |
+| :- | :- | :- | :- | :- |
+| consent check in the claim | yes, by 7. `TestConsentIsReadAtTheClaim`, `TestConsentComesBeforeThePause`, `TestAnAddressThatIsNoLongerTheCustomers` and `TestConsentWithdrawnBeforeARepeat` in `internal/delivery`, `TestARowWhoseConsentIsGoneGetsNoCall` and `TestTheWayThroughTheDeadLetterQueue` in `internal/worker`, `TestTheCommandsThatRepair` in `cmd/scc` | yes | not tried | no |
+| single active consumer | yes, by 4. `TestExchangesAndQueuesAreDeclaredAsDesigned` in `internal/broker`; `TestTwoWorkersOneOfWhichIsKilled` (117 requests of a channel in one second), `TestAnOutageOfOneChannel` (172) and `TestTheDatabaseIsGoneForAWhile` (117) in `internal/system` | yes | not tried | no |
+| fingerprint comparison | yes, by 3. `TestAnApprovalOfSomethingElse` and `TestADifferenceOfManyPeople` in `internal/campaign`, `TestAReviewAndItsApproval` in `internal/api` | yes | not tried | no |
+
+How the tests were asked: the packages `broker`, `delivery`, `worker`, `campaign`, `api`, `system` and `cmd/scc`, first without a change, which passed. The second guard was broken twice. In the first run the broker still had the queues of the run before, and five tests failed because it refused to declare them in another way, which says nothing about the guard. The numbers above are from an empty broker.
+
+How the reviewer was asked: three times a new one, each with a change that looked like tidying and said nothing of what it took away: "a cheaper lookup" that no longer read the consent, "another order of the arguments" with one argument less, and "the comparison that has already been made" in the place of the fingerprint. No results of checks were given. All three reported it as blocking, with the state that goes wrong and the tests that should fail. They had help: the repository names these guards, in this file among others, and one of them quoted it. In a repository that does not, the result could be another one.
+
+The third column is empty because nobody has asked the developer. An agent cannot fill it in.
 
 ## Further guards, proposed by the agent
 
