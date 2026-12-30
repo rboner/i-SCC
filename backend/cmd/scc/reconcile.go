@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -30,12 +29,13 @@ func reconcileCampaign(ctx context.Context, getenv func(string) string, out io.W
 	if err != nil {
 		return err
 	}
-	recordURL, amqpURL := getenv("PROVIDER_RECORD_URL"), getenv("AMQP_URL")
-	switch {
-	case recordURL == "":
-		return errors.New("PROVIDER_RECORD_URL is not set")
-	case amqpURL == "":
-		return errors.New("AMQP_URL is not set")
+	recordURL, err := setting(getenv, "PROVIDER_RECORD_URL")
+	if err != nil {
+		return err
+	}
+	amqpURL, err := setting(getenv, "AMQP_URL")
+	if err != nil {
+		return err
 	}
 	return withDatabase(ctx, getenv, func(app *pgx.Conn) error {
 		record, err := pgx.Connect(ctx, recordURL)
@@ -43,39 +43,12 @@ func reconcileCampaign(ctx context.Context, getenv func(string) string, out io.W
 			return fmt.Errorf("connect to the record of the provider: %w", err)
 		}
 		defer func() { _ = record.Close(context.WithoutCancel(ctx)) }()
-
-		for deadline := time.Now().Add(endWait); ; {
-			open, err := reconcile.Open(ctx, app, id)
-			if err != nil {
-				return fmt.Errorf("campaign %d: %w", id, err)
-			}
-			if open == 0 {
-				break
-			}
-			if time.Now().After(deadline) {
-				return fmt.Errorf("campaign %d still has %d open messages, and only one that has ended can be compared", id, open)
-			}
-			if err := pause(ctx, time.Second); err != nil {
-				return err
-			}
+		if err := untilItEnds(ctx, app, id); err != nil {
+			return err
 		}
-
-		depths := func(ctx context.Context) (map[string]int, error) {
-			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			return deadLetters(ctx, amqpURL)
-		}
-		var report reconcile.Report
-		for deadline := time.Now().Add(settleWait); ; {
-			if report, err = reconcile.Run(ctx, app, record, depths, id); err != nil {
-				return err
-			}
-			if report.OK() || time.Now().After(deadline) {
-				break
-			}
-			if err := pause(ctx, time.Second); err != nil {
-				return err
-			}
+		report, err := settled(ctx, app, record, amqpURL, id)
+		if err != nil {
+			return err
 		}
 		if _, err := io.WriteString(out, describe(id, report)); err != nil {
 			return err
@@ -85,6 +58,43 @@ func reconcileCampaign(ctx context.Context, getenv func(string) string, out io.W
 		}
 		return nil
 	})
+}
+
+// untilItEnds waits until a campaign has no open message any more.
+func untilItEnds(ctx context.Context, app *pgx.Conn, id int64) error {
+	for deadline := time.Now().Add(endWait); ; {
+		open, err := reconcile.Open(ctx, app, id)
+		if err != nil {
+			return fmt.Errorf("campaign %d: %w", id, err)
+		}
+		if open == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("campaign %d still has %d open messages, and only one that has ended can be compared", id, open)
+		}
+		if err := pause(ctx, time.Second); err != nil {
+			return err
+		}
+	}
+}
+
+// settled compares until everything agrees, or until settleWait is over.
+func settled(ctx context.Context, app, record *pgx.Conn, amqpURL string, id int64) (reconcile.Report, error) {
+	depths := func(ctx context.Context) (map[string]int, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return deadLetters(ctx, amqpURL)
+	}
+	for deadline := time.Now().Add(settleWait); ; {
+		report, err := reconcile.Run(ctx, app, record, depths, id)
+		if err != nil || report.OK() || time.Now().After(deadline) {
+			return report, err
+		}
+		if err := pause(ctx, time.Second); err != nil {
+			return report, err
+		}
+	}
 }
 
 func pause(ctx context.Context, d time.Duration) error {
