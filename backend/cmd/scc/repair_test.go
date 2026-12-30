@@ -115,7 +115,11 @@ func TestARedriveGivesUpOnASilentBroker(t *testing.T) {
 	defer hangUp()
 	deaf.Store(true)
 	s.env["AMQP_URL"] = address
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer func(before time.Duration) { clearWait = before }(clearWait)
+	clearWait = 2 * time.Second
+	// The caller sets no limit: the one of the command has to be enough. The
+	// other limit is only for a command that has lost its own.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	began := time.Now()
 	err := run(ctx, []string{"dlq-redrive", fmt.Sprint(campaign)}, env(s.env), io.Discard)
