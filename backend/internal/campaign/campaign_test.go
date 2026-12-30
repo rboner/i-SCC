@@ -2,6 +2,7 @@ package campaign_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ var now = time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
 // The two cities of the tests: the audience lives in the first.
 var here, elsewhere = catalog.Cities[0], catalog.Cities[1]
 
-// open returns a migrated database with six customers:
+// open returns a migrated database with seven customers:
 //
 //	1 Ayşe   phone A, e-mail a   consent for both
 //	2 (none) phone B, e-mail b   consent for both, no first name
@@ -30,10 +31,20 @@ var here, elsewhere = catalog.Cities[0], catalog.Cities[1]
 //	4 Deniz  phone D, no e-mail  consent for the phone
 //	5 Ece    phone E, e-mail e   consent withdrawn for the phone, never given for the e-mail
 //	6 Efe    phone F, e-mail f   lives elsewhere; consent for both
+//	7 Gül    phone G, e-mail c   lives elsewhere; the e-mail address of customer 3; consent for both
 func open(t *testing.T) *pgx.Conn {
 	t.Helper()
+	conn, _ := openAt(t)
+	return conn
+}
+
+// openAt returns that database and where it is, for a test that needs more
+// than one connection.
+func openAt(t *testing.T) (*pgx.Conn, string) {
+	t.Helper()
 	ctx := context.Background()
-	conn := testdb.Connect(t, testdb.New(t))
+	database := testdb.New(t)
+	conn := testdb.Connect(t, database)
 	if err := store.Migrate(ctx, conn); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -44,17 +55,18 @@ func open(t *testing.T) *pgx.Conn {
 		   (3, 'Can',  'C', '1990-01-01', 'tr', 'standard', '` + here + `', '905321110001', 'c@example.com'),
 		   (4, 'Deniz','D', '1990-01-01', 'tr', 'standard', '` + here + `', '905321110004', null),
 		   (5, 'Ece',  'E', '1990-01-01', 'tr', 'standard', '` + here + `', '905321110005', 'e@example.com'),
-		   (6, 'Efe',  'F', '1990-01-01', 'tr', 'standard', '` + elsewhere + `', '905321110006', 'f@example.com')`,
+		   (6, 'Efe',  'F', '1990-01-01', 'tr', 'standard', '` + elsewhere + `', '905321110006', 'f@example.com'),
+		   (7, 'Gül',  'G', '1990-01-01', 'tr', 'standard', '` + elsewhere + `', '905321110007', 'c@example.com')`,
 		`insert into channel_consents (channel, address, allowed) values
 		   ('sms', '905321110001', true), ('sms', '905321110002', true), ('sms', '905321110004', true),
-		   ('sms', '905321110005', false), ('sms', '905321110006', true),
+		   ('sms', '905321110005', false), ('sms', '905321110006', true), ('sms', '905321110007', true),
 		   ('email', 'a@example.com', true), ('email', 'b@example.com', true), ('email', 'c@example.com', true), ('email', 'f@example.com', true)`,
 	} {
 		if _, err := conn.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return conn
+	return conn, database
 }
 
 // in is the rule "lives in one of these cities".
@@ -162,7 +174,9 @@ func TestAnApprovalWritesWhoGetsWhat(t *testing.T) {
 	wantMail := []sent{
 		{1, "a@example.com", "Ayşe, size özel", "Merhaba Ayşe!"},
 		{2, "b@example.com", "Değerli müşterimiz, size özel", "Merhaba Değerli müşterimiz!"},
-		{3, "c@example.com", "Can, size özel", "Merhaba Can!"},
+		// The address of a second customer, who is not in this audience:
+		// whoever opens the message may be the other one.
+		{3, "c@example.com", "Değerli müşterimiz, size özel", "Merhaba Değerli müşterimiz!"},
 	}
 	if len(mail) != len(wantMail) {
 		t.Fatalf("the e-mail rows: %+v, want %+v", mail, wantMail)
@@ -188,7 +202,8 @@ func TestAnApprovalWritesWhoGetsWhat(t *testing.T) {
 	}
 }
 
-// A second approval changes nothing and gets the numbers of the first.
+// A second approval changes nothing. It is told how many messages each
+// channel has, and nothing about the numbers nobody kept.
 func TestASecondApprovalChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
@@ -200,14 +215,280 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !again.Already || again.Channels[broker.SMS].Sending != 3 || again.Channels[broker.Email].Sending != 3 {
-		t.Errorf("the second approval: %+v, want the three rows of each channel and the mark that it was approved before", again)
+	three := campaign.Counts{Sending: 3, SendingOnly: true}
+	if !again.Already || len(again.Channels) != 2 || again.Channels[broker.SMS] != three || again.Channels[broker.Email] != three {
+		t.Errorf("the second approval: %+v, want the three rows of each channel, nothing else, and the mark that it was approved before", again)
+	}
+	// What is not known is not in the answer: a zero would be a number.
+	said, err := json.Marshal(again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(said) != `{"already":true,"channels":{"email":{"sending":3},"sms":{"sending":3}}}` {
+		t.Errorf("the second approval as JSON: %s", said)
+	}
+
+	// A channel that got no message is a channel of the campaign all the same.
+	quiet, err := campaign.Create(ctx, conn, "a brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := campaign.SetSegment(ctx, conn, quiet, in(elsewhere), both, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.SetContent(ctx, conn, quiet, broker.SMS, "", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.SetContent(ctx, conn, quiet, broker.Email, "Offer", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, "update channel_consents set allowed = false where channel = 'email'"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := campaign.Approve(ctx, conn, quiet, false, now)
+	if err != nil || first.Channels[broker.Email] != (campaign.Counts{Matched: 2, NoConsent: 2}) || first.Channels[broker.SMS].Sending != 2 {
+		t.Fatalf("an approval that writes to one channel of two: %+v, %v", first, err)
+	}
+	again, err = campaign.Approve(ctx, conn, quiet, false, now)
+	if err != nil || len(again.Channels) != 2 || again.Channels[broker.Email] != (campaign.Counts{SendingOnly: true}) || again.Channels[broker.SMS] != (campaign.Counts{Sending: 2, SendingOnly: true}) {
+		t.Errorf("the second approval of it: %+v, %v, want two messages by SMS and none by e-mail", again, err)
+	}
+	if n := count(t, conn, "select count(*) from deliveries where campaign_id = $1", quiet); n != 2 {
+		t.Errorf("that campaign has %d rows after two approvals, want 2", n)
 	}
 	if n := count(t, conn, "select count(*) from deliveries where campaign_id = $1", id); n != 6 {
 		t.Errorf("the campaign has %d rows after two approvals, want 6", n)
 	}
-	if n := count(t, conn, "select count(*) from outbox"); n != 6 {
-		t.Errorf("the outbox has %d messages after two approvals, want 6", n)
+	if n := count(t, conn, "select count(*) from outbox"); n != 8 {
+		t.Errorf("the outbox has %d messages after two approvals of each campaign, want 8", n)
+	}
+}
+
+// held locks the row of a campaign, as a request that is in the middle of
+// its transaction does, and returns what lets it go.
+func held(t *testing.T, conn *pgx.Conn, id int64) (release func()) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "select 1 from campaigns where id = $1 for update", id); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := tx.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// waiting waits until n connections of this database wait for a lock.
+func waiting(t *testing.T, database string, n int) {
+	t.Helper()
+	watch := testdb.Connect(t, database)
+	var now int
+	for range 100 {
+		err := watch.QueryRow(context.Background(),
+			"select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'").Scan(&now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if now >= n {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%d connections wait for a lock after five seconds, want %d", now, n)
+}
+
+// Two clicks on the approval at the same moment: one approves, and the other
+// is told that it was done, as if it had come an hour later.
+func TestTwoApprovalsAtTheSameMoment(t *testing.T) {
+	ctx := context.Background()
+	conn, database := openAt(t)
+	id := ready(t, conn)
+
+	release := held(t, conn, id)
+	type result struct {
+		approval campaign.Approval
+		err      error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		other := testdb.Connect(t, database)
+		go func() {
+			approval, err := campaign.Approve(ctx, other, id, false, now)
+			results <- result{approval, err}
+		}()
+	}
+	// Both are under way before either can finish.
+	waiting(t, database, 2)
+	release()
+
+	first, repeated := 0, 0
+	for range 2 {
+		r := <-results
+		switch {
+		case r.err != nil:
+			t.Errorf("one of two approvals at the same moment: %v", r.err)
+		case r.approval.Already:
+			repeated++
+		default:
+			first++
+		}
+	}
+	if first != 1 || repeated != 1 {
+		t.Errorf("%d approvals approved and %d were told that it was done, want one of each", first, repeated)
+	}
+	if n := count(t, conn, "select count(*) from deliveries where campaign_id = $1", id); n != 6 {
+		t.Errorf("the campaign has %d rows after two approvals at the same moment, want 6", n)
+	}
+}
+
+// A new rule and a new text that arrive while the approval is under way wait
+// for it, and are then refused: what was approved is what is sent.
+func TestAChangeDuringAnApprovalIsRefused(t *testing.T) {
+	ctx := context.Background()
+	conn, database := openAt(t)
+	id := ready(t, conn)
+
+	release := held(t, conn, id)
+	approved := make(chan error, 1)
+	approving := testdb.Connect(t, database)
+	go func() {
+		_, err := campaign.Approve(ctx, approving, id, false, now)
+		approved <- err
+	}()
+	// The approval is first in the line for the campaign.
+	waiting(t, database, 1)
+	newRule, newText := make(chan error, 1), make(chan error, 1)
+	second, third := testdb.Connect(t, database), testdb.Connect(t, database)
+	go func() {
+		_, _, err := campaign.SetSegment(ctx, second, id, in(elsewhere), both, now)
+		newRule <- err
+	}()
+	go func() {
+		_, err := campaign.SetContent(ctx, third, id, broker.SMS, "", "another text")
+		newText <- err
+	}()
+	waiting(t, database, 3)
+	release()
+
+	if err := <-approved; err != nil {
+		t.Fatalf("the approval: %v", err)
+	}
+	if err := <-newRule; !errors.Is(err, campaign.ErrApproved) {
+		t.Errorf("a new rule during the approval: %v, want the word that the campaign is approved", err)
+	}
+	if err := <-newText; !errors.Is(err, campaign.ErrApproved) {
+		t.Errorf("a new text during the approval: %v, want the word that the campaign is approved", err)
+	}
+	if n := count(t, conn, "select (select count(*) from segment_versions where campaign_id = $1) + (select count(*) from content_versions where campaign_id = $1)", id); n != 3 {
+		t.Errorf("the campaign has %d versions of its rule and texts, want the rule and the two texts it was approved with", n)
+	}
+	if got := rows(t, conn, id, broker.SMS); len(got) != 3 || !strings.Contains(got[0].body, "indirim") {
+		t.Errorf("the SMS rows: %+v, want three with the text that was approved", got)
+	}
+}
+
+// The audience is who the rule selects at the moment of the approval, not
+// at the moment the rule was written and not by the clock of the machine.
+// That moment stays the one the rule is told with.
+func TestAnApprovalRunsTheRuleAsOfItsMoment(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	// Three months back, so that the clock of the machine would find nobody.
+	then := now.AddDate(0, -3, 0)
+	for customer, at := range map[int]time.Time{
+		1: then.AddDate(0, 0, -29), // inside the thirty days
+		2: then.AddDate(0, 0, -31), // before them
+		4: then.AddDate(0, 0, 1),   // after the moment
+	} {
+		if _, err := conn.Exec(ctx, "insert into customer_events (customer_id, type, occurred_at) values ($1, 'visit', $2)", customer, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	thirty := 30
+	visited := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+		{ID: "c1", Type: "event", Event: segment.Visit, Operator: segment.Happened, WithinDays: &thirty},
+	}}}
+	id, err := campaign.Create(ctx, conn, "a brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Written a week before the approval.
+	if _, _, err := campaign.SetSegment(ctx, conn, id, visited, []string{broker.SMS}, then.AddDate(0, 0, -7)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := campaign.Read(ctx, conn, id, then)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := campaign.Read(ctx, conn, id, then.AddDate(0, 0, 7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft.Rule == later.Rule {
+		t.Fatalf("the rule of a draft is told the same a week later, so it names no date: %q", draft.Rule)
+	}
+
+	approval, err := campaign.Approve(ctx, conn, id, false, then)
+	if err != nil || approval.Channels[broker.SMS] != (campaign.Counts{Matched: 1, Sending: 1}) {
+		t.Fatalf("the approval: %+v, %v, want the one customer with a visit in the thirty days before it", approval, err)
+	}
+	if got := rows(t, conn, id, broker.SMS); len(got) != 1 || got[0].customer != 1 {
+		t.Errorf("the rows: %+v, want one for customer 1", got)
+	}
+	for _, at := range []time.Time{then, then.AddDate(0, 0, 7), now} {
+		status, err := campaign.Read(ctx, conn, id, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.Rule != draft.Rule {
+			t.Errorf("the rule of the approved campaign, read at %s:\n%s\nwant the rule as it was run:\n%s", at.Format(time.DateOnly), status.Rule, draft.Rule)
+		}
+	}
+}
+
+// Switching a channel off, or on again, is no new rule: the texts stay the
+// campaign's, and it can be approved without writing them again.
+func TestSwitchingAChannelKeepsTheTexts(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1", id); n != 3 {
+		t.Errorf("the campaign has %d versions of its rule, want one for each change of its channels", n)
+	}
+	approval, err := campaign.Approve(ctx, conn, id, false, now)
+	if err != nil || approval.Channels[broker.SMS].Sending != 3 || approval.Channels[broker.Email].Sending != 3 {
+		t.Fatalf("a campaign whose channel was switched off and on: %+v, %v, want three messages on each channel", approval, err)
+	}
+	if got := rows(t, conn, id, broker.Email); len(got) != 3 || got[0].subject != "Ayşe, size özel" {
+		t.Errorf("the e-mail rows: %+v, want the text that was written before the channel was switched off", got)
+	}
+
+	// A channel that is off gets nothing, although its text is still there.
+	off := ready(t, conn)
+	if _, _, err := campaign.SetSegment(ctx, conn, off, in(here), []string{broker.Email}, now); err != nil {
+		t.Fatal(err)
+	}
+	approval, err = campaign.Approve(ctx, conn, off, false, now)
+	if err != nil || len(approval.Channels) != 1 || approval.Channels[broker.Email].Sending != 3 {
+		t.Fatalf("a campaign whose SMS was switched off: %+v, %v, want three e-mails and nothing else", approval, err)
+	}
+	if n := count(t, conn, "select count(*) from deliveries where campaign_id = $1 and channel = 'sms'", off); n != 0 {
+		t.Errorf("%d SMS rows were written for a campaign that does not go out by SMS", n)
 	}
 }
 
@@ -253,6 +534,13 @@ func TestWhatAnApprovalRefuses(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, bare, in(here), both, now); err != nil {
 		t.Fatal(err)
 	}
+	// Without either text it is told the same thing every time: the first
+	// of its channels that has none.
+	for range 30 {
+		if _, err := campaign.Approve(ctx, conn, bare, false, now); !wrong(err) || !strings.Contains(err.Error(), "sms") {
+			t.Fatalf("a campaign without its texts: %v, want the word that the SMS text is missing", err)
+		}
+	}
 	if _, err := campaign.SetContent(ctx, conn, bare, broker.SMS, "", "hello"); err != nil {
 		t.Fatal(err)
 	}
@@ -295,6 +583,15 @@ func TestWhatAnApprovalRefuses(t *testing.T) {
 		t.Errorf("a stored rule with a value the catalogue does not have: %v", err)
 	}
 
+	// A version without a rule: an audience that could not be built.
+	none := ready(t, conn)
+	if _, err := conn.Exec(ctx, "update segment_versions set rule = null where campaign_id = $1", none); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.Approve(ctx, conn, none, false, now); !wrong(err) || !strings.Contains(err.Error(), "no audience") {
+		t.Errorf("a campaign whose audience has no rule: %v", err)
+	}
+
 	// Everybody, without saying so.
 	all := ready(t, conn)
 	if _, _, err := campaign.SetSegment(ctx, conn, all, segment.Segment{Scope: segment.Everyone}, []string{broker.SMS}, now); err != nil {
@@ -326,7 +623,7 @@ func TestWhatAnApprovalRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	approval, err := campaign.Approve(ctx, conn, all, true, now)
-	if err != nil || approval.Channels[broker.SMS] != (campaign.Counts{Matched: 6, NoConsent: 1, Duplicate: 1, Sending: 4}) {
+	if err != nil || approval.Channels[broker.SMS] != (campaign.Counts{Matched: 7, NoConsent: 1, Duplicate: 1, Sending: 5}) {
 		t.Errorf("every customer, with the word for it: %+v, %v", approval, err)
 	}
 }
@@ -341,6 +638,10 @@ func TestWhatADraftRefuses(t *testing.T) {
 	}
 	if _, err := campaign.Create(ctx, conn, "   "); !wrong(err) {
 		t.Errorf("a campaign without a brief: %v", err)
+	}
+	// PostgreSQL takes no NUL: that is the caller's mistake, not a fault of the server.
+	if _, err := campaign.Create(ctx, conn, "a\x00b"); !wrong(err) {
+		t.Errorf("a brief with a NUL: %v", err)
 	}
 	id, err := campaign.Create(ctx, conn, "a brief")
 	if err != nil {
@@ -358,6 +659,9 @@ func TestWhatADraftRefuses(t *testing.T) {
 		"a channel that is none":              {in(here), []string{"push"}},
 		"a channel that is none next to one":  {in(here), []string{broker.SMS, "push"}},
 		"a rule without a condition":          {segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All}}, both},
+		"a condition whose id holds a NUL": {segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+			{ID: "c\x00", Type: "attribute", Field: catalog.City, Operator: segment.In, Values: []string{here}},
+		}}}, both},
 	} {
 		if _, _, err := campaign.SetSegment(ctx, conn, id, c.rule, c.channels, now); !wrong(err) {
 			t.Errorf("%s: %v", what, err)
@@ -370,6 +674,16 @@ func TestWhatADraftRefuses(t *testing.T) {
 	if err != nil || version == 0 || !strings.Contains(sentence, here) {
 		t.Fatalf("a rule: version %d, %q, %v", version, sentence, err)
 	}
+	// An id may hold a backslash and the letters that follow it: that is
+	// text, and no NUL.
+	literal := in(here)
+	literal.Rule.Conditions[0].ID = `c\u0000`
+	if _, _, err := campaign.SetSegment(ctx, conn, id, literal, []string{broker.Email}, now); err != nil {
+		t.Errorf("a condition whose id is a backslash and five more characters: %v", err)
+	}
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.Email}, now); err != nil {
+		t.Fatal(err)
+	}
 	// A channel that was named twice is one channel.
 	if n := count(t, conn, "select cardinality(channels) from segment_versions where id = $1", version); n != 1 {
 		t.Errorf("the rule has %d channels for e-mail named twice", n)
@@ -378,6 +692,8 @@ func TestWhatADraftRefuses(t *testing.T) {
 		"a channel the campaign does not use": {broker.SMS, "", "hello"},
 		"an e-mail without a subject":         {broker.Email, "", "hello"},
 		"an empty text":                       {broker.Email, "Offer", "  "},
+		"a text with a NUL":                   {broker.Email, "Offer", "hel\x00lo"},
+		"a subject with a NUL":                {broker.Email, "Of\x00fer", "hello"},
 		"a channel that is none":              {"push", "", "hello"},
 	} {
 		if _, err := campaign.SetContent(ctx, conn, id, c.channel, c.subject, c.body); !wrong(err) {

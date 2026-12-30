@@ -9,6 +9,7 @@
 package campaign
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -62,6 +64,27 @@ func invalid(format string, args ...any) error {
 	return &Invalid{Problems: []string{fmt.Sprintf(format, args...)}}
 }
 
+// storable says whether PostgreSQL can hold a text: it takes no NUL, and
+// nothing that is not UTF-8.
+func storable(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
+
+// holdsNUL says whether a JSON text has the escape of a NUL in one of its
+// strings, which PostgreSQL does not take into a jsonb column.
+func holdsNUL(encoded []byte) bool {
+	for i := 0; i < len(encoded); i++ {
+		if encoded[i] != '\\' {
+			continue
+		}
+		if bytes.HasPrefix(encoded[i:], []byte(`\u0000`)) {
+			return true
+		}
+		i++ // what follows a backslash belongs to it
+	}
+	return false
+}
+
 // DB is a pool.
 type DB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
@@ -72,6 +95,9 @@ func Create(ctx context.Context, db DB, brief string) (id int64, err error) {
 	brief = strings.TrimSpace(brief)
 	if brief == "" {
 		return 0, invalid("a campaign needs a brief")
+	}
+	if !storable(brief) {
+		return 0, invalid("the brief holds a character that cannot be stored")
 	}
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "insert into campaigns (brief) values ($1) returning id", brief).Scan(&id)
@@ -97,9 +123,11 @@ func draft(ctx context.Context, tx pgx.Tx, id int64) (brief string, err error) {
 
 // SetSegment gives a draft the rule of its audience and the channels it goes
 // out on, as a new version, and returns the id of that version and the rule
-// in words. A rule that the rule language does not accept is Invalid. The
-// texts that were written for an earlier version are no longer the
-// campaign's: a text belongs to the audience it was written for.
+// in words. A rule that the rule language does not accept is Invalid.
+//
+// A text belongs to the audience it was written for: when the rule is
+// another one than before, the texts are no longer the campaign's. When only
+// the channels change, they stay.
 func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channels []string, now time.Time) (version int64, sentence string, err error) {
 	checked, problems := segment.Check(s)
 	if len(problems) > 0 {
@@ -117,10 +145,20 @@ func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channel
 	if err != nil {
 		return 0, "", fmt.Errorf("encode the rule: %w", err)
 	}
+	if holdsNUL(rule) {
+		return 0, "", invalid("the rule holds a character that cannot be stored")
+	}
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		brief, err := draft(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		var sameRule bool
+		err = tx.QueryRow(ctx,
+			`select exists (select 1 from campaigns c join segment_versions s on s.id = c.current_segment_version_id
+			                where c.id = $1 and s.rule = $2::jsonb and s.offer = '{}'::jsonb)`, id, rule).Scan(&sameRule)
+		if err != nil {
+			return fmt.Errorf("compare the rule of campaign %d with the one before: %w", id, err)
 		}
 		hash := sha256.Sum256([]byte(brief))
 		err = tx.QueryRow(ctx,
@@ -131,8 +169,10 @@ func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channel
 			return fmt.Errorf("write the rule of campaign %d: %w", id, err)
 		}
 		_, err = tx.Exec(ctx,
-			`update campaigns set current_segment_version_id = $2, current_sms_content_version_id = null,
-			                      current_email_content_version_id = null where id = $1`, id, version)
+			`update campaigns set current_segment_version_id = $2,
+			        current_sms_content_version_id = case when $3 then current_sms_content_version_id end,
+			        current_email_content_version_id = case when $3 then current_email_content_version_id end
+			 where id = $1`, id, version, sameRule)
 		if err != nil {
 			return fmt.Errorf("make the rule the current one of campaign %d: %w", id, err)
 		}
@@ -179,6 +219,8 @@ func SetContent(ctx context.Context, db DB, id int64, channel, subject, body str
 		return 0, invalid("an SMS has no subject")
 	case channel == broker.Email && subject == "":
 		return 0, invalid("an e-mail needs a subject")
+	case !storable(subject) || !storable(body):
+		return 0, invalid("the text holds a character that cannot be stored")
 	}
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		if _, err := draft(ctx, tx, id); err != nil {
@@ -221,6 +263,10 @@ func SetContent(ctx context.Context, db DB, id int64, channel, subject, body str
 
 // Counts says, for one channel, what became of the customers the rule
 // selects.
+//
+// Of an approval that was given before, only Sending is known: the other
+// numbers are those of a moment that is over, and nothing kept them. They
+// are left out of the JSON then, and not written as zeros.
 type Counts struct {
 	// Matched is how many customers the rule selects.
 	Matched int `json:"matched"`
@@ -232,12 +278,26 @@ type Counts struct {
 	Duplicate int `json:"duplicate"`
 	// Sending is how many messages the approval wrote.
 	Sending int `json:"sending"`
+	// SendingOnly says that Sending is the one number that is known.
+	SendingOnly bool `json:"-"`
+}
+
+// MarshalJSON leaves out the numbers that are not known.
+func (c Counts) MarshalJSON() ([]byte, error) {
+	if c.SendingOnly {
+		return json.Marshal(struct {
+			Sending int `json:"sending"`
+		}{c.Sending})
+	}
+	type all Counts // the same fields, without this method
+	return json.Marshal(all(c))
 }
 
 // Approval is what an approval did.
 type Approval struct {
 	// Already says that the campaign had been approved before: a second
-	// click changes nothing and gets the numbers of the first.
+	// click changes nothing, and is told how many messages each channel of
+	// the campaign has.
 	Already  bool              `json:"already"`
 	Channels map[string]Counts `json:"channels"`
 }
@@ -277,6 +337,9 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 		if err := tx.QueryRow(ctx, "select rule, channels from segment_versions where id = $1", *segmentVersion).Scan(&rule, &channels); err != nil {
 			return fmt.Errorf("read the rule of campaign %d: %w", id, err)
 		}
+		if rule == nil {
+			return invalid("the campaign has no audience yet")
+		}
 		var stored segment.Segment
 		if err := json.Unmarshal(rule, &stored); err != nil {
 			return fmt.Errorf("the stored rule of campaign %d cannot be read: %w", id, err)
@@ -290,24 +353,33 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 			return ErrEveryone
 		}
 
+		// In the order of the channels, so that a campaign without its texts
+		// is told the same thing every time.
+		current := map[string]*int64{broker.SMS: smsVersion, broker.Email: emailVersion}
 		texts := map[string]text{}
-		for channel, version := range map[string]*int64{broker.SMS: smsVersion, broker.Email: emailVersion} {
-			if !slices.Contains(channels, channel) {
-				continue
-			}
+		for _, channel := range channels {
+			version := current[channel]
 			if version == nil {
 				return invalid("the campaign has no %s text yet", channel)
 			}
 			var t text
-			var of int64
+			var forThisRule bool
 			var contentStatus string
 			var subject *string
-			err := tx.QueryRow(ctx, "select segment_version_id, status, subject, body from content_versions where id = $1", *version).
-				Scan(&of, &contentStatus, &subject, &t.body)
+			// A text is stale when the rule is another one than the rule it
+			// was written for. The channels of the campaign are not part of
+			// that: a channel can be switched off and on again.
+			err := tx.QueryRow(ctx,
+				`select coalesce(w.rule = cur.rule and w.offer = cur.offer, false), t.status, t.subject, t.body
+				 from content_versions t
+				 join segment_versions w on w.id = t.segment_version_id
+				 join segment_versions cur on cur.id = $2
+				 where t.id = $1`, *version, *segmentVersion).
+				Scan(&forThisRule, &contentStatus, &subject, &t.body)
 			if err != nil {
 				return fmt.Errorf("read the %s text of campaign %d: %w", channel, id, err)
 			}
-			if of != *segmentVersion || contentStatus != "ready" {
+			if !forThisRule || contentStatus != "ready" {
 				return invalid("the %s text was not written for the current audience", channel)
 			}
 			if subject != nil {
@@ -399,9 +471,12 @@ func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64, t text) 
 }
 
 // written fills in, for a campaign that was approved before, how many rows
-// each channel has.
+// each of its channels has: also for a channel that has none.
 func written(ctx context.Context, tx pgx.Tx, id int64, channels map[string]Counts) error {
-	rows, err := tx.Query(ctx, "select channel, count(*) from deliveries where campaign_id = $1 group by channel", id)
+	rows, err := tx.Query(ctx,
+		`select of.channel, (select count(*) from deliveries d where d.campaign_id = c.id and d.channel = of.channel)
+		 from campaigns c join segment_versions s on s.id = c.current_segment_version_id, unnest(s.channels) as of(channel)
+		 where c.id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("count the rows of campaign %d: %w", id, err)
 	}
@@ -412,7 +487,7 @@ func written(ctx context.Context, tx pgx.Tx, id int64, channels map[string]Count
 		if err := rows.Scan(&channel, &n); err != nil {
 			return fmt.Errorf("count the rows of campaign %d: %w", id, err)
 		}
-		channels[channel] = Counts{Sending: n}
+		channels[channel] = Counts{Sending: n, SendingOnly: true}
 	}
 	return rows.Err()
 }
@@ -422,7 +497,9 @@ type Status struct {
 	ID     int64  `json:"id"`
 	Brief  string `json:"brief"`
 	Status string `json:"status"`
-	// Rule is the current rule in words, and empty while there is none.
+	// Rule is the current rule in words, and empty while there is none. Its
+	// dates are those of the moment it is read at while the campaign is a
+	// draft, and those of the approval afterwards: the rule that was run.
 	Rule     string   `json:"rule"`
 	Channels []string `json:"channels"`
 	// Deliveries has, for each channel, how many rows are in which state.
@@ -454,8 +531,19 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		if err := json.Unmarshal(rule, &stored); err != nil {
 			return s, fmt.Errorf("the stored rule of campaign %d cannot be read: %w", id, err)
 		}
+		asOf := now
+		if s.Status != "draft" {
+			// Every row has the moment of the approval as the time it was made.
+			var approved *time.Time
+			if err := db.QueryRow(ctx, "select min(created_at) from deliveries where campaign_id = $1", id).Scan(&approved); err != nil {
+				return s, fmt.Errorf("read when campaign %d was approved: %w", id, err)
+			}
+			if approved != nil {
+				asOf = *approved
+			}
+		}
 		if checked, problems := segment.Check(stored); len(problems) == 0 {
-			s.Rule = segment.Sentence(checked, now)
+			s.Rule = segment.Sentence(checked, asOf)
 		}
 	}
 	rows, err := db.Query(ctx, "select channel, state, count(*) from deliveries where campaign_id = $1 group by channel, state", id)
