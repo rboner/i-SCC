@@ -149,3 +149,11 @@ func withDatabase(ctx context.Context, getenv func(string) string, do func(*pgx.
 	}()
 	return do(conn)
 }
+
+// setting returns a value of the environment that has to be there.
+func setting(getenv func(string) string, name string) (string, error) {
+	if value := getenv(name); value != "" {
+		return value, nil
+	}
+	return "", fmt.Errorf("%s is not set", name)
+}

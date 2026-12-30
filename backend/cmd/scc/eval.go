@@ -39,49 +39,27 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 	if err != nil {
 		return err
 	}
-	var apart []eval.Brief
-	if folder := getenv("EVAL_APART"); folder != "" {
-		if apart, err = eval.BriefsIn(os.DirFS(folder)); err != nil {
-			return fmt.Errorf("the briefs in %s: %w", folder, err)
-		}
-		// A wrong folder must not look like a run without them.
-		if len(apart) == 0 {
-			return fmt.Errorf("there is no brief in %s: want files that end with .json", folder)
-		}
+	apart, err := briefsApart(getenv("EVAL_APART"))
+	if err != nil {
+		return err
 	}
-
 	pool, remove, err := ownDatabase(ctx, getenv("DATABASE_URL"))
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, remove()) }()
-	if err := eval.Load(ctx, pool); err != nil {
+	checked, err := checkCases(ctx, out, pool, cases, apart)
+	if err != nil || !ask {
 		return err
-	}
-	checked, err := eval.Check(ctx, pool, append(append([]eval.Brief{}, cases...), apart...))
-	if err != nil {
-		return err
-	}
-	for _, p := range checked.Problems {
-		_, _ = fmt.Fprintln(out, "wrong case:", p)
-	}
-	if n := len(checked.Problems); n > 0 {
-		return fmt.Errorf("%d things are wrong with the cases, and the model was not asked", n)
-	}
-	_, _ = fmt.Fprintf(out, "eval: %d briefs and %d that were kept apart are in order, with %d neighbours of their rules, %d of them the same\n", len(cases), len(apart), checked.Neighbours, checked.Same)
-	if !ask {
-		return nil
 	}
 
 	by, err := models(getenv, slog.New(slog.DiscardHandler))
 	if err != nil {
 		return err
 	}
-	limit := 10.0
-	if value := getenv("EVAL_MAX_USD"); value != "" {
-		if limit, err = strconv.ParseFloat(value, 64); err != nil || !(limit > 0) {
-			return fmt.Errorf("EVAL_MAX_USD is %q, want a number above zero", value)
-		}
+	limit, err := evalLimit(getenv("EVAL_MAX_USD"))
+	if err != nil {
+		return err
 	}
 	results := getenv("EVAL_OUT")
 	if results == "" {
@@ -118,6 +96,66 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 		return err
 	}
 	report.Neighbours, report.Same = checked.Neighbours, checked.Same
+	if err := writeReport(folder, report, before); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "eval: the report is in %s, after %d calls\n", folder, report.Calls)
+	if report.Unfinished != "" {
+		return fmt.Errorf("the run is not whole: %s", report.Unfinished)
+	}
+	return nil
+}
+
+// briefsApart reads the briefs that are kept out of the repository. Without a
+// folder there are none.
+func briefsApart(folder string) ([]eval.Brief, error) {
+	if folder == "" {
+		return nil, nil
+	}
+	apart, err := eval.BriefsIn(os.DirFS(folder))
+	if err != nil {
+		return nil, fmt.Errorf("the briefs in %s: %w", folder, err)
+	}
+	// A wrong folder must not look like a run without them.
+	if len(apart) == 0 {
+		return nil, fmt.Errorf("there is no brief in %s: want files that end with .json", folder)
+	}
+	return apart, nil
+}
+
+// checkCases loads the customers of the cases and holds the cases against them.
+// A wrong case is an error, and the model is not asked then.
+func checkCases(ctx context.Context, out io.Writer, pool *pgxpool.Pool, cases, apart []eval.Brief) (eval.Checked, error) {
+	if err := eval.Load(ctx, pool); err != nil {
+		return eval.Checked{}, err
+	}
+	checked, err := eval.Check(ctx, pool, slices.Concat(cases, apart))
+	if err != nil {
+		return checked, err
+	}
+	for _, p := range checked.Problems {
+		_, _ = fmt.Fprintln(out, "wrong case:", p)
+	}
+	if n := len(checked.Problems); n > 0 {
+		return checked, fmt.Errorf("%d things are wrong with the cases, and the model was not asked", n)
+	}
+	_, _ = fmt.Fprintf(out, "eval: %d briefs and %d that were kept apart are in order, with %d neighbours of their rules, %d of them the same\n", len(cases), len(apart), checked.Neighbours, checked.Same)
+	return checked, nil
+}
+
+// evalLimit is how much a run may cost, in dollars.
+func evalLimit(value string) (float64, error) {
+	if value == "" {
+		return 10, nil
+	}
+	limit, err := strconv.ParseFloat(value, 64)
+	if err != nil || !(limit > 0) {
+		return 0, fmt.Errorf("EVAL_MAX_USD is %q, want a number above zero", value)
+	}
+	return limit, nil
+}
+
+func writeReport(folder string, report, before *evalrun.Report) error {
 	whole, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return err
@@ -126,10 +164,6 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 		if err := os.WriteFile(filepath.Join(folder, name), []byte(content), 0o644); err != nil {
 			return err
 		}
-	}
-	_, _ = fmt.Fprintf(out, "eval: the report is in %s, after %d calls\n", folder, report.Calls)
-	if report.Unfinished != "" {
-		return fmt.Errorf("the run is not whole: %s", report.Unfinished)
 	}
 	return nil
 }
