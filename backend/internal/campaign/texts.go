@@ -234,7 +234,7 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 		logCall(ctx, db, by.Log, w.channel, by.As, writer.PromptVersion(), c)
 	})
 	out := w.written(result)
-	if asked != nil && out.Body == "" {
+	if asked != nil && result.Text.Body == "" {
 		out.Outcome = writer.Failed
 	}
 	problems, err := json.Marshal(out.Problems)

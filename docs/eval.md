@@ -8,7 +8,7 @@ It measures how well the model turns a brief into a rule, and whether the texts 
 make eval
 ```
 
-By default the mock answers, and the run shows only that the measuring works. With `LLM_MODE=real` and `ANTHROPIC_API_KEY` in `.env` it asks Claude and costs money; `make` takes a key out of the environment of the shell, so it has to be in the file. A run ends when its calls have cost `EVAL_MAX_USD`, 10 US dollars if nothing is said. The calls that are on their way at that moment still end, so it can be a little more. Prices are in `backend/internal/evalrun/run.go`, with their date.
+By default the mock answers, and the run shows only that the measuring works. With `LLM_MODE=real` and `ANTHROPIC_API_KEY` in `.env` it asks Claude and costs money; `make` takes a key out of the environment of the shell, so it has to be in the file. A run ends when its calls have cost `EVAL_MAX_USD`, 10 US dollars if nothing is said. The calls that are on their way at that moment still end, so it can be a little more. Prices are in `backend/internal/evalrun/meter.go`, with their date.
 
 Every run has a folder of its own in `docs/eval/`:
 
