@@ -744,7 +744,9 @@ The session that wrote the plan had the branches of steps 9 to 14 audited by age
 
 Not changed: one phrase that holds three demands and is mapped to one condition cannot be seen by the code; the README names it. A language, "any" and the other things that the eval does not ask for are named in `docs/eval.md`.
 
-Broken on purpose, each once, and a test failed for that reason: 58 guards, five of them only after a test was added.
+The second AI review of the review step came while this was written, and its four points are in this change: the note of a condition is tested at 94 and 95 of 100, the 409 is tested over HTTP for each kind of difference, a customer who was deleted has left without a name and is no fault of the server, and the README says that Go's router answers in plain text for a path that is none.
+
+Broken on purpose, each once, and a test failed for that reason: 64 guards, five of them only after a test was added.
 
 ## Agent mistakes
 

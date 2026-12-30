@@ -773,6 +773,31 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	if len(left) != 1 || changed["left_count"] != float64(1) || changed["joined_count"] != float64(0) || !strings.Contains(fmt.Sprint(left[0]), "name:") {
 		t.Errorf("the difference: %v", refused)
 	}
+	// Each kind of difference has its own words in the answer.
+	differs := func(what string, change func(), want string) {
+		t.Helper()
+		body := b.reviewed(`{}`)
+		change()
+		refused := b.expect(what, "POST", "/api/campaigns/1/approve", body, http.StatusConflict)
+		changed, _ := refused["changed"].(map[string]any)
+		joined, _ := changed["joined"].([]any)
+		if got := fmt.Sprintf("%v left, %v joined, %d by name, %v texts, edited %v", changed["left_count"], changed["joined_count"], len(joined), changed["texts"], changed["edited"]); got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
+	do := func(sql string) func() {
+		return func() {
+			t.Helper()
+			if _, err := b.db.Exec(context.Background(), sql); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	differs("somebody has come", do("update channel_consents set allowed = true"), "0 left, 1 joined, 1 by name, 0 texts, edited false")
+	differs("a name", do("update customers set first_name = 'Derya' where id = 1"), "0 left, 0 joined, 0 by name, 2 texts, edited false")
+	differs("the offer", func() {
+		b.expect("another offer", "PUT", "/api/campaigns/1/segment", strings.TrimSuffix(rule, "}")+`, "offer": {"discount": "%5", "code": "", "ends": ""}}`, http.StatusOK)
+	}, "0 left, 0 joined, 0 by name, 0 texts, edited true")
 	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	settings := b.expect("the catalogue", "GET", "/api/catalog", "", http.StatusOK)
 	values, _ := settings["values"].(map[string]any)
