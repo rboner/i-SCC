@@ -248,6 +248,29 @@ func TestWithoutAConnectionTheMessageDidNotArrive(t *testing.T) {
 	}
 }
 
+// The address does not answer at all, and the time of the call runs out
+// while the connection is still being made. The error is that of a call
+// that took too long, and yet no request left: nobody has to wonder
+// whether it arrived, and the row does not get the mark for that.
+func TestAnAddressThatDoesNotAnswerGotNoRequest(t *testing.T) {
+	silent := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	c, err := newClient("http://provider.invalid:8080", 200*time.Millisecond, slog.New(slog.DiscardHandler), silent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	got := c.Send(context.Background(), id, sms)
+	if took := time.Since(started); took < 200*time.Millisecond || took > 2*time.Second {
+		t.Errorf("the call took %v with a limit of 200 ms", took)
+	}
+	if got.Kind != delivery.Retryable || !strings.Contains(got.Error, "no connection to the provider") {
+		t.Errorf("the result is %+v, want retryable: no connection was made", got)
+	}
+}
+
 // No answer in time: the provider may have the message.
 func TestNoAnswerInTimeIsUnknown(t *testing.T) {
 	release := make(chan struct{})

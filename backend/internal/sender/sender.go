@@ -14,9 +14,11 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rboner/i-SCC/backend/internal/delivery"
@@ -54,6 +56,11 @@ type Client struct {
 // New returns a client for the provider at baseURL, for example
 // http://provider:8080.
 func New(baseURL string, timeout time.Duration, log *slog.Logger) (*Client, error) {
+	return newClient(baseURL, timeout, log, (&net.Dialer{Timeout: timeout}).DialContext)
+}
+
+// newClient is New with the way a connection is made, which a test replaces.
+func newClient(baseURL string, timeout time.Duration, log *slog.Logger, dial func(ctx context.Context, network, address string) (net.Conn, error)) (*Client, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("the address of the provider is %q, want one like http://provider:8080", baseURL)
@@ -70,7 +77,7 @@ func New(baseURL string, timeout time.Duration, log *slog.Logger) (*Client, erro
 		DisableKeepAlives: true,
 		// No proxy from the environment between the worker and the provider.
 		Proxy:       nil,
-		DialContext: (&net.Dialer{Timeout: timeout}).DialContext,
+		DialContext: dial,
 	}
 	return &Client{
 		endpoint: strings.TrimRight(baseURL, "/") + "/v1/messages",
@@ -97,7 +104,10 @@ func (c *Client) Send(ctx context.Context, deliveryID string, m Message) deliver
 	if err != nil {
 		return delivery.Result{Kind: delivery.Permanent, Error: "the message cannot be written as JSON: " + err.Error()}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	// Whether the call got a connection at all: without one, nothing was sent.
+	var connected atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return delivery.Result{Kind: delivery.Permanent, Error: "the request cannot be built: " + err.Error()}
 	}
@@ -106,10 +116,11 @@ func (c *Client) Send(ctx context.Context, deliveryID string, m Message) deliver
 
 	response, err := c.http.Do(request)
 	if err != nil {
-		var op *net.OpError
-		if errors.As(err, &op) && op.Op == "dial" {
-			// No connection, so no request: the provider did not get it.
-			return delivery.Result{Kind: delivery.Retryable, Error: "no connection to the provider: " + op.Err.Error()}
+		if !connected.Load() {
+			// No connection, so no request: the provider did not get it. That
+			// is so when the connection is refused, and also when the address
+			// does not answer and the time of the call runs out on the way.
+			return delivery.Result{Kind: delivery.Retryable, Error: "no connection to the provider: " + cause(err)}
 		}
 		// The request may have arrived, and the provider may have accepted
 		// it: a timeout, an answer that was cut off.
