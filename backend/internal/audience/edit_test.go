@@ -104,6 +104,14 @@ func TestCarry(t *testing.T) {
 			t.Errorf("%s changed: %v, want %v", what, got, c.want)
 		}
 	}
+	// A last day and a discount without a number were made up as well, and
+	// stay so until the offer is another one.
+	invented := []Warning{{Kind: OfferInvented, Value: "31 Aralık"}, {Kind: OfferInvented, Value: "ücretsiz kargo"}}
+	for want, o := range map[int]Offer{2: {Discount: "ücretsiz kargo", Ends: "31 Aralık"}, 1: {Ends: "31 Aralık"}, 0: {Discount: "%20"}} {
+		if got := Carry(invented, rule("c1"), rule("c1"), o); len(got) != want {
+			t.Errorf("with the offer %+v: %+v, want %d of the warnings", o, got, want)
+		}
+	}
 }
 
 // A condition that a person wrote under the id of another one is not the one
@@ -114,7 +122,7 @@ func TestEdited(t *testing.T) {
 	after := rule("c1", "c2", "c4")
 	after.Rule.Conditions[0].Values = []string{"another"}
 	after.Rule.Conditions[1] = segment.Condition{ID: "c2", Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &number}
-	if got := ids(Edited(before, after)); !slices.Equal(got, []string{"c1", "c2'", "c4"}) {
+	if got := ids(Edited(before, after, nil)); !slices.Equal(got, []string{"c1", "c2'", "c4"}) {
 		t.Errorf("the ids: %q, want a new one for the condition that is another", got)
 	}
 	if after.Rule.Conditions[1].ID != "c2" {
@@ -122,12 +130,12 @@ func TestEdited(t *testing.T) {
 	}
 	turned := rule("c1")
 	turned.Rule.Conditions[0].Operator = segment.NotIn
-	if got := ids(Edited(rule("c1"), turned)); !slices.Equal(got, []string{"c1'"}) {
+	if got := ids(Edited(rule("c1"), turned, nil)); !slices.Equal(got, []string{"c1'"}) {
 		t.Errorf("a condition that was turned around: %q", got)
 	}
 	language := rule("c1")
 	language.Rule.Conditions[0].Field = "language"
-	if got := ids(Edited(rule("c1"), language)); !slices.Equal(got, []string{"c1'"}) {
+	if got := ids(Edited(rule("c1"), language, nil)); !slices.Equal(got, []string{"c1'"}) {
 		t.Errorf("another field: %q", got)
 	}
 	event := func(e string) segment.Segment {
@@ -135,14 +143,30 @@ func TestEdited(t *testing.T) {
 		s.Rule.Conditions[0] = segment.Condition{ID: "c1", Type: segment.Event, Event: e, Operator: segment.Happened}
 		return s
 	}
-	if got := ids(Edited(event(segment.Visit), event(segment.Purchase))); !slices.Equal(got, []string{"c1'"}) {
+	if got := ids(Edited(event(segment.Visit), event(segment.Purchase), nil)); !slices.Equal(got, []string{"c1'"}) {
 		t.Errorf("another event: %q", got)
 	}
-	if got := ids(Edited(rule("c1", "c1'"), turned)); !slices.Equal(got, []string{"c1''"}) {
+	if got := ids(Edited(rule("c1", "c1'"), turned, nil)); !slices.Equal(got, []string{"c1''"}) {
 		t.Errorf("an id that is taken: %q", got)
 	}
-	if got := Edited(segment.Segment{Scope: segment.Everyone}, after); !slices.Equal(ids(got), ids(after)) {
+	if got := Edited(segment.Segment{Scope: segment.Everyone}, after, nil); !slices.Equal(ids(got), ids(after)) {
 		t.Errorf("a rule in the place of none: %q", ids(got))
+	}
+
+	// The condition of a phrase is gone. What a person writes under its id
+	// is not what the phrase asked for, whatever they write.
+	phrases := []Phrase{{Text: "Oradaki", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1"}}}
+	for what, before := range map[string]segment.Segment{"it was taken out": rule("c2"), "it was replaced before": rule("c1'"), "the scope was everyone": {Scope: segment.Everyone}} {
+		if got := ids(Edited(before, rule("c1"), phrases)); slices.Contains(got, "c1") || slices.ContainsFunc(ids(before), func(id string) bool { return slices.Contains(got, id) }) {
+			t.Errorf("%s: a new condition has the id %q", what, got)
+		}
+	}
+	if got := ids(Edited(rule("c1"), rule("c1", "c5"), phrases)); !slices.Equal(got, []string{"c1", "c5"}) {
+		t.Errorf("one more condition: %q", got)
+	}
+	// The new id is not one that another phrase has lost.
+	if got := ids(Edited(rule("c2"), rule("c1"), append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
+		t.Errorf("two phrases without their conditions: %q", got)
 	}
 }
 

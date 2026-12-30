@@ -145,7 +145,7 @@ func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channel
 			return err
 		}
 		before := r.Segment
-		checked = audience.Edited(before, checked)
+		checked = audience.Edited(before, checked, r.Phrases)
 		r.Segment, r.Channels = checked, channels
 		if offer != nil {
 			r.Offer = *offer

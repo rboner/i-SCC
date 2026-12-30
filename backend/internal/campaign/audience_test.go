@@ -284,6 +284,14 @@ func TestAnEditKeepsWhatTheBriefSaid(t *testing.T) {
 	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1 and origin = 'human' and model is null", id); n != 4 {
 		t.Errorf("%d versions are a person's, want 4", n)
 	}
+	// The same edit once more. The rule has no condition under the id any
+	// more, and the phrase still names it.
+	if _, _, err := campaign.SetSegment(ctx, conn, id, other, both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := openOnes(); !slices.Equal(got, []string{"Oradaki", "podcast dinleyen müşterilere"}) {
+		t.Errorf("the same edit again: open %q", got)
+	}
 }
 
 // The same brief is not paid for twice, also in another campaign, as long as

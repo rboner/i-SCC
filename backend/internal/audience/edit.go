@@ -10,26 +10,35 @@ import (
 func OutcomeOf(r Reading) Outcome { return outcome(r) }
 
 // Edited returns the rule a person wrote in the place of another one, with a
-// new id for every condition that took over an id and is another condition:
-// of another type, about another field or event, or with another operator.
-// The phrase that pointed to the old one has lost its condition then. With
-// another value the condition is the same one, corrected.
-func Edited(before, after segment.Segment) segment.Segment {
-	if before.Rule == nil || after.Rule == nil {
+// new id for every condition whose id is taken by another condition: one
+// about another field or event or with another operator, or one that is gone
+// and that a phrase of the brief still names. Such a phrase has lost its
+// condition, and must not get another one that happens to have the same id.
+// With another value the condition is the same one, corrected.
+func Edited(before, after segment.Segment, phrases []Phrase) segment.Segment {
+	if after.Rule == nil {
 		return after
 	}
-	old, taken := map[string]segment.Condition{}, map[string]bool{}
-	for _, c := range before.Rule.Conditions {
-		old[c.ID], taken[c.ID] = c, true
+	old, taken, named := map[string]segment.Condition{}, map[string]bool{}, map[string]bool{}
+	if before.Rule != nil {
+		for _, c := range before.Rule.Conditions {
+			old[c.ID], taken[c.ID] = c, true
+		}
+	}
+	for _, p := range phrases {
+		for _, id := range p.ConditionIDs {
+			named[id], taken[id] = true, true
+		}
 	}
 	for _, c := range after.Rule.Conditions {
 		taken[c.ID] = true
 	}
 	out := segment.Rule{Match: after.Rule.Match, Conditions: slices.Clone(after.Rule.Conditions)}
 	for i, c := range out.Conditions {
-		// Two types have never the same field, event and operator.
 		was, known := old[c.ID]
-		if !known || was.Field == c.Field && was.Event == c.Event && was.Operator == c.Operator {
+		// Two types have never the same field, event and operator.
+		same := known && was.Field == c.Field && was.Event == c.Event && was.Operator == c.Operator
+		if same || !known && !named[c.ID] {
 			continue
 		}
 		id := c.ID
@@ -90,7 +99,7 @@ func Carry(warnings []Warning, before, after segment.Segment, offer Offer) []War
 		switch {
 		case w.ConditionID != "" && (says(after, w.ConditionID) == "" || says(after, w.ConditionID) != says(before, w.ConditionID)):
 		case w.Kind == OfferMissing && Holds(offered, w.Value):
-		case w.Kind == OfferInvented && !Holds(offered, w.Value):
+		case w.Kind == OfferInvented && !Holds(offered, w.Value) && w.Value != offer.Ends && w.Value != offer.Discount:
 		case w.Kind == CartPair && !segment.HasCartPair(after.Rule):
 		default:
 			out = append(out, w)
