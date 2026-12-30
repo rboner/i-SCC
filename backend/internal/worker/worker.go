@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	mathrand "math/rand/v2"
 	"sync"
 	"sync/atomic"
@@ -98,6 +99,19 @@ type Worker struct {
 	now  func() time.Time
 
 	early atomic.Int64
+
+	mu      sync.Mutex
+	answers map[Answer]int64
+}
+
+// Answer is a channel and what the provider said, as the kind of a result.
+type Answer struct{ Channel, Kind string }
+
+// Answers returns how often each answer has come since the worker began.
+func (w *Worker) Answers() map[Answer]int64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return maps.Clone(w.answers)
 }
 
 // New returns a worker on a connection of broker.Dial.
@@ -112,7 +126,7 @@ func New(conn *amqp.Connection, db DB, send Sender, cfg Config, log *slog.Logger
 	case cfg.Backoff.Unit <= 0 || cfg.Backoff.Random == nil:
 		return nil, errors.New("a worker without a wait before a repeat")
 	}
-	return &Worker{conn: conn, db: db, send: send, cfg: cfg, log: log, now: time.Now}, nil
+	return &Worker{conn: conn, db: db, send: send, cfg: cfg, log: log, now: time.Now, answers: map[Answer]int64{}}, nil
 }
 
 // Early returns how often a message arrived before its row was due. The
@@ -397,6 +411,9 @@ func (c *consumer) call(ctx context.Context, m delivery.Message, claim delivery.
 		Text:    claim.Body,
 	})
 	answered := w.now()
+	w.mu.Lock()
+	w.answers[Answer{claim.Channel, result.Kind}]++
+	w.mu.Unlock()
 
 	if result.Kind == delivery.RateLimited {
 		// A 429 is about the channel, not about this message: the channel

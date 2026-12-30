@@ -17,6 +17,7 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
+	"github.com/rboner/i-SCC/backend/internal/metrics"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
@@ -26,6 +27,7 @@ const MaxBody = 1 << 20
 // DB is a pool.
 type DB interface {
 	campaign.Pool
+	metrics.Querier
 }
 
 // Mode is what a page has to say about who writes for it.
@@ -61,6 +63,7 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/campaigns", s.create)
 	mux.HandleFunc("GET /api/campaigns/{id}", s.read)
+	mux.HandleFunc("GET /api/campaigns/{id}/progress", s.progress)
 	mux.HandleFunc("PUT /api/campaigns/{id}/brief", s.brief)
 	mux.HandleFunc("POST /api/campaigns/{id}/audience", s.audience)
 	mux.HandleFunc("POST /api/campaigns/{id}/phrases/{index}/drop", s.dropPhrase)
@@ -71,6 +74,7 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	mux.HandleFunc("GET /api/mode", func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, s.by.Mode) })
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
+	mux.HandleFunc("GET /metrics", s.metrics)
 
 	// The port is open to the browser of this machine, and so to every page
 	// that browser shows: a page of another site could send a POST here, and
@@ -96,9 +100,10 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Health is asked by whatever looks after the process, under
-		// whatever name it knows it by, and tells nothing about a campaign.
-		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && !served[hostname(r.Host)] {
+		// Health and the numbers are asked by whatever looks after the
+		// process, under whatever name it knows it by, and tell nothing
+		// about a campaign or a customer.
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && r.URL.Path != "/metrics" && !served[hostname(r.Host)] {
 			answer(w, http.StatusForbidden, map[string]string{"error": "the API is not served under the name this request was sent to"})
 			return
 		}
@@ -143,6 +148,33 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer(w, http.StatusOK, status)
+}
+
+func (s *Server) progress(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	p, err := campaign.ReadProgress(r.Context(), s.db, id, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, p)
+}
+
+// metrics tells what the database says about all campaigns together. A
+// worker has the numbers of its own calls and of the dead letter queues.
+func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
+	numbers, err := metrics.Database(r.Context(), s.db, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", metrics.ContentType)
+	if err := metrics.Write(w, numbers); err != nil {
+		s.log.Warn("the metrics were not sent", "error", err)
+	}
 }
 
 func (s *Server) brief(w http.ResponseWriter, r *http.Request) {
