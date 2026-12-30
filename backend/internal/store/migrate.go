@@ -115,8 +115,54 @@ func migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) (err error) {
 	return nil
 }
 
+// Querier is a connection or a pool.
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// Current returns an error unless the database has exactly the migrations
+// of this build, each with the content it has here. It changes nothing: a
+// process that serves asks it whether `migrate` has run for this build.
+func Current(ctx context.Context, db Querier) error {
+	files, err := fs.Sub(embedded, "migrations")
+	if err != nil {
+		return fmt.Errorf("open the embedded migrations: %w", err)
+	}
+	return current(ctx, db, files)
+}
+
+func current(ctx context.Context, db Querier, files fs.FS) error {
+	applied, err := appliedMigrations(ctx, db)
+	if err != nil {
+		return err
+	}
+	names, err := fs.Glob(files, "*.sql")
+	if err != nil {
+		return fmt.Errorf("list the migrations: %w", err)
+	}
+	for _, name := range names {
+		body, err := fs.ReadFile(files, name)
+		if err != nil {
+			return fmt.Errorf("read migration %s: %w", name, err)
+		}
+		sum := sha256.Sum256(body)
+		was, done := applied[name]
+		switch {
+		case !done:
+			return fmt.Errorf("migration %s has not been applied to this database", name)
+		case was != hex.EncodeToString(sum[:]):
+			return fmt.Errorf("migration %s was applied to this database with other content", name)
+		}
+		delete(applied, name)
+	}
+	for name := range applied {
+		return fmt.Errorf("migration %s was applied to this database but is not in this build", name)
+	}
+	return nil
+}
+
 // appliedMigrations returns the checksum of every recorded migration by name.
-func appliedMigrations(ctx context.Context, conn *pgx.Conn) (map[string]string, error) {
+func appliedMigrations(ctx context.Context, conn Querier) (map[string]string, error) {
 	rows, err := conn.Query(ctx, "select name, checksum from schema_migrations")
 	if err != nil {
 		return nil, fmt.Errorf("read schema_migrations: %w", err)

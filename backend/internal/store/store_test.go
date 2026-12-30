@@ -456,3 +456,55 @@ func TestSeveralProcessesCanMigrateAtTheSameMoment(t *testing.T) {
 		t.Fatalf("schema_migrations records %v, want one line for each of the %d files", got, len(files))
 	}
 }
+
+// A process that serves asks whether the database has the schema of this
+// build, and gets an answer that says what is off: nothing was applied, a
+// migration is missing, one was applied with other content, or the database
+// has one that this build does not know.
+func TestWhetherTheDatabaseHasTheSchemaOfThisBuild(t *testing.T) {
+	ctx := context.Background()
+	conn := openEmpty(t)
+	if err := Current(ctx, conn); err == nil {
+		t.Error("an empty database counts as one with the schema of this build")
+	}
+	if err := Migrate(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	if err := Current(ctx, conn); err != nil {
+		t.Fatalf("a database that was just migrated: %v", err)
+	}
+	var last, checksum string
+	if err := conn.QueryRow(ctx, "select name, checksum from schema_migrations order by name desc limit 1").Scan(&last, &checksum); err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string]struct{ change, undo, says string }{
+		"a migration that was not applied": {
+			"delete from schema_migrations where name = $1 and $2 <> ''",
+			"insert into schema_migrations (name, checksum) values ($1, $2)",
+			last + " has not been applied",
+		},
+		"a migration with other content": {
+			"update schema_migrations set checksum = 'x' || $2 where name = $1",
+			"update schema_migrations set checksum = $2 where name = $1",
+			last + " was applied to this database with other content",
+		},
+		"a migration this build does not have": {
+			"insert into schema_migrations (name, checksum) values ('9999_later.sql', $2 || $1)",
+			"delete from schema_migrations where name = '9999_later.sql' and $1 <> $2",
+			"9999_later.sql was applied to this database but is not in this build",
+		},
+	} {
+		if _, err := conn.Exec(ctx, c.change, last, checksum); err != nil {
+			t.Fatal(err)
+		}
+		if err := Current(ctx, conn); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %v, want an error that says %q", what, err, c.says)
+		}
+		if _, err := conn.Exec(ctx, c.undo, last, checksum); err != nil {
+			t.Fatal(err)
+		}
+		if err := Current(ctx, conn); err != nil {
+			t.Fatalf("%s, undone: %v", what, err)
+		}
+	}
+}
