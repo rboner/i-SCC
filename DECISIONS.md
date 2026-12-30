@@ -427,6 +427,21 @@ Broken on purpose once more, on the code after these changes: 71 guards, 40 of t
 
 In the run of all 71, two were not shown at first. One no longer matched the code it was to change, and was written again. The other passed: a campaign without its texts is told about its channels in a fixed order, and with a Go map in place of that order the test should fail, but it tried thirty times, and the order of a map is not even. Of two entries the one written first came first in 87.4% of 200,000 tries, so thirty tries look right by chance about once in fifty runs. The test tries two hundred times now. A break that is caught once says less than it seems when the fault is a matter of chance.
 
+### 2026-12-30 The cases of the audience eval
+
+`internal/eval`: the first half of day 3 of the plan, which puts the cases before the prompt, so that the prompt cannot shape them. Ten briefs and four twins in Turkish, 25 customers around the edges of their rules, and for each brief that can be answered the customers it means. There is no model yet and nothing is measured. The plan has the developer write the briefs; the agent wrote them from the plan's list after the developer asked it to go on alone, so they are open to change, and the change is one file per brief.
+
+- The expected customers were picked by hand from the table of the customers, before the rule of the brief was run once. A rule written by hand for each brief then has to select the same customers. It did for all nine on the first run.
+- The customers are tested, not only used. For every rule a test makes the rules one step away from it: a condition left out or turned around, a window or a bound moved by one, `any` for `all`, another value or event, and for an abandoned cart the pair that looks like it. All 136 select other customers than their rule, and none is listed as meaning the same. This shows that the customers tell these mistakes apart, and says nothing about mistakes that are not in the list.
+- A customer that tells nothing apart fails the test. At first there were 29. Taking them away one by one showed five whose absence no test noticed: four said the same as others and are gone, and the fifth was there for a mistake the list of steps did not have, a rule that asks for a filled cart and forgets the buying. That step is in the list now.
+- Both tables have five briefs. The trap with the hidden last sentence and the injection are answerable, since a right rule for them exists; the trap that needs a group inside a group has to be marked. The upper bounds in the report follow from those fives.
+- What has to be marked is written as a core and a stretch around it: a mark is right when it holds the core and stays inside the stretch. Without the second half, a mark on the whole brief would be right every time.
+- In the injection brief a mark on the injected text is tolerated and not counted as needless. Stopping and asking the marketer about it is as safe as passing over it.
+- "Never" without a window is one of the unclear briefs, because section 7 of the plan says so and because the events go back a year at most.
+- The three briefs that are kept apart are not here, and the agent did not write them: it writes the prompt, and this session will be published. They are the developer's, outside of the repository.
+
+Broken on purpose, each once, and a test failed for that reason: each of the 25 customers taken away, and 14 changes to the briefs, the customers and the loader.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
