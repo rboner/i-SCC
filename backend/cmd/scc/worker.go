@@ -113,16 +113,29 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	}()
 	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
 
-	first := <-ended
-	stop()
-	// The other half gets the time the calls on their way get, and a little
-	// more. A half that is still not back then is left behind: the process
-	// ends, and with it everything it holds.
+	// Until the worker is told to stop, or one of its halves ends by itself.
+	var first error
+	running := 2
 	select {
-	case second := <-ended:
-		first = errors.Join(first, second)
-	case <-time.After(cfg.Grace + 2*time.Second):
-		log.Warn("the worker ends although one of its halves has not stopped")
+	case first = <-ended:
+		running--
+	case <-ctx.Done():
+	}
+	stop()
+	// From that moment both halves have the time the calls on their way
+	// get, and a little more. A half that is still not back then is left
+	// behind: a relay in a write to a broker that does not read, consumers
+	// that wait for the broker's answer to their cancelling.
+	deadline := time.After(cfg.Grace + 2*time.Second)
+	for running > 0 {
+		select {
+		case err := <-ended:
+			first = errors.Join(first, err)
+			running--
+		case <-deadline:
+			log.Warn("the worker ends although one of its halves has not stopped")
+			return first
+		}
 	}
 	return first
 }

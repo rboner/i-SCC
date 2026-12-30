@@ -307,7 +307,11 @@ func (c *consumer) handle(ctx context.Context, d amqp.Delivery) {
 	for ctx.Err() == nil {
 		// 1. Look, without a lock. A stale message is dropped here and takes
 		// no turn at the rate limit.
-		stale, missing, err := delivery.Look(ctx, w.db, m)
+		// With a time limit, like every other question to the database: a look
+		// that gets no answer would keep its handler and its connection.
+		looking, done := context.WithTimeout(ctx, w.cfg.Write)
+		stale, missing, err := delivery.Look(looking, w.db, m)
+		done()
 		if err != nil {
 			c.failed(ctx, "look at the row", m, err)
 			continue
@@ -408,10 +412,19 @@ func (c *consumer) call(ctx context.Context, m delivery.Message, claim delivery.
 	}
 	// The result is the holder's to write while the lease lasts. After that
 	// the sweeper owns the row.
+	tries := 0
 	c.persist(ctx, claim.LeaseUntil, "write the result", m, func(ctx context.Context) error {
+		tries++
 		written, err := delivery.Finish(ctx, w.db, m.DeliveryID, claim.Token, result, w.now(), w.cfg.Backoff)
-		if err == nil && !written {
-			w.log.Warn("the lease was lost before the result was written; the sweeper has ended the attempt", "delivery", m.DeliveryID, "attempt", m.AttemptNo, "result", result.Kind)
+		switch {
+		case err != nil || written:
+		case tries == 1:
+			w.log.Warn("the lease was lost before the result was written", "delivery", m.DeliveryID, "attempt", m.AttemptNo, "result", result.Kind)
+		default:
+			// An earlier try failed, and this one finds the row no longer
+			// claimed. Either that try did write and only its answer was
+			// lost, or the lease ran out in between: the row says which.
+			w.log.Warn("the row is no longer claimed: an earlier try has written the result, or the lease was lost", "delivery", m.DeliveryID, "attempt", m.AttemptNo, "result", result.Kind)
 		}
 		return err
 	})
