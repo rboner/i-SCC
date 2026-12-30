@@ -51,7 +51,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	v, settled, err := s.settle(ctx, req)
 	switch {
 	case err != nil:
-		databaseFailed(w)
+		s.databaseFailed(w, err)
 	case settled:
 		s.answer(ctx, w, req, v)
 	default:
@@ -124,7 +124,7 @@ func (s *Server) accept(ctx context.Context, w http.ResponseWriter, req request)
 		s.windows[req.message.Channel].giveBack(req.arrived)
 	}
 	if err != nil {
-		databaseFailed(w)
+		s.databaseFailed(w, err)
 		return
 	}
 	s.pause()
