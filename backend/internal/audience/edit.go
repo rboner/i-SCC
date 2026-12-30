@@ -53,10 +53,11 @@ func Edited(before, after segment.Segment, phrases []Phrase) segment.Segment {
 		free := !known && !named[c.ID]
 		id, again := c.ID, false
 		if before.Rule != nil {
-			// The id this condition got the last time it was sent. An id
-			// that nothing has is changed for that reason only.
+			// The id this condition got the last time it was sent: its own
+			// with a mark behind it. The id of a condition like it does only
+			// when a phrase names its own, for then it does so every time.
 			at := slices.IndexFunc(before.Rule.Conditions, func(b segment.Condition) bool {
-				return same(b, c) && !used[b.ID] && !named[b.ID] && (!free || strings.TrimRight(b.ID, "'") == c.ID)
+				return same(b, c) && !used[b.ID] && !named[b.ID] && (named[c.ID] || strings.TrimRight(b.ID, "'") == c.ID)
 			})
 			if at >= 0 {
 				id, again = before.Rule.Conditions[at].ID, true
