@@ -33,13 +33,13 @@ Each line is one transaction. A change that needs a message writes its `outbox` 
 | From | When | To | What else is written |
 | :- | :- | :- | :- |
 | (no row) | the campaign is approved | `queued` | `attempt_no = 1`, `attempts = 0`, `next_attempt_at = now`; outbox row for `send.<channel>` |
-| `queued`, `retry_wait` | a worker claims the row: the message has the row's `attempt_no`, the row is due, the channel is not paused, and `channel_reach` allows the address | `sending` | a new lease token, `lease_until = now + 20 s`, `last_attempt_at` |
-| `queued`, `retry_wait` | the same claim, but `channel_reach` no longer allows the address | `skipped` | `finished_at`, and `last_error` says why: `no_consent`, the view's word, or `address_changed` when the address is not the customer's any more |
+| `queued`, `retry_wait` | a worker claims the row: the message has the row's `attempt_no`, `channel_reach` allows the address, the channel is not paused, and the row is due. They are looked at in this order | `sending` | a new lease token, `lease_until = now + 20 s`, `last_attempt_at` |
+| `queued`, `retry_wait` | the same claim, but `channel_reach` no longer allows the address; also while the channel is paused or the row is not due yet | `skipped` | `finished_at`, and `last_error` says why: `no_consent`, the view's word, or `address_changed` when the address is not the customer's any more |
 | `sending` | 2xx, or `replayed` for the same key | `sent` | `attempts + 1`, `finished_at` |
 | `sending` | a permanent error, in whichever attempt | `failed` | `attempts + 1`, `last_error`, `finished_at` |
-| `sending` | a retryable error (5xx, connection refused), and `attempts` is then at most 5 | `retry_wait` | `attempts + 1`, `attempt_no + 1`, `next_attempt_at = now + wait`, `last_error`; outbox row for `retry.<channel>` with the delivery time |
-| `sending` | a timeout or a lost answer, and `attempts` is then at most 5 | `retry_wait` | as above, and `maybe_delivered` is set |
-| `sending` | a 429, and `attempts` is then at most 5 | `retry_wait` | as above; the wait is the larger of 2^n and `Retry-After`. The channel is paused in a write of its own |
+| `sending` | a retryable error (5xx, or no connection: it was refused, or was not there before the time of the call was over), and `attempts` is then at most 5 | `retry_wait` | `attempts + 1`, `attempt_no + 1`, `next_attempt_at = now + wait`, `last_error`; outbox row for `retry.<channel>` with the delivery time |
+| `sending` | a timeout or a lost answer once there was a connection, and `attempts` is then at most 5 | `retry_wait` | as above, and `maybe_delivered` is set |
+| `sending` | a 429, and `attempts` is then at most 5 | `retry_wait` | as above; the wait is the larger of 2^n and `Retry-After`, which counts as one second when it is missing, cannot be read or is over. The channel is paused in a write of its own |
 | `sending` | the lease ran out (the sweeper finds the row) | `retry_wait` | as for a timeout: the token is cleared, `maybe_delivered` is set, the attempt counts |
 | `sending` | any of the four lines above, and `attempts` is then 6 | `dead` | `attempts + 1`, `last_error`, `finished_at`; outbox row for `dlq.<channel>` on `notifications.dlx`. As in those lines: `maybe_delivered` is set after a timeout, a lost answer or a lease that ran out, and a 429 pauses the channel |
 | `dead` | `make dlq-redrive` for its campaign | `queued` | `attempt_no + 1`, `attempts = 0`, `next_attempt_at = now`, `finished_at` and the lease cleared, `maybe_delivered` kept; outbox row for `send.<channel>`. An outbox row for the dead letter queue that belongs to the row and is not published yet is marked as published, so that no stale message goes there later |

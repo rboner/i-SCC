@@ -705,6 +705,47 @@ Kept as it is: a second approval is told `already` also when it names an older r
 
 Not in this step: the page. Until it is there, a review is a long JSON.
 
+### 2026-12-30 What an independent audit found
+
+The session that wrote the plan had the branches of steps 9 to 14 audited by agents of its own, who ran the system in a copy, with a model that obeys whatever a brief says and one that makes mistakes on purpose. Its lists came in as claims. Each was looked at in the code as it is now, and tested before anything was changed. Some had been closed since. What was changed, with the choice where there was one:
+
+**What an evaluator would have met first**
+
+- The brief that the task itself gives was read wrongly by the mock: "alışveriş yapmayan" after "sepetine ürün ekleyip" was unknown, so the cart was lost and everybody in İstanbul who had not bought was meant. The brief stands in a test now, word for word, from the brief to the provider. No test had it.
+- The image had no root certificates, so no call to Claude could have been made from it. They come from the build stage. The README had put them off to "the first code that needs them", and that code came and nobody remembered.
+- "Everyone" needed a word of its own only when the scope said so. A rule such as "language is tr or en" selects every customer as well. The people are counted now. Only every customer is everyone; whether nearly all of them should be is the developer's to say.
+
+**Who is asked**
+
+- A phrase that could not be mapped waits for a person whatever its role is. "VIP üyelere", called a part of the offer, had opened a campaign to all of Konya.
+- An open phrase that points to a condition: the guess is taken out by the code, and the model is not asked again. It had ended as an answer that cannot be used.
+- A value the catalogue does not have, without a phrase, could come back from the correction as a real one.
+- A visit has no category in the data, so a rule cannot ask for one. "Never, in electronics" had been everybody.
+- A stored answer is used again only while the code that checks an answer is the same. The version is made of the source of that code, and a changed comment costs one more call. An answer of the mock is never used again.
+- The mock joins with "all" and asks when there is "ya da" between two groups.
+
+**The texts**
+
+- The last day, an offer without a number and a telephone number are held against the offer. They warn and stop nothing.
+- What an SMS is charged as is counted for the people who get it, and stored with the text.
+- A first name cannot break a line.
+- There is no review while a text is being written, and a text that failed after the one that is sent is something to accept.
+
+**The sending**
+
+- Up to 113 requests of a channel had arrived within one second, at a provider that takes 100. The turns of the rate limit are given before the claim, and claims that the database holds up are answered together. A second gate right before the call lets them out one by one. The price is a third of a second in line, in which a 429 does not stop them. Measured once each, with 7,751 messages, 30% errors of the provider and PostgreSQL stopped five times for 0.4 seconds: 107 requests in the busiest second of both channels before, 87 and 89 after.
+- The README said that waiting longer than the broker allows counts as a failed delivery. It does not.
+
+**The eval**
+
+- Its report promised more than it had seen: a text that takes the offer back "said the offer as it is", a pair was right although the twin had the wrong people, and a brief that was read wrongly twice and then not at all was in no table. The lines say what was looked for, a pair needs the right people, and half a brief is named.
+- The bound next to "3 of 5" was the one for no mistake. It counts the mistakes now.
+- Briefs that are kept apart are refused in the folder of the repository, and in a run of the mock, whose report would have put them there.
+
+Not changed: one phrase that holds three demands and is mapped to one condition cannot be seen by the code; the README names it. A language, "any" and the other things that the eval does not ask for are named in `docs/eval.md`.
+
+Broken on purpose, each once, and a test failed for that reason: 61 guards. Three of them only after a test was added.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
