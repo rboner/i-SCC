@@ -239,7 +239,7 @@ A rule is a list of at most 15 conditions joined by one `all` or one `any`; ther
 
 ## The mock provider
 
-The provider stands in for a third party. It has a PostgreSQL server of its own, the service `provider-db`, with a user that no service of the application is given, so the application cannot write to the provider's record. Nothing sends it a message yet; the sending path comes next.
+The provider stands in for a third party. It has a PostgreSQL server of its own, the service `provider-db`, with a user that no service of the application is given, so the application cannot write to the provider's record. The two workers send it what the queues hold.
 
 It takes `POST /v1/messages` with the header `Idempotency-Key` and decides in this order: an outage, then a key it has accepted before, then a throttle, an injected fault and its own limit of 100 acceptances in any second for each channel. It writes every request into its table `requests`, with the moment the request arrived and one of these words:
 

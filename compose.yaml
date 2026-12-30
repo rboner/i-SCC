@@ -1,7 +1,7 @@
 # The services the product runs on. `docker compose up` starts them without a
 # .env file, creates the schema and fills an empty database with made-up
-# customers. It also runs the HTTP API, two workers, the mock of the SMS and
-# e-mail provider and a mock of the Claude API. There is no frontend yet.
+# customers. It also runs the HTTP API, which serves the page as well, two
+# workers, the mock of the SMS and e-mail provider and a mock of the Claude API.
 #
 # The PostgreSQL password and RabbitMQ's guest user are development defaults.
 # They protect nothing and are not meant to: PostgreSQL publishes no port, and
