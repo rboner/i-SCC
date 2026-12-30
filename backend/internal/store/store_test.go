@@ -150,6 +150,15 @@ func TestMigrateRefusesAPastThatDoesNotMatch(t *testing.T) {
 			},
 			want: "sorts before",
 		},
+		{
+			name:  "a changed file is told before a new one that comes too early",
+			first: fstest.MapFS{"0002_b.sql": file("create table b (id int);")},
+			second: fstest.MapFS{
+				"0001_a.sql": file("create table a (id int);"),
+				"0002_b.sql": file("create table b (id bigint);"),
+			},
+			want: "0002_b.sql was changed after it was applied",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
