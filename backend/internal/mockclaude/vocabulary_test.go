@@ -122,6 +122,13 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		"Son 30 günde sepetine ürün ekleyip yorum yapmayan müşterilere": audience.NeedsDecision,
 		"Yeni sezon geldi, samimi bir dille anlatalım":                  audience.NoAudience,
 		"Altınordu'daki müşterilere":                                    audience.NeedsDecision,
+		// Neither of these is a cart that was left: the first asks for people
+		// who bought nothing at all, the others for people without a cart.
+		"Son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayan müşterilere": audience.NeedsDecision,
+		"Son 30 günde sepetine ürün eklemeyen ve alışveriş yapmayan üyelere":    audience.NeedsDecision,
+		"Son 30 günde sepetinde ürün olmayan ve satın almayan üyelere":          audience.NeedsDecision,
+		"Müşterileri yeniden alışveriş yapmaya çağıralım":                       audience.NeedsDecision,
+		"Son 30 günde alışveriş yapmadığını bildiğimiz üyelere":                 audience.NeedsDecision,
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != want {

@@ -116,14 +116,18 @@ const (
 )
 
 var (
-	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*(?: \p{L}+){0,3}? (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
+	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*((?: \p{L}+){0,3}?) (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
 	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
 	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)? altı\p{L}*` + who)
 	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*(?: olan\p{L}*)?` + who)
 	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca\p{L}+` + who)
-	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // how a verb says that it did not happen
+	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how a verb says that it happened
+	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
+	// What between the cart and the last verb says that no cart was left:
+	// nothing was bought at all, or nothing was put into the cart.
+	noCart        = regexp.MustCompile(`(?i) (?:h[iıİI]ç|\p{L}+m[ae](?:y[ae]n|m[ıi]ş)\p{L}*)(?: |$)`)
 	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
 	offerWords    = regexp.MustCompile(`(?i)((?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
@@ -217,14 +221,21 @@ func readBrief(brief string) string {
 		if categoryWords.MatchString(m[0]) {
 			return found{role: "audience", verdict: "unsupported", note: "Terk edilmiş sepet için kategori seçilemiyor."}, true
 		}
+		if noCart.MatchString(m[3]) {
+			return found{role: "audience", verdict: "unclear", note: "Mock bunu terk edilmiş sepet olarak okuyamıyor."}, true
+		}
 		return condition(segment.Condition{Type: segment.CartAbandoned, WithinDays: days(m[1], m[2])})
 	})
 	event := func(kind string, order func(m []string) []string) func(m []string) (found, bool) {
 		return func(m []string) (found, bool) {
 			m = order(m)
 			c := segment.Condition{Type: segment.Event, Event: kind, Operator: segment.Happened, WithinDays: days(m[1], m[2]), MinCount: count(m[3])}
-			if negated.MatchString(m[5]) {
+			switch {
+			case negated.MatchString(m[5]):
 				c.Operator, c.MinCount = segment.NotHappened, nil
+			case !happened.MatchString(m[5]):
+				// "alışveriş yapmaya", "alışveriş yapmadığını"
+				return found{role: "audience", verdict: "unclear", note: "Mock bu fiili tanımıyor."}, true
 			}
 			if m[4] != "" && c.WithinDays == nil {
 				return found{role: "audience", verdict: "unclear", note: "“Hiç” için bir süre gerekiyor."}, true
