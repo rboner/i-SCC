@@ -87,9 +87,9 @@ type timed struct {
 	relay.DB
 	mu     sync.Mutex
 	began  []time.Time
-	fail   int // so many of the first rounds fail
-	hang   int // so many of the first rounds hang
-	waited time.Duration
+	fail   int       // so many of the first rounds fail
+	hang   int       // so many of the first rounds hang
+	gaveUp time.Time // when the last round that hung was given up
 }
 
 func (d *timed) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -99,10 +99,9 @@ func (d *timed) Begin(ctx context.Context) (pgx.Tx, error) {
 	d.mu.Unlock()
 	switch {
 	case n <= d.hang:
-		started := time.Now()
 		<-ctx.Done()
 		d.mu.Lock()
-		d.waited = time.Since(started)
+		d.gaveUp = time.Now()
 		d.mu.Unlock()
 		return nil, ctx.Err()
 	case n <= d.fail:
@@ -151,6 +150,9 @@ func TestARoundHasATimeLimit(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	var log recorder
+	// The first round begins at once. Its clock runs before it asks the
+	// database, so from there on it would look a little shorter than it is.
+	begun := time.Now()
 	done := b.runOn(ctx, r, db, short, log.logger())
 	if _, m := b.next(b.consume(broker.SendQueue(broker.SMS)), 10*time.Second); m.DeliveryID != sms {
 		t.Errorf("the message asks for %+v", m)
@@ -160,7 +162,7 @@ func TestARoundHasATimeLimit(t *testing.T) {
 		t.Errorf("the relay ended with %v", err)
 	}
 	db.mu.Lock()
-	waited := db.waited
+	waited := db.gaveUp.Sub(begun)
 	db.mu.Unlock()
 	if waited < 600*time.Millisecond || waited > 3*time.Second {
 		t.Errorf("the round that hung was given up after %v, want three times its wait of 200 ms", waited)
