@@ -21,12 +21,17 @@ func TestThePageAndTheAPI(t *testing.T) {
 		_, _ = io.WriteString(w, "the API was asked for "+r.URL.Path)
 	})
 	handler := web.Handler(files, api)
+	// Word for word: whatever is taken out of it lets the page load from, or
+	// be shown in, another place.
+	const policy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 	for _, c := range []struct {
 		method, path string
 		status       int
 		body, cache  string
 	}{
 		{"GET", "/", http.StatusOK, "the page", "no-cache"},
+		{"HEAD", "/", http.StatusOK, "", "no-cache"},
+		{"HEAD", "/assets/index-abc1.js", http.StatusOK, "", "public, max-age=31536000, immutable"},
 		{"GET", "/kampanya/7", http.StatusOK, "the page", "no-cache"},
 		{"GET", "/index.html", http.StatusOK, "the page", "no-cache"},
 		{"GET", "/apis", http.StatusOK, "the page", "no-cache"},
@@ -45,8 +50,15 @@ func TestThePageAndTheAPI(t *testing.T) {
 		if w.Code != c.status || !strings.Contains(w.Body.String(), c.body) || w.Header().Get("Cache-Control") != c.cache {
 			t.Errorf("%s %s: %d, cache %q, %q; want %d, %q, %q", c.method, c.path, w.Code, w.Header().Get("Cache-Control"), w.Body, c.status, c.cache, c.body)
 		}
-		if policy := w.Header().Get("Content-Security-Policy"); (c.status == http.StatusOK) != strings.Contains(policy, "frame-ancestors 'none'") && c.status != http.StatusNotFound {
-			t.Errorf("%s %s: the policy is %q", c.method, c.path, policy)
+		// What the API answers has headers of its own.
+		want := http.Header{}
+		if c.status != http.StatusTeapot {
+			want = http.Header{"Content-Security-Policy": {policy}, "X-Content-Type-Options": {"nosniff"}, "Referrer-Policy": {"no-referrer"}}
+		}
+		for _, name := range []string{"Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy"} {
+			if got := w.Header().Get(name); got != want.Get(name) {
+				t.Errorf("%s %s: %s is %q, want %q", c.method, c.path, name, got, want.Get(name))
+			}
 		}
 	}
 }
