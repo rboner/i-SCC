@@ -65,10 +65,11 @@ func (m message) isText() bool {
 
 // request is one request to send a message, as far as it could be read.
 type request struct {
-	arrived  time.Time
-	key      string
-	message  message
-	readable bool
+	arrived    time.Time
+	key        string
+	message    message
+	hasChannel bool // the request names one of the two channels
+	readable   bool
 }
 
 // read takes a request apart. The moment of arrival is taken before anything
@@ -80,6 +81,8 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) request {
 	// its first part could look like a whole message. A body with one field
 	// of the wrong kind still gives the other fields.
 	req.readable = err == nil && json.Unmarshal(body, &req.message) == nil && req.message.isText()
+	// Before the cleaning, which could turn another word into a channel.
+	req.hasChannel = req.message.Channel == SMS || req.message.Channel == Email
 	req.clean()
 	return req
 }
@@ -106,11 +109,7 @@ func storable(text string) string {
 	return strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", ""), "\uFFFD")
 }
 
-func (r request) hasChannel() bool {
-	return r.message.Channel == SMS || r.message.Channel == Email
-}
-
 // isComplete says whether the provider can work with a request.
 func (r request) isComplete() bool {
-	return r.readable && r.hasChannel() && r.key != "" && r.message.Address != "" && r.message.Text != ""
+	return r.readable && r.hasChannel && r.key != "" && r.message.Address != "" && r.message.Text != ""
 }
