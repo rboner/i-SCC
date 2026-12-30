@@ -365,6 +365,29 @@ The breaks of the first version found four things that the tests had not: a row 
 
 A run of the whole stack, `docker compose up` with nothing set: two workers, and the management API of the broker shows two consumers on each `send` and `retry` queue, one active and one waiting. A campaign of 1,982 SMS and 2,000 e-mails, written into the tables by hand because nothing else can start one yet, was through in 37 seconds: 3,968 rows sent, 14 failed with the permanent errors the mock injects. In the provider's record the most accepted requests in any second were 70 for SMS and 72 for e-mail, the limit of the provider was never reached, 105 repeats went through the retry queues, and no key was accepted twice; eight repeats after a lost or late answer were `replayed`. The workers logged nothing, so no message came early. `docker compose stop worker` took one second, with exit code 0 for both.
 
+### 2026-12-30 A plain approval and the API
+
+`internal/campaign`, `internal/api` and the command `scc api`: the rest of day 2 of the plan, "a plain approval transaction" and "the bare flow end to end through the API", and health. A person writes the rule and the texts; the model that proposes them is day 3 and the review that an approval is bound to is day 5. Choices, each open to change:
+
+- A draft gets its rule and its texts as new versions, in the tables the schema has for them, with `human` as their origin. So what the model writes later goes where a person's edit goes already.
+- The column `rule` of `segment_versions` holds the whole segment, its scope and its rule. Alternative: the rule alone, with an empty column for "every customer". Then a rule that got lost would be read as everybody, which is what the scope exists to rule out.
+- A new rule takes the texts of the old one away from the campaign, and the approval checks once more that each text was written for the rule it sends with. A text belongs to the audience it was written for.
+- The approval runs the rule as of the moment of the approval and reads consent at that moment. The plan freezes the time when the review is opened; there is no review yet, and when there is one this moment becomes the moment of the review.
+- An address gets one message. Of several customers of the audience with one address, the one with the lowest id stands for it, as the plan says. The first name is used when the customer has one and nobody else in the whole table has the address; otherwise the text says "Değerli müşterimiz".
+- Every customer is a scope of its own, and its approval has to say `everyone`. This is the one acknowledgement of the plan's list that exists so far.
+- A second approval changes nothing and answers with the rows of the first, marked as `already`. An approval of nobody is refused.
+- A text is checked for what the sending path cannot do without: it is not empty, an e-mail has a subject and an SMS has none. The rules of a text, its length and its variables, are day 3.
+- The API answers a caller's mistake with 400, 404, 409 or 422 and words about it, and a fault of the server with 500, a line in the log, and nothing about the inside.
+- `/readyz` asks whether the database has exactly the migrations of this build, and declares the queues on a connection of its own, as the plan says: that puts back a binding that is missing and finds a queue with other arguments. An API that is not ready at its start does not start.
+- The API is at port 8080 of this machine, and `API_PORT` chooses another one. It checks nobody; authentication is outside of the plan's scope.
+- The `api` service depends on the seed, which ends the known limit that `docker compose up --wait` failed.
+
+A run of the whole stack: `docker compose up --detach --wait` ends with 0. A campaign for İstanbul and Ankara, made and approved through the API: 2,313 customers matched; by SMS 131 had no phone, 405 no consent, 3 a phone that another of them has, and 1,774 messages were written; by e-mail 126 had no address, 418 no consent, and 1,769 were written. 39 seconds later 3,526 rows were sent and 17 failed with the permanent errors the mock injects. The most the provider accepted in one second was 70 for each channel, no key was accepted twice, and neither the API nor the workers logged a warning. The campaign stays in `sending`: nothing runs the completion check yet.
+
+Broken on purpose in a copy of `backend/`, each once, and a test failed for that reason: 39 guards, 22 of the campaign, 10 of the API, 4 of the command and 3 of the question about the schema. Among them: an approval that writes to an address without consent, gives an address a message for each of its customers, greets a shared address by name, approves every customer without the word for it, or is not the first approval again at the second click; a text that goes to another audience than it was written for; a field nobody knows, or a body of any length, that is taken; a fault of the server that is told to the caller, or not logged; an API that starts, or says it is ready, without the schema or without the queues. One guard had no test at first: a channel that is none was passed over when it stood next to a real one. One break did not compile and was done again.
+
+Not in this step: the model, the rules of a text, the review with its fingerprint and the 409 for an audience that changed, the list of campaigns, and the page.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -412,6 +435,10 @@ The agent expected its next pull request to get the number 5. It named a file af
 ### 2026-12-30 The relay was only tested with one queue, and with rounds that went all one way
 
 The agent wrote the relay and nineteen ways to break it, and each of them failed a test. The two reviewers then found three faults that none of the nineteen was near. Every test had rows for one queue, or for two queues that both took their messages; so nothing showed that a full queue kept the others waiting. The test of a late confirmation made every confirmation of the round late; so nothing showed that one late confirmation undid the others. And no test stopped the relay while the broker was not reading. The tests had followed the list in the plan, one line of it at a time, and a fault that needs two of the lines at once was in none of them. For a loop that serves several queues, the first test to write is the one where the queues differ.
+### 2026-12-30 The agent sent requests to a service that is not this project's
+
+To try the stack with the API, the agent chose port 18080 for it by guessing that it was free, started the stack, and sent its requests without looking at how the start had ended. The port belonged to another program on the developer's machine, the API container had not started for that reason, and about thirty requests with a made-up brief went to that program, which answered each with 401. Nothing of this project's secrets was in them, and the agent has no credentials for that program and sent none. From then on a port is asked of the system, the start is checked by its exit status, and the address is read from `docker compose port` before a request is sent.
+
 ### 2026-12-30 The agent wrote `rm -rf` into a command
 
 To clear two copies of `backend/` out of its scratch folder, the agent put `rm -rf` into a command, next to an edit of a test. The settings denied the whole command, so nothing was removed and nothing was edited; the agent ran the edit again without it and left the copies where they are. `CLAUDE.md` forbids `rm -rf` wherever it points. That the target was the agent's own scratch folder does not change the rule, and a rule that is kept only when it seems to matter is not kept.
@@ -419,6 +446,8 @@ To clear two copies of `backend/` out of its scratch folder, the agent put `rm -
 ### 2026-12-30 The agent committed on a failed check, because `&&` tested the filter
 
 The agent ran `make check 2>&1 | grep ... && git add ... && git commit`. `make check` failed, on a new test that was unsteady on a busy machine; `grep` found its lines and ended with 0; the commit was made (`cb62e38`, on `step-5-provider`, not pushed at that moment). This is the working rule in `CLAUDE.md`, word for word: do not pipe the check into a filter before `&&`. The rule was written after the first such mistake and the agent had used the same line several times since, each time with a check that happened to pass. The history is not rewritten; the commit after it fixes the test. From here on a check writes to a file, its exit status is kept, and the commit depends on that status.
+
+The same shape came back two hours later in another place: four pushes in a loop, each piped into `tail`, and `&& gh pr create` behind the loop. The pushes had failed, because zsh reads `$b:r` in `"$b:refs/heads/$b"` as the variable without its extension, and the `&&` saw the exit status of `tail`. GitHub refused the pull request, since its branch was not there. Nothing went wrong that time either, and for the same reason as before: luck. The rule is about every command that depends on another one, not only about `make check`.
 
 ### 2026-12-30 The mock provider was only tested one request at a time
 

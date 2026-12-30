@@ -12,7 +12,7 @@ Needs Docker with Compose, GNU Make and git. No `.env` file is needed. It was ru
 docker compose up
 ```
 
-Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Two more commands keep running: `provider`, the mock of the SMS and e-mail provider, and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. Nothing can start a campaign yet, so the queues stay empty: the approval and the API come next.
+Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Three more commands keep running: `api`, the HTTP API at http://localhost:8080 (`API_PORT=8081 docker compose up` when that port is taken); `provider`, the mock of the SMS and e-mail provider; and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. A campaign is started through the API, see "A campaign by hand" below.
 
 ```bash
 make hooks
@@ -28,6 +28,38 @@ make check
 
 `make hooks` installs the commit hook and is needed once per clone. `make test` runs the checks of `backend/` and needs only Docker: it starts a RabbitMQ and a PostgreSQL of its own for the Go tests, without a port on the host, and removes them afterwards. Several runs can go at the same time. `make check` adds hygiene and the secret scan, and fails until `make hooks` has been run.
 
+## A campaign by hand
+
+There is no page yet, and no model that reads a brief. A campaign is a brief, a rule in the rule language, a text for each channel, and an approval:
+
+```bash
+curl -X POST localhost:8080/api/campaigns -d '{"brief": "İstanbul için indirim"}'
+```
+
+```bash
+curl -X PUT localhost:8080/api/campaigns/1/segment -d '{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}'
+```
+
+```bash
+curl -X PUT localhost:8080/api/campaigns/1/content/sms -d '{"body": "Merhaba {{first_name}}, indirim başladı."}'
+```
+
+```bash
+curl -X PUT localhost:8080/api/campaigns/1/content/email -d '{"subject": "Size özel", "body": "Merhaba {{first_name}}, indirim başladı."}'
+```
+
+```bash
+curl -X POST localhost:8080/api/campaigns/1/approve -d '{}'
+```
+
+```bash
+curl localhost:8080/api/campaigns/1
+```
+
+The approval answers with what became of the customers the rule selects, for each channel: how many have no address, no consent, an address that another of them has too, and how many messages were written. The last command says how many rows are in which state. With the seeded customers and the two cities İstanbul and Ankara, an approval wrote 3,543 messages, and 39 seconds later 3,526 were sent and 17 had failed with the permanent errors the mock provider injects.
+
+`{"scope": "everyone", "channels": ["sms"]}` is the rule for every customer, and its approval needs `{"everyone": true}`.
+
 ## What exists
 
 - `compose.yaml`: PostgreSQL and RabbitMQ, each pinned by digest and with a healthcheck. RabbitMQ has a fixed host name and a volume, so its queues outlive the container.
@@ -42,9 +74,11 @@ make check
 - `backend/internal/relay`: moves the rows of the outbox into RabbitMQ. A round takes the oldest rows that are not published yet, at most 100, publishes them as messages that survive a restart of the broker, waits for the broker to confirm each one, and marks the ones it took. A row stays when the broker refuses the message, when no confirmation comes within five seconds, and when the message comes back because no queue is bound for it. Only the last ends the relay, with an error: a queue or a binding is missing then. A row that stays is not taken again before the relay has been through the rest of the outbox, so a queue that is full does not hold up the messages for the others. A repeat is published at once, with the time it is due, and the broker holds it. The worker runs it.
 - `backend/internal/testdb` and `backend/internal/testbroker`: a database and a RabbitMQ virtual host of its own for each test, because the tests of different packages run at the same time.
 - `backend/internal/provider`: the mock of the SMS and e-mail provider, see "The mock provider". It is written against `docs/provider-contract.md`.
+- `backend/internal/campaign`: what happens to a campaign before it is sent, in its plain form. A draft gets a rule and the channels it goes out on, and a text for each channel, each as a new version. The approval is one transaction: it runs the rule as of that moment, leaves out who has no address or no consent on a channel, gives an address that several of the customers have one message, puts the first name into the text, or "Değerli müşterimiz" when the customer has none or shares the address with somebody, and writes a row and its first message for everybody who is left. A second approval changes nothing, and an approved campaign cannot be changed.
+- `backend/internal/api`: the HTTP API over that, and `/healthz` and `/readyz`. Ready means that the database has the schema of this build and that the broker has the queues as they are designed; asking puts back a binding that is missing.
 - `backend/internal/sender`: the call to the provider, and what its answer means for a delivery: accepted, retryable, permanent, rate limited with the wait the provider asks for, or unknown when no answer came and the provider may have the message. It is written against `docs/provider-contract.md`, and tested against the mock.
 - `backend/internal/worker`: the consumers of the `send` and `retry` queues. For every message six steps: look at the row, take a turn at the rate limit, claim the row, call the provider, write the result, acknowledge. A queue of first attempts makes 65 calls a second and a queue of repeats 20, for a provider that takes 100. A 429 pauses its channel for as long as the provider asks. A worker that is told to stop takes no new message, lets the calls that are on their way write their results, and puts back what it had not claimed. Every write to the database has five seconds, and a write that fails is tried again until it is too late for it.
-- `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate`, `seed`, `worker`, `provider`, `outage` and `throttle`, in an image that holds nothing else. `worker` runs the relay and the consumers together, and ends when one of the two cannot go on; compose starts it again. A worker that ends does not wait for ever for a write that is stuck or for a broker that no longer answers: it is gone eight seconds after it was told to stop, and at the latest after twelve.
+- `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate`, `seed`, `api`, `worker`, `provider`, `outage` and `throttle`, in an image that holds nothing else. `api` serves the HTTP API, and `api-health` is the healthcheck of its container. `worker` runs the relay and the consumers together, and ends when one of the two cannot go on; compose starts it again. A worker that ends does not wait for ever for a write that is stuck or for a broker that no longer answers: it is gone eight seconds after it was told to stop, and at the latest after twelve.
 
 ## The catalogue
 
@@ -105,12 +139,13 @@ Both act on the provider of the running stack. Without `CHANNEL` they apply to b
 
 ## Known limits
 
-- `docker compose up --wait` ends with an error although everything started: `seed` is a service that exits, and no service depends on it yet. Plain `docker compose up` and `docker compose up --detach` are not affected.
 - The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
 - A rule selects customers. Who of them may be written to, and the numbers per channel, come with the review step.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
-- A message goes from the outbox through its queue to the mock provider, and a failed call comes back through the retry queue. What starts a campaign is missing: there is no approval and no API yet, so only a test sends anything. Also missing: the loop that runs the sweeper, so an attempt whose worker died stays claimed and no campaign is completed; the command that takes rows out of the dead letter queue; a test with two workers on one queue.
+- A message goes from the outbox through its queue to the mock provider, and a failed call comes back through the retry queue. The approval is the plain one: there is no model that reads the brief, a text is not checked for its length or for what it holds, and the approval is not bound to a review that the marketer saw, so two people who approve at the same moment are not told apart from one who clicks twice. Also missing: the loop that runs the sweeper, so an attempt whose worker died stays claimed and no campaign is completed; the command that takes rows out of the dead letter queue; a test with two workers on one queue.
 - The rate limit of a worker is exact for the turns it gives and not for the calls: a call follows its turn after the claim, and when one is later than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this.
+- The API checks nobody: whoever reaches its port can approve a campaign. Compose binds the port to this machine only.
+- A campaign stays in the state `sending` when all its rows are done, because nothing runs the check that completes it yet.
 - A worker counts the messages that arrive before their row is due, and waits for the rest of the time. The broker's clock is not exactly the worker's, so the number is not zero on a healthy system; nothing shows it yet.
 - Compose waits ten seconds before it kills a container that was told to stop. A worker whose broker no longer answers needs twelve to give up on it, and is killed first; nothing is lost by that, its messages come back and the rows decide.
 - The provider may ask for any wait in its `Retry-After`, and the worker obeys. What the broker does with a message that is to be held for years was not tried; the mock never asks for more than a minute.
