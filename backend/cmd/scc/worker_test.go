@@ -256,6 +256,7 @@ func TestAWorkerThatCannotStart(t *testing.T) {
 		"a provider without a URL": {with("PROVIDER_URL", "provider:8080"), "the address of the provider"},
 		"a rate of nothing":        {with("WORKER_SEND_RATE", "0"), "WORKER_SEND_RATE"},
 		"a rate that is no number": {with("WORKER_RETRY_RATE", "NaN"), "WORKER_RETRY_RATE"},
+		"a rate that is too high":  {with("WORKER_SEND_RATE", "20000"), "at most 10000"},
 	} {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		var out bytes.Buffer

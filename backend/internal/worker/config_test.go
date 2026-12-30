@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	"github.com/rboner/i-SCC/backend/internal/sender"
 )
 
 func TestAWorkerNeedsItsNumbers(t *testing.T) {
@@ -24,6 +26,12 @@ func TestAWorkerNeedsItsNumbers(t *testing.T) {
 		if _, err := New(nil, nil, nil, cfg, quiet); err == nil {
 			t.Errorf("%s: a worker was made", what)
 		}
+	}
+	// Nothing else tells when one of these is lost: a worker without a hold
+	// calls next to the one before it, and one without a least lease begins a
+	// call that the sweeper then ends.
+	if cfg := DefaultConfig(); cfg.Hold != time.Second || cfg.MinLease != sender.Timeout+time.Second || cfg.SendHandlers != 20 || cfg.RetryHandlers != 10 {
+		t.Errorf("the worker of the plan holds for %v, wants a lease of %v, and has %d and %d messages in work", cfg.Hold, cfg.MinLease, cfg.SendHandlers, cfg.RetryHandlers)
 	}
 	if _, err := New(nil, nil, nil, DefaultConfig(), quiet); err != nil {
 		t.Errorf("the worker of the plan: %v", err)
