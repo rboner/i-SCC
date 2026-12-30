@@ -187,6 +187,10 @@ func numbers(phrase string) map[int64]bool {
 			before = w
 			continue
 		}
+		if w == plain("altı") && strings.HasPrefix(before, plain("yaş")) {
+			moved, last, lastWasTens, before = true, 0, false, w // "31 yaş altı" is under 31, and no six
+			continue
+		}
 		if n, ok := lookup(units, w); ok {
 			if lastWasTens {
 				n += last
@@ -201,9 +205,8 @@ func numbers(phrase string) map[int64]bool {
 			}
 			said[last*days] = true
 		}
-		switch w {
-		case plain("fazla"), plain("büyük"), plain("az"), plain("küçük"), plain("altında"), plain("üstünde"), plain("üzerinde"):
-			moved = moved || before != "en"
+		if movesABound(w) && before != "en" {
+			moved = true
 		}
 		last, lastWasTens = 0, false
 		before = w
@@ -214,6 +217,21 @@ func numbers(phrase string) map[int64]bool {
 		}
 	}
 	return said
+}
+
+// movesABound says whether a word makes a bound exclude its number. The words
+// for a place can have more endings: "altında", "altındaki".
+func movesABound(w string) bool {
+	switch w {
+	case plain("fazla"), plain("büyük"), plain("az"), plain("küçük"):
+		return true
+	}
+	for _, place := range []string{"altında", "üstünde", "üzerinde"} {
+		if strings.HasPrefix(w, plain(place)) {
+			return true
+		}
+	}
+	return false
 }
 
 func lookup(list map[string]int64, word string) (int64, bool) {
