@@ -113,6 +113,18 @@ it('says that the connection is lost when a server is there and does not answer'
   expect(asked).toHaveBeenCalledTimes(3);
 });
 
+it('names the command for messages that nobody asks for, after two minutes', async () => {
+  answers = [
+    says(progress('sending', { oldest_due_seconds: 120 })),
+    says(progress('sending', { oldest_due_seconds: 185 })),
+  ];
+  render(<Tracking id={7} focus={false} onEnd={() => Promise.resolve()} />);
+  await pass(0);
+  expect(screen.queryByText(/dakikadır bekliyor/)).not.toBeInTheDocument();
+  await pass(1000);
+  expect(screen.getByText(/En eski mesaj 3 dakikadır bekliyor/)).toHaveTextContent('make republish-overdue CAMPAIGN=7');
+});
+
 it('says in words what the provider does', async () => {
   answers = [
     says(

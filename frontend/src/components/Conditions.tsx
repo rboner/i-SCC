@@ -64,6 +64,7 @@ export function Conditions({
   };
   const before: Edit = { segment: audience.segment, channels: audience.channels, offer: audience.offer };
   const changed = JSON.stringify(edit) !== JSON.stringify(before);
+  const same = JSON.stringify(edit.segment) === JSON.stringify(before.segment);
   const wrong = channels.length === 0 || conditions.some((c) => !complete(c));
 
   useEffect(() => {
@@ -112,7 +113,8 @@ export function Conditions({
               )}
             </Stack>
             <Effect
-              of={reach?.conditions[condition.id]}
+              // The number is one of the rule that is saved, and says nothing about another one.
+              of={same ? reach?.conditions[condition.id] : undefined}
               any={rule?.match === 'any' && conditions.length > 1}
               only={conditions.length === 1}
             />

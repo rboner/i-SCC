@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -127,6 +127,18 @@ describe('the brief', () => {
     criteria: [],
     segment: { scope: 'filtered', rule: null },
   };
+
+  it('is read anew when somebody asks for that, and an answer that is kept will do the first time', async () => {
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'ready', current: true });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(bodyOf('POST /api/campaigns/1/audience')).toEqual({ fresh: true });
+    campaign = { ...campaign, audience: undefined, version: undefined };
+    cleanup();
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Kitleyi bul' }));
+    expect(bodyOf('POST /api/campaigns/1/audience')).toEqual({ fresh: false });
+  });
 
   it('that is being read is waited for by who comes back, and not read again', async () => {
     let answer: (response: Response) => void = () => undefined;
@@ -312,6 +324,26 @@ describe('the audience', () => {
     expect(within(phrases).getByText('şehri Bursa olanlar')).toBeInTheDocument();
     expect(await screen.findByText('12 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
     expect(screen.getByText('SMS: 2 kişinin izni yok, 1 kişinin adresi yok.')).toBeInTheDocument();
+  });
+});
+
+describe('what is changed and not saved', () => {
+  it.each([
+    ['a text', 'SMS metni'],
+    ['the rule', 'Kod'],
+  ])('%s holds up a new reading and the approval', async (_, name) => {
+    open();
+    const again = await screen.findByRole('button', { name: 'Yeniden okut' });
+    const send = screen.getByRole('button', { name: 'Önizle ve onayla' });
+    expect(send).toBeEnabled();
+    await userEvent.type(screen.getByRole('textbox', { name }), '1');
+    expect(again).toBeDisabled();
+    expect(screen.getByRole('button', { name: "Brief'i değiştir" })).toBeDisabled();
+    expect(send).toBeDisabled();
+    expect(screen.getAllByText('Önce değişikliği kaydedin ya da vazgeçin.')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(again).toBeEnabled();
+    expect(send).toBeEnabled();
   });
 });
 
