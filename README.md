@@ -142,6 +142,9 @@ An answer is kept and used again for the same brief, the same model and the same
 - `backend/internal/eval` and `backend/internal/evalrun`: the measuring of the model, which [docs/eval.md](docs/eval.md) describes. Ten briefs in Turkish, a twin for each of the four that fail on one phrase, and 25 customers; for every brief the customers it means, or the words that have to be marked. `make eval` has each brief read three times and writes a report; without a key the mock answers, which says nothing about Claude. The 136 rules one step away from the right ones each select other customers.
 - `backend/internal/api`: the HTTP API over that, and `/healthz` and `/readyz`. Ready means that the database has the schema of this build and that the broker has the queues as they are designed; asking puts back a binding that is missing. A request that would change something and that a browser sends from a page of another site is refused.
 - `backend/internal/sender`: the call to the provider, and what its answer means for a delivery: accepted, retryable, permanent, rate limited with the wait the provider asks for, or unknown when no answer came and the provider may have the message. It is written against `docs/provider-contract.md`, and tested against the mock.
+- `backend/internal/metrics`: the numbers of a process in the text format of Prometheus, and those that PostgreSQL has.
+- `backend/internal/reconcile`: compares a campaign with the record of the provider. It is the only code outside of the mock that reads it.
+- `backend/internal/system`: tests of the binary with every part in a process of its own: two workers of which one is killed, an outage, and a database that is gone for a while.
 - `backend/internal/sweeper`: the two rules that no message triggers, in every worker process every two seconds: an attempt whose lease ran out is ended, and a campaign without an open row is completed.
 - `backend/internal/deadletter`: clears a dead letter queue of the messages whose rows are not dead any more, after `make dlq-redrive`.
 - `backend/internal/worker`: the consumers of the `send` and `retry` queues. For every message six steps: look at the row, take a turn at the rate limit, claim the row, call the provider, write the result, acknowledge. A queue of first attempts makes 65 calls a second and a queue of repeats 20, for a provider that takes 100. A 429 pauses its channel for as long as the provider asks. A worker that is told to stop takes no new message, lets the calls that are on their way write their results, and puts back what it had not claimed. Every write to the database has five seconds, and a write that fails is tried again until it is too late for it.
@@ -230,21 +233,62 @@ make withdraw-consent ADDRESS=905321112233
 
 The three need the stack to run.
 
+### How far a campaign is, and whether it is right
+
+`GET /api/campaigns/{id}/progress` is for a page that asks every second. For each channel it has how many messages were planned and how many are in which state, how many were sent in each of the last ten seconds, until when the provider has asked for a break, how many got an error of the provider just now, how many may have arrived although they are not `sent`, and for how long the oldest open message has been due.
+
+```bash
+make reconcile CAMPAIGN=1
+```
+
+compares a campaign that has ended with the record of the provider, as a login that can only read it. It waits up to 30 seconds for the campaign to end, and fails when one of these is not true: every planned message has ended; every message that is `sent` was accepted with the same words to the same address; every message that was accepted is `sent` or marked as one that may have arrived; no address got two; nothing that is due waits in the outbox; and the dead letter queues have a message for every dead row. It also says how many requests reached the provider in the busiest second.
+
+### What was tried by hand
+
+Each in the whole stack, with 7,751 messages to all customers, the provider's usual faults, and `make reconcile` at the end, which agreed every time. Without a disturbance such a campaign takes 76 seconds.
+
+| In the middle of the campaign | The campaign took | Dead letters |
+| :- | :- | :- |
+| RabbitMQ was started again after 15 seconds (`docker compose restart rabbitmq`) | 81 seconds | none |
+| PostgreSQL was stopped after 15 seconds and started 30 seconds later | 104 seconds | none |
+
+With a restart of the broker the workers lose their connection, end, and are started again by compose; the messages were in quorum queues and are still there. While the database is gone the workers keep their messages and ask again every second.
+
+### Numbers for Prometheus
+
+The API has `/metrics` next to `/healthz` and `/readyz`. Each worker has `/healthz` and `/metrics` on a port of its own, which this tells:
+
+```bash
+docker compose port --index 1 worker 8081
+```
+
+| Where | Metric | Says |
+| :- | :- | :- |
+| API | `scc_deliveries{channel,state}` | messages of all campaigns, open and ended |
+| API | `scc_deliveries_oldest_due_seconds{channel}` | for how long the oldest open message has been due. It keeps growing when the broker lost a message or no worker runs |
+| API | `scc_channel_paused_seconds{channel}` | how long a pause after a 429 still lasts |
+| API | `scc_outbox_unpublished`, `scc_outbox_oldest_seconds` | messages that wait for the broker |
+| API | `scc_llm_calls{model,step,stop_reason}` | calls to Claude, or to the mock |
+| worker | `scc_provider_answers_total{channel,kind}` | what the provider answered to this worker |
+| worker | `scc_dead_letter_queue_messages{channel}` | the depth of the dead letter queues |
+| worker | `scc_early_messages_total` | messages that came before they were due |
+
+The API counts in the database when it is asked, so its numbers are right after a restart. How full the `send` and `retry` queues are is in `scc_deliveries`: the broker's own "ready" leaves out the messages that wait for their time.
+
 ## Known limits
 
 - The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
 - Who of the selected customers may be written to, and the numbers per channel, are in the answer to the approval. To see them before approving comes with the review step.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - The approval is the plain one: it is not bound to a review that the marketer saw, so two people who approve at the same moment are not told apart from one who clicks twice.
-- No test has two workers on one queue yet.
 - The rate limit of a worker is exact for the turns it gives and not for the calls: a call follows its turn after the claim, and when one is later than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this.
 - The checks of a brief see whether the model quoted it and used all of it. They do not see a phrase that was put onto the wrong condition. The rule in words is shown for that, and reading it is a weak assurance.
 - Outside of the phrases, these words of a brief are not reported as unused: ve, veya, ya da, ile, ama, ayrıca, de, da, ki, bu, bir, için, olarak, lütfen, the forms of gönder, yolla, at, ilet, duyur, bildir, haber ver, yap, yaz and tanıt that ask for the campaign, olsun, olan, olanlar, istiyoruz, istiyorum, kampanya, mesaj, and müşteri, kullanıcı and üye in the forms that address them. `smallWords` in `internal/audience` is the list.
 - The API checks nobody: whoever reaches its port can approve a campaign. Compose binds the port to this machine only. That keeps out other machines and not the pages a browser on this machine shows, so a request that changes something is refused when the browser says that it comes from another site, or from another port of this machine. A page that is to use the API therefore has to come from the API's own address, or be named in `internal/api` as a trusted origin; the frontend is not written yet. A browser from before 2023 that sends neither `Sec-Fetch-Site` nor `Origin` is taken for a program. A page whose own name is pointed at this machine after it was loaded is kept out by the names the API answers under, and by nothing else.
 - A readiness check that meets a broker which takes the connection and then says nothing gives up after five seconds, but its connection stays until the client's own limit for the handshake, thirty seconds, is over. The healthcheck asks every five seconds, so a handful of such connections can be open at once.
 - A message that the broker lost is not asked for again by itself. Its row stays open and its campaign is not completed until somebody runs `make republish-overdue`. No rule does it, because a row that waits in a long queue looks the same as one whose message is gone.
-- A worker counts the messages that arrive before their row is due, and waits for the rest of the time. The broker's clock is not exactly the worker's, so the number is not zero on a healthy system; nothing shows it yet.
-- Compose waits ten seconds before it kills a container that was told to stop. A worker whose broker no longer answers needs twelve to give up on it, and is killed first; nothing is lost by that, its messages come back and the rows decide.
+- A worker counts the messages that arrive before their row is due, and waits for the rest of the time. The broker's clock is not exactly the worker's, so the number is not zero on a healthy system; `scc_early_messages_total` has it.
+- Compose waits ten seconds before it kills a container that was told to stop. A worker whose broker no longer answers needs twelve to give up on it, and fourteen when a write to the database is stuck as well, and is killed first; nothing is lost by that, its messages come back and the rows decide.
 - A pause of more than half an hour ends the worker: its handlers keep their messages unacknowledged while they wait, and the broker closes a channel whose consumer keeps a message that long. The worker starts again and waits again, and each such round counts as a failed delivery of the messages it held; after twenty the broker puts a message into the dead letter queue although its row is open. The mock never asks for more than a minute.
 - The provider may ask for any wait in its `Retry-After`, and the worker obeys. What the broker does with a message that is to be held for years was not tried; the mock never asks for more than a minute.
 - The two rates of a worker can be set with `WORKER_SEND_RATE` and `WORKER_RETRY_RATE`. Nothing checks that two workers with different settings do not run together.

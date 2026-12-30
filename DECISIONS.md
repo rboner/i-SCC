@@ -627,6 +627,35 @@ The two reviewers of this change found that it had let more through than it shou
 
 Broken on purpose, each once, and a test failed for that reason: 34 guards, three of them only after a test was added. The filter was tried with a broker that confirms two messages at once: the old one fails, the new one passes.
 
+### 2026-12-30 Numbers: the progress of a campaign, metrics and reconcile
+
+`GET /api/campaigns/{id}/progress`, `/metrics` on the API and on each worker, and `make reconcile`: the second part of day 4 of the plan, section 12. Choices, each open to change:
+
+- The progress is an answer of its own and not part of `GET /api/campaigns/{id}`: a page asks for it every second, and it holds no names and no texts.
+- No library for the metrics. The format is a few lines of text, and the usual client brings several modules for histograms and a registry that nothing here uses.
+- The API counts in PostgreSQL when it is asked. A counter in a process starts at zero with it, and there are three processes. Counting all rows for each question is cheap with the tens of thousands of a demo and would not be with millions.
+- "Sends by channel and result" and "open rows by channel and state" of the plan are one metric, because a row has one state and both are read from it.
+- The depth of the dead letter queues is asked by a worker over a connection of its own: a question about a queue that is missing closes the AMQP channel it was asked on. When the broker does not answer, the line is missing and the others are there.
+- `/metrics` answers under any host name, like `/healthz`: whatever scrapes it reaches the container by its name. It tells nothing about a customer or a campaign.
+- The provider creates a role that may read its record, and only the service `reconcile`, which runs for one command, is given its password. No service that sends can see the record.
+- `reconcile` uses the mock's own function for "the same message", so that the two cannot drift apart. It is the one place where the application's side knows more of the provider than its contract.
+- The check of the dead letter queues counts the dead rows of all campaigns, because a queue does not say which message is whose. More messages than rows are no fault: a redrive that was cut short leaves some.
+- The busiest second is told and does not fail the comparison. The test with two workers will hold it to the limit.
+
+Broken on purpose, each once, and a test failed for that reason: 42 guards. Two tests were changed for it.
+
+### 2026-12-30 The system is tested as processes that can be killed
+
+`internal/system` builds the binary once and runs a provider and two workers as processes of their own, for the tests of day 4 that need them: 1,500 messages with the sending worker killed in the middle, an outage of one channel, and a database that is gone for seven seconds. Each ends with the busiest second at the provider, one acceptance for each address, and `make reconcile`. Choices, each open to change:
+
+- The worker is killed with SIGKILL. A stop in order is tested in `internal/worker` and hides what a crash leaves behind: rows in `sending` whose lease has to run out, twenty seconds later.
+- The provider injects no fault that a test did not ask for, and keeps its 20 to 150 ms for an answer. With answers that take no time no call is on its way when the worker dies, and the test would show nothing. It checks that it did.
+- The database goes away behind a small gate in the test that breaks its connections. Stopping a real PostgreSQL would stop it for the tests of the other packages too.
+- The tests of this package run at the same time and take about half a minute together.
+- A lost answer that outlives the dead letter queue is tested in `internal/worker`, against the mock provider: with the waits of the plan it would take more than a minute.
+
+With one of these taken away a test of this package fails: the single active consumer of a queue (174 requests in one second), the rate of the repeats (127), the sweeper (the campaign does not end), and the key that stays the same (the comparison with the provider's record).
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
