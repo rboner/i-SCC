@@ -748,6 +748,20 @@ The second AI review of the review step came while this was written, and its fou
 
 Broken on purpose, each once, and a test failed for that reason: 64 guards, five of them only after a test was added.
 
+The two reviewers of this change found that some of what had just been closed was still open, and that some of the new warnings said what was not true:
+
+- One phrase that is asked about stood for every made-up value, and a phrase of an offer counted as somebody who asks. One phrase stands for one value now.
+- "10.01.2027 23:59" was a telephone number and no day, "01.01-10.01" had one day, and "%20 Ocak indirimi" was the 20th of January. The days are looked for in code and first, and what is left is searched for a number to call.
+- "2 ayakkabı" was a period of two months, and "iki haftada" was none. The check goes by the words that the numbers of a brief are read with.
+- The warning about a cart named the old window after the window was changed.
+- A phrase that a person went on without was still given to the writer, when it was called an offer.
+- An audience that became everyone between the review and its approval went out without the word. The review keeps whether it was everyone, and another value is a difference.
+- A text whose row was never closed is told like one that failed.
+- With three groups joined by "ya da" the mock asked about one, and "yorum yapmayan" after a cart was a cart that was left.
+- Nothing tested that the mock is asked every time, what the version of the checks is made of, the certificates in the image and the refusal of a folder in the repository. The last two are checks of `make check` now, which looks at the Dockerfile and runs the script with a docker that does nothing.
+
+Twenty-two guards of these were broken on purpose, and the two checks, and each was caught.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

@@ -102,7 +102,7 @@ The second step approves that review and accepts its list:
 curl -X POST localhost:8080/api/campaigns/1/approve -d '{"review": 1, "accepted": true}'
 ```
 
-It works everything out once more, for the moment of the review and with the consent, the names and the addresses of now. When anything is different nothing is sent, and the answer is a 409 that says who has left, who has come, by name, and how many people would get another text. To see it, open a review, take one consent back with `make withdraw-consent ADDRESS=...`, and approve. What customers do after the review was opened is not looked at. Consent is read once more right before each message is sent.
+It works everything out once more, for the moment of the review and with the consent, the names and the addresses of now. When anything is different nothing is sent, and the answer is a 409 that says who has left, who has come, by name, how many people would get another text, and whether the audience has become every customer. To see it, open a review, take one consent back with `make withdraw-consent ADDRESS=...`, and approve. What customers do after the review was opened is not looked at. Consent is read once more right before each message is sent.
 
 ```bash
 curl localhost:8080/api/campaigns/1
