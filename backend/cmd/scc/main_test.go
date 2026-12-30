@@ -655,18 +655,40 @@ func TestAStuckWriteDoesNotKeepTheWorkerAlive(t *testing.T) {
 }
 
 // The broker stops reading, and the worker is told to stop. Everything it
-// would say to the broker now waits for an answer that does not come: the
-// cancelling of its consumers, the closing of its connections. It ends all
-// the same, and says that it left something behind.
+// would say to the broker now waits: the relay is in the middle of a write
+// of more than the connection takes, the consumers wait for the answer to
+// their cancelling, and the closing of each connection for an answer too.
+// The worker ends all the same, twelve seconds after the stop at the
+// latest, and says that it left something behind.
 func TestTheWorkerStopsAlthoughTheBrokerNoLongerAnswers(t *testing.T) {
+	ctx := context.Background()
 	s := newStage(t)
 	address, deaf, hangUp := testbroker.Deaf(t, s.vhost)
 	// The stand-in hangs up before anything else of the test is taken away.
 	defer hangUp()
 	s.env["AMQP_URL"] = address
 	out, served, stop := s.work()
+	campaign := s.approve()
+	sent := 0
+	for deadline := time.Now().Add(20 * time.Second); sent != 2 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if err := s.conn.QueryRow(ctx, "select count(*) from deliveries where campaign_id = $1 and state = 'sent'", campaign).Scan(&sent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sent != 2 {
+		t.Fatalf("%d of two rows are sent before the broker goes deaf", sent)
+	}
 	deaf.Store(true)
 	time.Sleep(100 * time.Millisecond)
+	// Sixteen messages of a megabyte each: more than the buffers between the
+	// worker and the stand-in hold, so the relay's write waits.
+	if _, err := s.conn.Exec(ctx,
+		`insert into outbox (delivery_id, exchange, routing_key, payload)
+		 select d.id, 'notifications', 'send.sms', jsonb_build_object('pad', repeat('x', 1048576))
+		 from deliveries d, generate_series(1, 16) where d.campaign_id = $1 and d.channel = 'sms'`, campaign); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second) // the relay has found the rows and is in its write
 	stopped := time.Now()
 	stop()
 	select {
@@ -674,7 +696,14 @@ func TestTheWorkerStopsAlthoughTheBrokerNoLongerAnswers(t *testing.T) {
 		if err != nil {
 			t.Errorf("the worker ended with %v, want no error after a stop", err)
 		}
-	case <-time.After(16 * time.Second):
+		// Eight seconds for both halves from the stop on, and two for each
+		// of the two connections. A worker that first waited for one half
+		// to end by itself would take the ten seconds of the relay's write
+		// on top of that.
+		if took := time.Since(stopped); took > 14*time.Second {
+			t.Errorf("the worker ended %v after the stop, want within twelve seconds", took)
+		}
+	case <-time.After(25 * time.Second):
 		t.Fatalf("the worker did not end %v after the stop; it wrote: %s", time.Since(stopped), out.String())
 	}
 	if said := out.String(); !strings.Contains(said, "one of its halves has not stopped") {

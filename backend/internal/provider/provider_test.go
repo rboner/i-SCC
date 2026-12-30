@@ -1133,3 +1133,27 @@ func TestAPlaceIsGivenBackWhenTheDatabaseFails(t *testing.T) {
 		t.Errorf("a new key in the same second: status %d, although the only request so far was not accepted", status)
 	}
 }
+
+// The order inside the third step: a throttle, then an injected fault, then
+// the limit. An answer that the provider injects is none of its acceptances,
+// so it takes no place in the second; and while a throttle is on, the answer
+// is that of the throttle, whatever the dice would say.
+func TestAnInjectedFaultTakesNoPlaceInTheLimit(t *testing.T) {
+	cfg := quiet()
+	cfg.Limit, cfg.RetryableRate = 1, 1
+	h := start(t, cfg)
+	h.expect("an injected fault", "a", sms("hello"), http.StatusInternalServerError, RetryableError)
+	h.control("throttle", SMS, 60)
+	status, header := h.send("t", sms("hello"))
+	if status != http.StatusTooManyRequests || header.Get("Retry-After") != "60" {
+		t.Errorf("a new key in a throttle, with every answer set to an injected 500: status %d, Retry-After %q; want the 429 of the throttle", status, header.Get("Retry-After"))
+	}
+	if got := h.record("t"); !slices.Equal(got, []string{Throttled}) {
+		t.Errorf("the record of that key is %v, want throttled", got)
+	}
+	h.control("throttle", SMS, 0)
+	cfg.RetryableRate = 0
+	h.set(cfg)
+	// The clock has not moved: the one place of this second is still free.
+	h.expect("a new key in the same second", "b", sms("hello"), http.StatusOK, Accepted)
+}

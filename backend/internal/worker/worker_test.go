@@ -647,7 +647,7 @@ type shaky struct {
 	DB
 	looks, begins, execs       atomic.Int32
 	failLook, failTx, failExec map[int32]bool
-	hangTx                     map[int32]bool
+	hangLook, hangTx           map[int32]bool
 	failures                   atomic.Int32
 	onFail                     func()
 }
@@ -667,7 +667,12 @@ type failedRow struct{ err error }
 func (r failedRow) Scan(...any) error { return r.err }
 
 func (s *shaky) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if s.failLook[s.looks.Add(1)] {
+	n := s.looks.Add(1)
+	if s.hangLook[n] {
+		<-ctx.Done()
+		return failedRow{ctx.Err()}
+	}
+	if s.failLook[n] {
 		return failedRow{s.fail()}
 	}
 	return s.DB.QueryRow(ctx, sql, args...)
@@ -746,18 +751,43 @@ func TestAWriteThatHangsIsTriedAgain(t *testing.T) {
 	b.flush()
 	db := &shaky{DB: b.db, hangTx: map[int32]bool{2: true}} // the claim is the first transaction, the result the second
 	cfg := quick()
-	cfg.Write = 200 * time.Millisecond
+	// A second, and not less: on a busy machine an ordinary claim can take a
+	// few hundred milliseconds, and a claim that runs into its limit while it
+	// commits leaves a row that is claimed and gets no call.
+	cfg.Write = time.Second
 	w := b.run(cfg, db)
 	if r := b.until(sms, delivery.Sent); r.attempts != 1 {
 		t.Errorf("the row is %+v", r)
 	}
-	if took := time.Since(w.started); took < 200*time.Millisecond {
-		t.Errorf("the row was sent after %v, before the write that hung had its 200 ms", took)
+	if took := time.Since(w.started); took < time.Second {
+		t.Errorf("the row was sent after %v, before the write that hung had its second", took)
 	}
 	if n := b.provider.count(); n != 1 {
 		t.Errorf("the provider got %d calls, want 1", n)
 	}
 	if said := b.log.String(); !strings.Contains(said, "write the result will be tried again") {
+		t.Errorf("the log: %q", said)
+	}
+}
+
+// The same for the look at a row, the first question a message asks: it has
+// its time too, and is asked again.
+func TestALookThatHangsIsTriedAgain(t *testing.T) {
+	b := start(t)
+	sms, _ := b.approve()
+	b.exec("delete from outbox where routing_key = $1", broker.SendQueue(broker.Email))
+	b.flush()
+	db := &shaky{DB: b.db, hangLook: map[int32]bool{1: true}}
+	cfg := quick()
+	cfg.Write = time.Second
+	w := b.run(cfg, db)
+	if r := b.until(sms, delivery.Sent); r.attempts != 1 {
+		t.Errorf("the row is %+v", r)
+	}
+	if took := time.Since(w.started); took < time.Second {
+		t.Errorf("the row was sent after %v, before the look that hung had its second", took)
+	}
+	if said := b.log.String(); !strings.Contains(said, "look at the row will be tried again") {
 		t.Errorf("the log: %q", said)
 	}
 }
@@ -1054,6 +1084,29 @@ func TestTheWorkerEndsWhenTheBrokerCancelsAConsumer(t *testing.T) {
 	err := w.ended(10 * time.Second)
 	if err == nil || !strings.Contains(err.Error(), "the broker cancelled the consumer of "+queue) {
 		t.Errorf("the worker ended with %v, want an error that names the queue", err)
+	}
+}
+
+// A queue is missing when the worker starts. It does not run with the
+// consumers it could start: it ends with the error, and what those had been
+// given by the broker goes back to its queue.
+func TestAWorkerThatCannotReadAQueueDoesNotStart(t *testing.T) {
+	b := start(t)
+	b.approve()
+	b.flush()
+	if _, err := b.ch.QueueDelete(broker.RetryQueue(broker.Email), false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	w := b.run(quick(), nil)
+	err := w.ended(10 * time.Second)
+	if err == nil || !strings.Contains(err.Error(), broker.RetryQueue(broker.Email)) {
+		t.Errorf("the worker ended with %v, want an error that names the queue it cannot read", err)
+	}
+	for _, queue := range []string{broker.SendQueue(broker.SMS), broker.SendQueue(broker.Email)} {
+		eventually(t, 5*time.Second, "the message of "+queue+" is in its queue", func() bool { return b.ready(queue) == 1 })
+	}
+	if n := b.provider.count(); n != 0 {
+		t.Errorf("the provider got %d calls from a worker that did not start", n)
 	}
 }
 

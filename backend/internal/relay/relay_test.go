@@ -367,30 +367,6 @@ func TestARoundTakesOneBatchOldestFirst(t *testing.T) {
 	}
 }
 
-// Without a confirmation in time the row stays, and a later round publishes
-// it again. The message is then in the queue twice, which is what the rule
-// about stale messages is for.
-func TestWithoutAConfirmationInTimeTheRowStays(t *testing.T) {
-	b := start(t, relay.Batch, relay.ConfirmWait)
-	sms, _ := b.approve()
-	impatient := b.newRelay(relay.Batch, time.Nanosecond)
-	if round := b.once(impatient); round != (relay.Round{Taken: 2, Published: 0}) {
-		t.Fatalf("a round that does not wait for the broker: %+v, want two rows taken and none marked", round)
-	}
-	if left := b.unpublished(); len(left) != 2 {
-		t.Fatalf("%d rows are unpublished, want both", len(left))
-	}
-	if round := b.once(b.relay); round != (relay.Round{Taken: 2, Published: 2}) {
-		t.Fatalf("the later round: %+v", round)
-	}
-	queue := b.consume(broker.SendQueue(broker.SMS))
-	for copy := 1; copy <= 2; copy++ {
-		if _, m := b.next(queue, promptly); m.DeliveryID != sms || m.AttemptNo != 1 {
-			t.Errorf("copy %d asks for %+v", copy, m)
-		}
-	}
-}
-
 // tiny declares a queue with room for one message and returns a function
 // that writes a row of the outbox for it.
 //
@@ -644,7 +620,7 @@ func (b *bench) withoutTheFirstConfirmation() (*amqp.Connection, *atomic.Int32) 
 // in a later round and be taken for something of that round.
 func TestALateConfirmationKeepsOnlyItsOwnRow(t *testing.T) {
 	b := start(t, relay.Batch, relay.ConfirmWait)
-	b.approve()
+	sms, _ := b.approve()
 	rows := b.unpublished()
 	conn, opened := b.withoutTheFirstConfirmation()
 	r, err := relay.New(conn, relay.Batch, time.Second)
@@ -672,6 +648,16 @@ func TestALateConfirmationKeepsOnlyItsOwnRow(t *testing.T) {
 	}
 	if n := opened.Load(); n != 2 {
 		t.Errorf("a round with all its confirmations opened a channel: %d in all", n)
+	}
+	// The row that stayed was published twice: the broker had its message
+	// the first time too, only the confirmation was lost. Both copies ask
+	// for the same attempt, which is what the rule about stale messages is
+	// for.
+	queue := b.consume(broker.SendQueue(broker.SMS))
+	for copy := 1; copy <= 2; copy++ {
+		if _, m := b.next(queue, promptly); m.DeliveryID != sms || m.AttemptNo != 1 {
+			t.Errorf("copy %d asks for %+v", copy, m)
+		}
 	}
 }
 
@@ -720,6 +706,30 @@ func TestAChannelIsReplacedAlsoWhenTheRoundFailed(t *testing.T) {
 	}
 	if n := opened.Load(); n != 2 {
 		t.Errorf("%d channels were opened in all, want a second one after the round that missed a confirmation", n)
+	}
+}
+
+// The caller gives up while a round waits for its confirmations. The channel
+// still owes them, and whatever comes back for a message of that round:
+// the next round, with another caller, goes out on a new channel.
+func TestAChannelIsReplacedAfterARoundItsCallerGaveUp(t *testing.T) {
+	b := start(t, relay.Batch, relay.ConfirmWait)
+	b.approve()
+	conn, opened := b.withoutTheFirstConfirmation()
+	r, err := relay.New(conn, relay.Batch, relay.ConfirmWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if round, err := r.Once(short, b.db); !errors.Is(err, context.DeadlineExceeded) || round.Published != 0 {
+		t.Fatalf("a round whose caller gives up: %+v, %v", round, err)
+	}
+	if round := b.once(r); round != (relay.Round{Taken: 2, Published: 2}) {
+		t.Errorf("the next round: %+v, want both rows published", round)
+	}
+	if n := opened.Load(); n != 2 {
+		t.Errorf("%d channels were opened in all, want a second one after the round that was given up", n)
 	}
 }
 
@@ -895,6 +905,118 @@ func TestARoundThatFailedIsNotCountedAsRefused(t *testing.T) {
 	}
 	if strings.Contains(said, "the broker did not take every message") {
 		t.Errorf("the relay says that the broker refused something, and it took everything: %q", said)
+	}
+}
+
+// timed is a database that notes when each round begins, and whose first
+// rounds do what a test says: fail at once, or hang until the round gives up.
+type timed struct {
+	relay.DB
+	mu     sync.Mutex
+	began  []time.Time
+	fail   int // so many of the first rounds fail
+	hang   int // so many of the first rounds hang
+	waited time.Duration
+}
+
+func (d *timed) Begin(ctx context.Context) (pgx.Tx, error) {
+	d.mu.Lock()
+	d.began = append(d.began, time.Now())
+	n := len(d.began)
+	d.mu.Unlock()
+	switch {
+	case n <= d.hang:
+		started := time.Now()
+		<-ctx.Done()
+		d.mu.Lock()
+		d.waited = time.Since(started)
+		d.mu.Unlock()
+		return nil, ctx.Err()
+	case n <= d.fail:
+		return nil, errors.New("the database does not answer")
+	}
+	return d.DB.Begin(ctx)
+}
+
+func (d *timed) rounds() []time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]time.Time(nil), d.began...)
+}
+
+// After a round that failed the relay waits a second before the next one,
+// whatever its idle time is: a database in trouble is not asked five times
+// a second, and the log does not fill with the same line.
+func TestAFailedRoundIsFollowedByAPause(t *testing.T) {
+	b := start(t, relay.Batch, relay.ConfirmWait)
+	b.approve()
+	db := &timed{DB: testdb.Connect(t, b.url), fail: 2}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := b.runOn(ctx, b.relay, db, short, quiet)
+	eventually(t, 10*time.Second, "the rows are published after two rounds that failed", func() bool { return len(b.unpublished()) == 0 })
+	stop()
+	if err := ended(t, done, 5*time.Second); err != nil {
+		t.Errorf("the relay ended with %v", err)
+	}
+	began := db.rounds()
+	for i := 1; i <= 2; i++ {
+		if gap := began[i].Sub(began[i-1]); gap < time.Second || gap > 3*time.Second {
+			t.Errorf("round %d began %v after the failed round before it, want a second", i+1, gap)
+		}
+	}
+}
+
+// After it has been through an outbox in which the broker refused a row, the
+// relay waits a second too, before it offers the row again.
+func TestARefusedRowIsOfferedAgainAfterAPause(t *testing.T) {
+	b := start(t, relay.Batch, relay.ConfirmWait)
+	sms, _ := b.approve()
+	b.once(b.relay)
+	b.fill(b.relay, b.tiny(sms))
+	db := &timed{DB: testdb.Connect(t, b.url)}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := b.runOn(ctx, b.relay, db, short, quiet)
+	time.Sleep(2500 * time.Millisecond)
+	stop()
+	if err := ended(t, done, 5*time.Second); err != nil {
+		t.Errorf("the relay ended with %v", err)
+	}
+	// At the start, a second later and two seconds later; with the idle time
+	// of 20 ms between them there would be a hundred.
+	if n := len(db.rounds()); n < 2 || n > 4 {
+		t.Errorf("the relay offered a refused row %d times in two and a half seconds, want three", n)
+	}
+}
+
+// A database that keeps its connection and does not answer: the round is
+// given up after three times the wait for its confirmations, the relay says
+// so, and the next round goes through.
+func TestARoundHasATimeLimit(t *testing.T) {
+	b := start(t, relay.Batch, relay.ConfirmWait)
+	sms, _ := b.approve()
+	r := b.newRelay(relay.Batch, 200*time.Millisecond)
+	db := &timed{DB: testdb.Connect(t, b.url), hang: 1}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var log recorder
+	done := b.runOn(ctx, r, db, short, log.logger())
+	if _, m := b.next(b.consume(broker.SendQueue(broker.SMS)), 10*time.Second); m.DeliveryID != sms {
+		t.Errorf("the message asks for %+v", m)
+	}
+	stop()
+	if err := ended(t, done, 5*time.Second); err != nil {
+		t.Errorf("the relay ended with %v", err)
+	}
+	db.mu.Lock()
+	waited := db.waited
+	db.mu.Unlock()
+	if waited < 600*time.Millisecond || waited > 3*time.Second {
+		t.Errorf("the round that hung was given up after %v, want three times its wait of 200 ms", waited)
+	}
+	if said := log.String(); strings.Count(said, "the relay will try again") != 1 {
+		t.Errorf("the log does not have the one round that was given up: %q", said)
 	}
 }
 
