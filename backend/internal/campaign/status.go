@@ -1,0 +1,91 @@
+package campaign
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/rboner/i-SCC/backend/internal/audience"
+	"github.com/rboner/i-SCC/backend/internal/segment"
+)
+
+// Status is a campaign and where its messages are.
+type Status struct {
+	ID     int64  `json:"id"`
+	Brief  string `json:"brief"`
+	Status string `json:"status"`
+	// Rule is the current rule in words, and empty while there is none, or
+	// none that can be told; RuleProblem then says so. Its
+	// dates are those of the moment it is read at while the campaign is a
+	// draft, and those of the approval afterwards: the rule that was run.
+	Rule     string   `json:"rule"`
+	Channels []string `json:"channels"`
+	// RuleProblem says why Rule is empty although the campaign has a rule:
+	// the rule language no longer accepts the one that is stored.
+	RuleProblem string `json:"rule_problem,omitempty"`
+	// Version is the version of the audience, and 0 while there is none.
+	// Whoever decides about a phrase names the version they looked at.
+	Version int64 `json:"version,omitempty"`
+	// Audience is what the brief was read as, or a person wrote.
+	Audience *View `json:"audience,omitempty"`
+	// Deliveries has, for each channel, how many rows are in which state.
+	Deliveries map[string]map[string]int `json:"deliveries"`
+}
+
+// Reader is a pool or a connection.
+type Reader interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Read returns a campaign as it is at one moment. It asks PostgreSQL once:
+// with a question for the campaign and another for its rows, an approval
+// between the two would give a draft that has rows.
+func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, error) {
+	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}}
+	var rule, criteria, offer, warnings []byte
+	var version *int64
+	// Every row has the moment of the approval as the time it was made.
+	var approved *time.Time
+	err := db.QueryRow(ctx,
+		`select c.brief, c.status, s.id, s.rule, s.criteria, s.offer, s.warnings, coalesce(s.channels, '{}'),
+		        (select min(d.created_at) from deliveries d where d.campaign_id = c.id),
+		        coalesce((select jsonb_object_agg(by_channel.channel, by_channel.states)
+		                  from (select by_state.channel, jsonb_object_agg(by_state.state, by_state.n) as states
+		                        from (select d.channel, d.state, count(*) as n from deliveries d
+		                              where d.campaign_id = c.id group by d.channel, d.state) by_state
+		                        group by by_state.channel) by_channel), '{}')
+		 from campaigns c
+		 left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1`, id).
+		Scan(&s.Brief, &s.Status, &version, &rule, &criteria, &offer, &warnings, &s.Channels, &approved, &s.Deliveries)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return s, ErrNotFound
+	case err != nil:
+		return s, fmt.Errorf("read campaign %d: %w", id, err)
+	}
+	if version == nil {
+		return s, nil
+	}
+	asOf := now
+	if s.Status != "draft" && approved != nil {
+		asOf = *approved
+	}
+	reading := audience.Reading{Channels: s.Channels}
+	if err := decodeVersion(&reading, rule, criteria, offer, warnings); err != nil {
+		return s, fmt.Errorf("campaign %d: %w", id, err)
+	}
+	if rule != nil {
+		if _, problems := segment.Check(reading.Segment); len(problems) > 0 {
+			s.RuleProblem = "the rule of the campaign is no longer one the rule language accepts: " + problems[0].String()
+		}
+	}
+	seen := view(reading, asOf)
+	if s.RuleProblem != "" {
+		seen.Rule = ""
+	}
+	s.Version, s.Rule, s.Audience = *version, seen.Rule, &seen
+	return s, nil
+}

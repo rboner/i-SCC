@@ -14,16 +14,29 @@ import (
 // warnings are the checks 6 to 9: what a person should have seen, and what
 // is no reason to stop.
 func warnings(r Reading, brief string) []Warning {
+	out := slices.Concat(aboutText(r, brief), aboutOffer(r, brief))
+	if r.Segment.Rule == nil {
+		return out
+	}
+	for _, c := range r.Segment.Rule.Conditions {
+		out = append(out, aboutNumbers(r, c)...)
+	}
+	// 9. Two events that look like an abandoned cart and are not one.
+	if segment.HasCartPair(r.Segment.Rule) {
+		out = append(out, Warning{Kind: CartPair, Text: "“Sepete ekledi” ile “satın almadı” birlikte: sepeti terk edenlerden farklı kişileri seçer. " +
+			"Daha önce alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok."})
+	}
+	return out
+}
+
+// aboutText is check 6: what no phrase takes, and what was taken as something
+// else.
+func aboutText(r Reading, brief string) []Warning {
 	var out []Warning
-	var every, audience []string
+	var every []string
 	for _, p := range r.Phrases {
 		every = append(every, p.Text)
-		if p.Role == RoleAudience {
-			audience = append(audience, p.Text)
-		}
 	}
-
-	// 6. What no phrase takes, and what was taken as something else.
 	for _, stretch := range unused(brief, every) {
 		out = append(out, Warning{Kind: UnusedText, Value: stretch, Text: fmt.Sprintf("Brief'in bu parçası kullanılmadı: “%s”", stretch)})
 	}
@@ -32,9 +45,20 @@ func warnings(r Reading, brief string) []Warning {
 			out = append(out, Warning{Kind: OtherText, Value: p.Text, Text: fmt.Sprintf("Bu ifade kitle, teklif, ton ya da kanal sayılmadı: “%s”", p.Text)})
 		}
 	}
+	return out
+}
 
-	// 7. The offer against the brief. A value that stands only inside a
-	// phrase about the audience says who gets the message, not what is offered.
+// aboutOffer is check 7: the offer against the brief. A value that stands only
+// inside a phrase about the audience says who gets the message, not what is
+// offered.
+func aboutOffer(r Reading, brief string) []Warning {
+	var out []Warning
+	var audience []string
+	for _, p := range r.Phrases {
+		if p.Role == RoleAudience {
+			audience = append(audience, p.Text)
+		}
+	}
 	offered := offerValues(r.Offer)
 	for _, value := range offers(outside(brief, audience)) {
 		if !holds(offered, value) {
@@ -47,45 +71,39 @@ func warnings(r Reading, brief string) []Warning {
 			out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
 		}
 	}
+	return out
+}
 
-	if r.Segment.Rule == nil {
-		return out
-	}
-	// 8. The numbers of a condition stand in one of its phrases.
-	for _, c := range r.Segment.Rule.Conditions {
-		said := map[int64]bool{}
-		for _, p := range r.Phrases {
-			if p.Role == RoleAudience && slices.Contains(p.ConditionIDs, c.ID) {
-				for n := range numbers(p.Text) {
-					said[n] = true
-				}
+// aboutNumbers is check 8: the numbers of a condition stand in one of its
+// phrases.
+func aboutNumbers(r Reading, c segment.Condition) []Warning {
+	var out []Warning
+	said := map[int64]bool{}
+	for _, p := range r.Phrases {
+		if p.Role == RoleAudience && slices.Contains(p.ConditionIDs, c.ID) {
+			for n := range numbers(p.Text) {
+				said[n] = true
 			}
 		}
-		assumed := func(what string, n int64) {
-			if !said[n] {
-				out = append(out, Warning{Kind: AssumedNumber, ConditionID: c.ID, Value: fmt.Sprint(n),
-					Text: fmt.Sprintf("Sistem varsaydı, bağlı ifadede yok: %s %d", what, n)})
-			}
-		}
-		switch {
-		case c.WindowAssumed:
-			out = append(out, Warning{Kind: AssumedWindow, ConditionID: c.ID, Value: fmt.Sprint(*c.WithinDays),
-				Text: fmt.Sprintf("Brief süre belirtmiyor, sistem %d gün varsaydı", *c.WithinDays)})
-		case c.WithinDays != nil:
-			assumed("gün sayısı", int64(*c.WithinDays))
-		}
-		if c.MinCount != nil && *c.MinCount > 1 {
-			assumed("adet", int64(*c.MinCount))
-		}
-		if c.Value != nil {
-			assumed(map[string]string{segment.Age: "yaş", segment.LifetimeSpend: "tutar"}[c.Field], *c.Value)
+	}
+	assumed := func(what string, n int64) {
+		if !said[n] {
+			out = append(out, Warning{Kind: AssumedNumber, ConditionID: c.ID, Value: fmt.Sprint(n),
+				Text: fmt.Sprintf("Sistem varsaydı, bağlı ifadede yok: %s %d", what, n)})
 		}
 	}
-
-	// 9. Two events that look like an abandoned cart and are not one.
-	if segment.HasCartPair(r.Segment.Rule) {
-		out = append(out, Warning{Kind: CartPair, Text: "“Sepete ekledi” ile “satın almadı” birlikte: sepeti terk edenlerden farklı kişileri seçer. " +
-			"Daha önce alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok."})
+	switch {
+	case c.WindowAssumed:
+		out = append(out, Warning{Kind: AssumedWindow, ConditionID: c.ID, Value: fmt.Sprint(*c.WithinDays),
+			Text: fmt.Sprintf("Brief süre belirtmiyor, sistem %d gün varsaydı", *c.WithinDays)})
+	case c.WithinDays != nil:
+		assumed("gün sayısı", int64(*c.WithinDays))
+	}
+	if c.MinCount != nil && *c.MinCount > 1 {
+		assumed("adet", int64(*c.MinCount))
+	}
+	if c.Value != nil {
+		assumed(map[string]string{segment.Age: "yaş", segment.LifetimeSpend: "tutar"}[c.Field], *c.Value)
 	}
 	return out
 }

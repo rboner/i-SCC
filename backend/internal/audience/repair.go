@@ -19,129 +19,172 @@ import (
 // condition that had none. Conditions are compared by what they say and not
 // by their ids, which a correction may hand out anew.
 func overreach(first, second answer, faults []Fault) string {
-	namedConditions, namedPhrases := map[string]bool{}, map[int]bool{}
-	newConditions, newPhrases := 0, 0
-	mayGo := false
-	optional := map[string]bool{} // conditions that may go, and may not change
-	before, after := contents(first.Rule), contents(second.Rule)
+	c := correction{
+		first: first, second: second,
+		before: contents(first.Rule), after: contents(second.Rule),
+		conditions: map[string]bool{}, phrases: map[int]bool{},
+		optional: map[string]bool{}, gone: map[string]bool{},
+	}
 	for _, f := range faults {
-		if f.Condition != "" {
-			namedConditions[f.Condition] = true
-		}
-		if f.Phrase >= 0 {
-			namedPhrases[f.Phrase] = true
-		}
-		switch f.Code {
-		case needlessID:
-			// An open phrase that points to a condition: when it stops, the
-			// condition has nobody left who asks for it.
-			for _, id := range first.Criteria[f.Phrase].ConditionIDs {
-				optional[id] = !slices.ContainsFunc(first.Criteria, func(p Phrase) bool {
-					return p.Role == RoleAudience && p.Verdict == Mapped && slices.Contains(p.ConditionIDs, id)
-				})
-			}
-		case noCondition, unknownID:
-			newConditions++
-		case noPhrase, everyonePhrases:
-			newPhrases++
-		case badRule:
-			if f.Condition != "" {
-				break
-			}
-			// A mistake that names no condition. Either one has no id, and
-			// it is that one. Or there are too many: then some may go, and
-			// none may say something else.
-			if slices.ContainsFunc(before, func(c content) bool { return c.id == "" }) {
-				namedConditions[""] = true
-			} else {
-				mayGo = true
-			}
+		c.allow(f)
+	}
+	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theUndecided} {
+		if changed := look(); changed != "" {
+			return changed
 		}
 	}
+	return ""
+}
 
-	if first.Scope != second.Scope {
+// correction is a second answer next to the first one.
+type correction struct {
+	first, second answer
+	before, after []content // the conditions of the two
+
+	// What the mistakes allow.
+	conditions                map[string]bool // named by a mistake
+	phrases                   map[int]bool
+	optional                  map[string]bool // conditions that may go, and may not change
+	mayGo                     bool            // any condition may go
+	newConditions, newPhrases int
+
+	// What became of the conditions nobody named: those that went, and those
+	// of the second answer that are not one of them.
+	gone map[string]bool
+	left []content
+}
+
+// allow notes what a mistake lets the correction change.
+func (c *correction) allow(f Fault) {
+	if f.Condition != "" {
+		c.conditions[f.Condition] = true
+	}
+	if f.Phrase >= 0 {
+		c.phrases[f.Phrase] = true
+	}
+	switch f.Code {
+	case needlessID:
+		// An open phrase that points to a condition: when it stops, the
+		// condition has nobody left who asks for it.
+		for _, id := range c.first.Criteria[f.Phrase].ConditionIDs {
+			c.optional[id] = !slices.ContainsFunc(c.first.Criteria, func(p Phrase) bool {
+				return p.Role == RoleAudience && p.Verdict == Mapped && slices.Contains(p.ConditionIDs, id)
+			})
+		}
+	case noCondition, unknownID:
+		c.newConditions++
+	case noPhrase, everyonePhrases:
+		c.newPhrases++
+	case badRule:
+		if f.Condition != "" {
+			break
+		}
+		// A mistake that names no condition. Either one has no id, and
+		// it is that one. Or there are too many: then some may go, and
+		// none may say something else.
+		if slices.ContainsFunc(c.before, func(b content) bool { return b.id == "" }) {
+			c.conditions[""] = true
+		} else {
+			c.mayGo = true
+		}
+	}
+}
+
+// outside looks at what is not a condition and not a phrase.
+func (c *correction) outside() string {
+	first, second := c.first, c.second
+	switch {
+	case first.Scope != second.Scope:
 		return fmt.Sprintf("the scope was %s and is %s", first.Scope, second.Scope)
-	}
-	if first.Offer != second.Offer {
+	case first.Offer != second.Offer:
 		return "the offer is another one"
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(first.Channels)), slices.Sorted(slices.Values(second.Channels))) {
+	case !slices.Equal(slices.Sorted(slices.Values(first.Channels)), slices.Sorted(slices.Values(second.Channels))):
 		return "the channels are others"
-	}
-	if first.Rule != nil && second.Rule != nil && first.Rule.Match != second.Rule.Match {
+	case first.Rule != nil && second.Rule != nil && first.Rule.Match != second.Rule.Match:
 		return fmt.Sprintf("the conditions were joined by %s and are by %s", first.Rule.Match, second.Rule.Match)
 	}
+	return ""
+}
 
-	// The conditions nobody named are all still there. What is left in the
-	// second rule is new, and there may be one for each that was named and
-	// one for each phrase that had none. Two conditions can say the same:
-	// the one that kept its id is taken before another one.
-	left := slices.Clone(after)
+// theConditions: the ones nobody named are all still there. What is left in the
+// second rule is new, and there may be one for each that was named and one for
+// each phrase that had none. Two conditions can say the same: the one that kept
+// its id is taken before another one.
+func (c *correction) theConditions() string {
+	c.left = slices.Clone(c.after)
 	named := 0
-	gone := map[string]bool{}
-	for _, c := range before {
-		if namedConditions[c.id] {
+	for _, b := range c.before {
+		if c.conditions[b.id] {
 			named++
 			continue
 		}
-		at := slices.Index(left, c)
+		at := slices.Index(c.left, b)
 		if at < 0 {
-			at = slices.IndexFunc(left, func(d content) bool { return d.says == c.says })
+			at = slices.IndexFunc(c.left, func(d content) bool { return d.says == b.says })
 		}
-		if at < 0 && (mayGo || optional[c.id]) {
-			gone[c.id] = true
+		if at < 0 && (c.mayGo || c.optional[b.id]) {
+			c.gone[b.id] = true
 			continue
 		}
 		if at < 0 {
-			return fmt.Sprintf("the condition %s is gone or says something else", c.says)
+			return fmt.Sprintf("the condition %s is gone or says something else", b.says)
 		}
-		left = slices.Delete(left, at, at+1)
+		c.left = slices.Delete(c.left, at, at+1)
 	}
-	if room := named + newConditions; len(left) > room {
-		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(left), room)
+	if room := named + c.newConditions; len(c.left) > room {
+		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(c.left), room)
 	}
+	return ""
+}
 
-	// The phrases nobody named are all still there, with the same role, the
-	// same verdict and the same conditions, apart from the ones above.
-	says := func(p Phrase, all []content, skip func(c content) bool) string {
-		var points []string
-		for _, c := range all {
-			if slices.Contains(p.ConditionIDs, c.id) && !skip(c) {
-				points = append(points, c.says)
-			}
-		}
-		slices.Sort(points)
-		return strings.Join([]string{string(spell(p.Text).letters), p.Role, p.Verdict, strings.Join(points, ",")}, "|")
-	}
-	rest := slices.Clone(second.Criteria)
-	for i, p := range first.Criteria {
-		if namedPhrases[i] {
+// thePhrases: the ones nobody named are all still there, with the same role, the
+// same verdict and the same conditions, apart from the conditions that a
+// mistake names, that went, or that are new.
+func (c *correction) thePhrases() string {
+	rest := slices.Clone(c.second.Criteria)
+	for i, p := range c.first.Criteria {
+		if c.phrases[i] {
 			continue
 		}
-		want := says(p, before, func(c content) bool { return namedConditions[c.id] || gone[c.id] })
+		want := p.says(c.before, func(b content) bool { return c.conditions[b.id] || c.gone[b.id] })
 		at := slices.IndexFunc(rest, func(q Phrase) bool {
-			return says(q, after, func(c content) bool { return slices.Contains(left, c) }) == want
+			return q.says(c.after, func(b content) bool { return slices.Contains(c.left, b) }) == want
 		})
 		if at < 0 {
 			return fmt.Sprintf("the phrase %q is gone or was judged anew", p.Text)
 		}
 		rest = slices.Delete(rest, at, at+1)
 	}
-	if room := len(namedPhrases) + newPhrases; len(rest) > room {
+	if room := len(c.phrases) + c.newPhrases; len(rest) > room {
 		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(rest), room)
 	}
+	return ""
+}
 
-	// A mistake may name an open phrase, for a letter that is missing in
-	// it, or a condition with a value that the catalogue does not have, for
-	// its window. Both are for a person to decide about, and still are
-	// afterwards, each by itself: a phrase that was open must not be settled
-	// because another one is open now, and a made-up value must not come
-	// back as a real one.
-	for _, p := range first.Criteria {
-		if !undecided(first, p) {
+// says is a phrase in one line, to be compared with another: its letters, how
+// it was judged, and what its conditions say, apart from the ones to skip.
+func (p Phrase) says(all []content, skip func(c content) bool) string {
+	var points []string
+	for _, c := range all {
+		if slices.Contains(p.ConditionIDs, c.id) && !skip(c) {
+			points = append(points, c.says)
+		}
+	}
+	slices.Sort(points)
+	return strings.Join([]string{string(spell(p.Text).letters), p.Role, p.Verdict, strings.Join(points, ",")}, "|")
+}
+
+// theUndecided: a mistake may name an open phrase, for a letter that is missing
+// in it, or a condition with a value that the catalogue does not have, for its
+// window. Both are for a person to decide about, and still are afterwards, each
+// by itself: a phrase that was open must not be settled because another one is
+// open now, and a made-up value must not come back as a real one.
+func (c *correction) theUndecided() string {
+	for _, p := range c.first.Criteria {
+		if !undecided(c.first, p) {
 			continue
 		}
-		if q, ok := closest(p, second.Criteria); !ok || !undecided(second, q) {
+		if q, ok := closest(p, c.second.Criteria); !ok || !undecided(c.second, q) {
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
 		}
 	}
