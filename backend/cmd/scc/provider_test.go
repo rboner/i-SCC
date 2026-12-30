@@ -165,6 +165,18 @@ func TestTheProviderIsStartedTwice(t *testing.T) {
 	second.expect("a message in the outage, after a restart", "k", http.StatusServiceUnavailable)
 }
 
+// The provider in compose has no address of its own set, and neither have its
+// healthcheck and the commands that are run next to it. They find each other.
+func TestTheProviderIsFoundWithoutASetting(t *testing.T) {
+	p := startProvider(t, 200*time.Millisecond, map[string]string{"PROVIDER_ADDR": ""})
+	for _, args := range [][]string{{"provider-health"}, {"outage", "sms", "60"}} {
+		var discard bytes.Buffer
+		if err := run(context.Background(), args, env(nil), &discard); err != nil {
+			t.Errorf("scc %s next to a provider at %s: %v", strings.Join(args, " "), p.address, err)
+		}
+	}
+}
+
 // missingDatabase returns the address of a database that is not there yet, and
 // removes it when the test ends.
 func missingDatabase(t *testing.T) string {
