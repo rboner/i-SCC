@@ -1,0 +1,272 @@
+package campaign_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/rboner/i-SCC/backend/internal/audience"
+	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/campaign"
+	"github.com/rboner/i-SCC/backend/internal/llm"
+	"github.com/rboner/i-SCC/backend/internal/testdb"
+)
+
+// The same brief is not paid for twice, also in another campaign, as long as
+// the model, the effort and everything else that made the answer are the
+// same. Only the model's own answer is used again, without what a person did
+// with it.
+func TestAnAnswerIsUsedAgain(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	first := draftWith(t, conn, brief)
+	r := halfKnown(t)
+	reading := readBrief(t, conn, r, first)
+	if _, _, err := campaign.DropPhrase(ctx, conn, first, reading.Version, 1, now); err != nil {
+		t.Fatal(err)
+	}
+	second := draftWith(t, conn, brief)
+	again := readBrief(t, conn, r, second)
+	if r.asked != 1 || !again.Stored || !again.Current || again.Outcome != audience.NeedsDecision || !again.Phrases[1].Open {
+		t.Errorf("the same brief in another campaign: asked %d times, %+v", r.asked, again)
+	}
+	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1 and origin = 'model' and id = (select current_segment_version_id from campaigns where id = $1)", second); n != 1 {
+		t.Error("the second campaign did not get a version of its own")
+	}
+
+	ask := func(what string, change func(a *campaign.Asker), brief string, fresh bool) {
+		t.Helper()
+		before := r.asked
+		id := draftWith(t, conn, brief)
+		a := r.asker()
+		change(&a)
+		if got, err := campaign.ReadBrief(ctx, conn, a, id, fresh, now); err != nil || got.Stored || r.asked != before+1 {
+			t.Errorf("%s: stored %v after %d calls, %v; want the model to be asked", what, got.Stored, r.asked-before, err)
+		}
+	}
+	same := func(*campaign.Asker) {}
+	ask("asked for a fresh answer", same, brief, true)
+	ask("another brief", same, brief+" !", false)
+	ask("another model", func(a *campaign.Asker) { a.As = "mock" }, brief, false)
+	ask("another effort", func(a *campaign.Asker) { a.Config.Effort = "high" }, brief, false)
+	for column, value := range map[string]string{"prompt_version": "old", "schema_version": "0", "catalog_version": "0"} {
+		if _, err := conn.Exec(ctx, "update segment_versions set "+column+" = $1 where origin = 'model'", value); err != nil {
+			t.Fatal(err)
+		}
+		ask("another "+column, same, brief, false)
+	}
+}
+
+// No lock is held while the model answers. What happened in the meantime
+// wins: the late answer is kept, and is not the campaign's.
+func TestALateAnswerDoesNotTakeThePlaceOfAPerson(t *testing.T) {
+	ctx := context.Background()
+	conn, database := openAt(t)
+	other := testdb.Connect(t, database)
+	for what, c := range map[string]struct {
+		meanwhile func(id int64) error
+		want      string // the version that is the campaign's, by its origin
+		had       bool   // the campaign had an audience and texts when the model was asked
+	}{
+		"another rule in the place of one": {func(id int64) error {
+			_, _, err := campaign.SetSegment(ctx, other, id, in(elsewhere), both, nil, now)
+			return err
+		}, "human", true},
+		"another text": {func(id int64) error {
+			_, err := campaign.SetContent(ctx, other, id, broker.SMS, "", "a new text", now)
+			return err
+		}, "human", true},
+		"another brief": {func(id int64) error { return campaign.SetBrief(ctx, other, id, "another brief") }, "", false},
+		"a rule of a person": {func(id int64) error {
+			_, _, err := campaign.SetSegment(ctx, other, id, in(elsewhere), both, nil, now)
+			return err
+		}, "human", false},
+	} {
+		id := draftWith(t, conn, brief)
+		if c.had {
+			if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
+				t.Fatal(err)
+			}
+			texts(t, conn, id)
+		}
+		r := halfKnown(t)
+		r.first = func() {
+			if err := c.meanwhile(id); err != nil {
+				t.Fatalf("%s, while the model answers: %v", what, err)
+			}
+		}
+		reading, err := campaign.ReadBrief(ctx, conn, r.asker(), id, true, now)
+		if err != nil || reading.Current || reading.Version == 0 {
+			t.Errorf("%s: %+v, %v; want an answer that is kept and not current", what, reading, err)
+		}
+		var origin string
+		if err := conn.QueryRow(ctx, "select coalesce(s.origin, '') from campaigns c left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1", id).Scan(&origin); err != nil {
+			t.Fatal(err)
+		}
+		if origin != c.want {
+			t.Errorf("%s: the audience of the campaign is of %q, want %q", what, origin, c.want)
+		}
+		if n := count(t, conn, "select count(*) from campaigns c join content_versions t on t.id = c.current_sms_content_version_id where c.id = $1 and t.body = 'a new text'", id); what == "another text" && n != 1 {
+			t.Errorf("%s: the text somebody wrote meanwhile is not the campaign's any more", what)
+		}
+	}
+	// Approved in the meantime.
+	id := draftWith(t, conn, brief)
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	texts(t, conn, id)
+	r := halfKnown(t)
+	r.first = func() {
+		if _, err := campaign.Approve(ctx, other, id, false, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := campaign.ReadBrief(ctx, conn, r.asker(), id, true, now); !errors.Is(err, campaign.ErrApproved) {
+		t.Errorf("approved while the model answers: %v", err)
+	}
+	if _, err := campaign.ReadBrief(ctx, conn, r.asker(), id, true, now); !errors.Is(err, campaign.ErrApproved) || r.asked != 1 {
+		t.Errorf("an approved campaign: %v, asked %d times; want no call", err, r.asked)
+	}
+}
+
+// Another brief takes the audience and the texts of the old one away. The
+// same brief again changes nothing.
+func TestAnotherBrief(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	if err := campaign.SetBrief(ctx, conn, id, "  a brief "); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := campaign.Read(ctx, conn, id, now); err != nil || status.Version == 0 {
+		t.Errorf("the same brief again: %+v, %v", status, err)
+	}
+	for what, text := range map[string]string{"nothing": "  ", "a NUL": "a\x00b"} {
+		if err := campaign.SetBrief(ctx, conn, id, text); problem(err) == "" {
+			t.Errorf("%s as a brief: %v", what, err)
+		}
+	}
+	if err := campaign.SetBrief(ctx, conn, id, "another brief"); err != nil {
+		t.Fatal(err)
+	}
+	status, err := campaign.Read(ctx, conn, id, now)
+	if err != nil || status.Brief != "another brief" || status.Version != 0 || status.Audience != nil || status.Rule != "" {
+		t.Errorf("another brief: %+v, %v", status, err)
+	}
+	if n := count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is null and current_email_content_version_id is null", id); n != 1 {
+		t.Error("the texts of the old brief are still the campaign's")
+	}
+	if _, err := campaign.Approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "no audience") {
+		t.Errorf("an approval without an audience for the new brief: %v", err)
+	}
+	if err := campaign.SetBrief(ctx, conn, 999, "x"); !errors.Is(err, campaign.ErrNotFound) {
+		t.Errorf("a campaign that does not exist: %v", err)
+	}
+
+	// The approval looks for itself, whatever way the brief was changed.
+	id = ready(t, conn)
+	if _, err := conn.Exec(ctx, "update campaigns set brief = 'changed behind its back' where id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.Approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "another brief") {
+		t.Errorf("an audience of another brief: %v", err)
+	}
+	if err := campaign.SetBrief(ctx, conn, id, "a brief"); err != nil {
+		t.Fatal(err)
+	}
+	approved := ready(t, conn)
+	if _, err := campaign.Approve(ctx, conn, approved, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := campaign.SetBrief(ctx, conn, approved, "x"); !errors.Is(err, campaign.ErrApproved) {
+		t.Errorf("another brief for an approved campaign: %v", err)
+	}
+}
+
+// Every call is written down, with what was wrong and what it cost, and
+// nothing of the brief. An answer nobody can use leaves the campaign as it was.
+func TestEveryCallIsWrittenDown(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief)
+	readBrief(t, conn, halfKnown(t), id)
+	before := count(t, conn, "select current_segment_version_id::int from campaigns where id = $1", id)
+
+	refused := &reader{answer: llm.Answer{StopReason: llm.Refusal, Refused: "cyber"}}
+	if r, err := campaign.ReadBrief(ctx, conn, refused.asker(), id, true, now); err != nil || r.Outcome != audience.Refused || r.Refused != "cyber" || r.Version != 0 || r.Warnings == nil || r.Channels == nil || r.Phrases == nil {
+		t.Errorf("a refusal: %+v, %v", r, err)
+	}
+	// An answer with a mistake whose correction has it too is shown, and is
+	// not the campaign's.
+	made := answering(t, "filtered", in(here).Rule, phrase("not in the brief", "audience", "mapped", "c1"))
+	if r, err := campaign.ReadBrief(ctx, conn, made.asker(), id, true, now); err != nil || r.Outcome != audience.Unusable || len(r.Problems) == 0 || r.Version != 0 || len(r.Phrases) != 1 {
+		t.Errorf("an answer that cannot be used: %+v, %v", r, err)
+	}
+	cut := &reader{answer: llm.Answer{StopReason: llm.MaxTokens}}
+	if r, err := campaign.ReadBrief(ctx, conn, cut.asker(), id, true, now); err != nil || r.Outcome != audience.Failed || len(r.Problems) == 0 || r.Version != 0 {
+		t.Errorf("an answer that is cut off twice: %+v, %v", r, err)
+	}
+	gone := &reader{err: errors.New("the connection is gone")}
+	var noAnswer *campaign.NoAnswer
+	if _, err := campaign.ReadBrief(ctx, conn, gone.asker(), id, true, now); !errors.As(err, &noAnswer) {
+		t.Errorf("no answer at all: %v", err)
+	}
+	if after := count(t, conn, "select current_segment_version_id::int from campaigns where id = $1", id); after != before {
+		t.Error("an answer nobody can use changed the audience of the campaign")
+	}
+
+	rows, err := conn.Query(ctx, "select attempt || ' ' || coalesce(stop_reason, '-') || ' ' || array_to_string(error_codes, ',') || ' ' || coalesce(output_tokens, 0) from llm_calls where step = 'audience' and model = 'a-model' and prompt_version = $1 order by id", audience.PromptVersion())
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"1 end_turn  50", "1 refusal refused 0", "1 end_turn phrase_not_in_brief 50", "2 end_turn phrase_not_in_brief 50", "1 max_tokens cut_off 0", "2 max_tokens cut_off 0", "1 - no_answer 0", "2 - no_answer 0"}
+	if !slices.Equal(calls, want) {
+		t.Errorf("the calls: %q, want %q", calls, want)
+	}
+}
+
+// A caller that went away in the middle leaves a call behind that was paid for.
+func TestACallIsWrittenDownWhenItsCallerHasGone(t *testing.T) {
+	conn, pool := openPool(t)
+	id := draftWith(t, conn, brief)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := halfKnown(t)
+	r.first = cancel
+	if _, err := campaign.ReadBrief(ctx, pool, r.asker(), id, true, now); err == nil {
+		t.Error("a caller that has gone got an answer")
+	}
+	if n := count(t, conn, "select count(*) from llm_calls"); n != 1 {
+		t.Errorf("%d calls are written down, want 1", n)
+	}
+}
+
+// A call that cannot be written down is no reason to throw its answer away,
+// which was paid for. The log says so.
+func TestAnAnswerIsKeptWhenItsCallCannotBeWrittenDown(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief)
+	if _, err := conn.Exec(ctx, "drop table llm_calls"); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	ask := halfKnown(t).asker()
+	ask.Log = slog.New(slog.NewTextHandler(&log, nil))
+	if reading, err := campaign.ReadBrief(ctx, conn, ask, id, false, now); err != nil || reading.Version == 0 {
+		t.Errorf("%+v, %v; want the answer", reading, err)
+	}
+	if !strings.Contains(log.String(), "llm_calls") {
+		t.Errorf("the log: %q", log.String())
+	}
+}

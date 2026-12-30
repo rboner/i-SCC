@@ -100,37 +100,48 @@ func newClient(baseURL string, timeout time.Duration, log *slog.Logger, dial fun
 // never accept it (permanent), asks to slow down (rate limited), or nobody
 // can say whether it has the message (unknown).
 func (c *Client) Send(ctx context.Context, deliveryID string, m Message) delivery.Result {
-	body, err := json.Marshal(m)
-	if err != nil {
-		return delivery.Result{Kind: delivery.Permanent, Error: "the message cannot be written as JSON: " + err.Error()}
-	}
 	// Whether the call got a connection at all: without one, nothing was sent.
 	var connected atomic.Bool
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
-	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, c.endpoint, bytes.NewReader(body))
+	request, err := c.request(httptrace.WithClientTrace(ctx, trace), deliveryID, m)
 	if err != nil {
-		return delivery.Result{Kind: delivery.Permanent, Error: "the request cannot be built: " + err.Error()}
+		return delivery.Result{Kind: delivery.Permanent, Error: err.Error()}
 	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Idempotency-Key", deliveryID)
-
 	response, err := c.http.Do(request)
-	if err != nil {
-		if !connected.Load() {
-			// No connection, so no request: the provider did not get it. That
-			// is so when the connection is refused, and also when the address
-			// does not answer and the time of the call runs out on the way.
-			return delivery.Result{Kind: delivery.Retryable, Error: "no connection to the provider: " + cause(err)}
-		}
+	switch {
+	case err != nil && !connected.Load():
+		// No connection, so no request: the provider did not get it. That is
+		// so when the connection is refused, and also when the address does
+		// not answer and the time of the call runs out on the way.
+		return delivery.Result{Kind: delivery.Retryable, Error: "no connection to the provider: " + cause(err)}
+	case err != nil:
 		// The request may have arrived, and the provider may have accepted
 		// it: a timeout, an answer that was cut off.
 		return delivery.Result{Kind: delivery.Unknown, Error: "no answer from the provider: " + cause(err)}
 	}
 	defer func() { _ = response.Body.Close() }()
-	// The status is the answer. A body that breaks off changes nothing.
+	return c.meaning(response, deliveryID)
+}
+
+func (c *Client) request(ctx context.Context, deliveryID string, m Message) (*http.Request, error) {
+	body, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("the message cannot be written as JSON: %w", err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("the request cannot be built: %w", err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", deliveryID)
+	return request, nil
+}
+
+// meaning says what an answer is for the retry rule. The status is the answer:
+// a body that breaks off changes nothing.
+func (c *Client) meaning(response *http.Response, deliveryID string) delivery.Result {
 	said, _ := io.ReadAll(io.LimitReader(response.Body, 1024))
 	text := strconv.Itoa(response.StatusCode) + " " + word(response.StatusCode, said)
-
 	switch status := response.StatusCode; {
 	case status >= 200 && status <= 299:
 		return delivery.Result{Kind: delivery.Accepted}
