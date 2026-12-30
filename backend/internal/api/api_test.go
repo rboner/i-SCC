@@ -88,7 +88,7 @@ func startAs(t *testing.T, hosts ...string) *bench {
 		t.Fatal(err)
 	}
 	ask := campaign.Asker{Model: model, Config: audience.DefaultConfig(), As: "mock"}
-	b.handler = api.New(pool, ask, ready, slog.New(slog.NewTextHandler(b.log, nil)), hosts...)
+	b.handler = api.New(pool, ask, api.Mode{LLM: ask.Mode(), KeySet: true}, ready, slog.New(slog.NewTextHandler(b.log, nil)), hosts...)
 	web := httptest.NewServer(b.handler)
 	t.Cleanup(web.Close)
 	b.url = web.URL
@@ -218,6 +218,7 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 		{"an id below one", "PUT", "/api/campaigns/0/segment", rule, http.StatusNotFound},
 		{"a rule for a campaign that does not exist", "PUT", "/api/campaigns/999/segment", rule, http.StatusNotFound},
 		{"a rule the language does not have", "PUT", "/api/campaigns/1/segment", `{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["Atlantis"]}]}, "channels": ["sms"]}`, http.StatusUnprocessableEntity},
+		{"an offer that holds a NUL", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"], "offer": {"discount": "", "code": "A\u0000", "ends": ""}}`, http.StatusUnprocessableEntity},
 		{"a rule without a channel", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": []}`, http.StatusUnprocessableEntity},
 		{"a text before there is an audience", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusUnprocessableEntity},
 		{"an approval before there is an audience", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity},
@@ -379,6 +380,10 @@ func TestAFaultOfTheServerIsLoggedAndNotTold(t *testing.T) {
 // whether it should get requests.
 func TestHealthAndReadiness(t *testing.T) {
 	b := start(t)
+	// A page has to be able to say that the mock answers although there is a key.
+	if mode := b.expect("the mode", "GET", "/api/mode", "", http.StatusOK); mode["llm_mode"] != "mock" || mode["key_set"] != true {
+		t.Errorf("the mode: %v", mode)
+	}
 	b.expect("ready", "GET", "/readyz", "", http.StatusOK)
 	// What it asks has five seconds: a broker that says nothing must not
 	// keep the answer, and whoever waits for it, for ever.

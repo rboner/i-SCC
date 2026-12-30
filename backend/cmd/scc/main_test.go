@@ -36,7 +36,7 @@ func env(values map[string]string) func(string) string {
 
 func TestACallItCannotMakeSenseOfIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{
-		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"}, {"api", "now"}, {"api-health", "now"}, {"claude-mock", "now"},
+		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"}, {"api", "now"}, {"api-health", "now"}, {"llm-mock", "now"},
 		{"outage"}, {"outage", "sms"}, {"outage", "sms", "soon"}, {"outage", "sms", "-1"},
 		{"outage", "push", "10"}, {"throttle", "sms", "10", "20"},
 	} {
@@ -458,7 +458,7 @@ func newStage(t *testing.T) *stage {
 	t.Cleanup(web.Close)
 	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
 	t.Cleanup(claude.Close)
-	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "CLAUDE_MOCK_URL": claude.URL}
+	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "LLM_MOCK_URL": claude.URL}
 	return s
 }
 
@@ -916,7 +916,8 @@ func TestAnAPIThatCannotStart(t *testing.T) {
 	}{
 		"no database":                    {with("DATABASE_URL", ""), "DATABASE_URL is not set"},
 		"no broker":                      {with("AMQP_URL", ""), "AMQP_URL is not set"},
-		"nobody to read a brief":         {with("CLAUDE_MOCK_URL", ""), "neither ANTHROPIC_API_KEY nor CLAUDE_MOCK_URL is set"},
+		"nobody to read a brief":         {with("LLM_MOCK_URL", ""), "LLM_MOCK_URL is not set"},
+		"a real mode without a key":      {with("LLM_MODE", "real"), "ANTHROPIC_API_KEY is not set"},
 		"a database without the schema":  {with("DATABASE_URL", testdb.New(t)), "the database: "},
 		"a broker that is not there":     {with("AMQP_URL", "amqp://guest:guest@127.0.0.1:1/"), "the broker: connect"},
 		"an address it cannot listen on": {with("API_ADDR", "256.0.0.1:0"), "listen on"},
@@ -1099,42 +1100,57 @@ func TestTheAPIAnswersUnderTheNamesItIsGiven(t *testing.T) {
 	}
 }
 
-// With a key the real Claude reads the briefs, and its answers are stored
-// under its name. Without one it is the mock, and its answers are stored as
-// the mock's, so that nobody takes them for Claude's afterwards. No request
-// is made here.
+// Who reads a brief is said by LLM_MODE and by nothing else. A key alone does
+// not spend money, a real mode without a key does not become the mock, and
+// the real key never goes to the mock. No request is made here.
 func TestWhoReadsABrief(t *testing.T) {
-	ask, err := asker(env(map[string]string{"CLAUDE_MOCK_URL": "http://127.0.0.1:1"}))
-	if err != nil || ask.As != "mock" || ask.Model == nil {
-		t.Errorf("without a key: %+v, %v", ask, err)
+	const mock = "http://127.0.0.1:1"
+	for what, c := range map[string]struct {
+		env              map[string]string
+		key, address, as string
+		says             string
+	}{
+		"nothing said":             {map[string]string{"LLM_MOCK_URL": mock}, "the-mock-needs-no-key", mock, "mock", ""},
+		"mock":                     {map[string]string{"LLM_MODE": "mock", "LLM_MOCK_URL": mock}, "the-mock-needs-no-key", mock, "mock", ""},
+		"mock, and there is a key": {map[string]string{"LLM_MODE": "mock", "LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "the-mock-needs-no-key", mock, "mock", ""},
+		"only a key":               {map[string]string{"LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "the-mock-needs-no-key", mock, "mock", ""},
+		"real":                     {map[string]string{"LLM_MODE": "real", "LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "a-key", "", "", ""},
+		"real without a key":       {map[string]string{"LLM_MODE": "real", "LLM_MOCK_URL": mock}, "", "", "", "ANTHROPIC_API_KEY is not set"},
+		"mock without an address":  {map[string]string{}, "", "", "", "LLM_MOCK_URL is not set"},
+		"a mode that nobody knows": {map[string]string{"LLM_MODE": "Real", "ANTHROPIC_API_KEY": "a-key"}, "", "", "", "want mock or real"},
+	} {
+		key, address, as, err := llmSettings(env(c.env))
+		if key != c.key || address != c.address || as != c.as || (err == nil) != (c.says == "") || err != nil && !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: key %q, address %q, name %q, %v", what, key, address, as, err)
+		}
 	}
-	ask, err = asker(env(map[string]string{"CLAUDE_MOCK_URL": "http://127.0.0.1:1", "ANTHROPIC_API_KEY": "a-key"}))
-	if err != nil || ask.As != "claude-opus-5-6" || ask.Config.Effort != "medium" {
-		t.Errorf("with a key: %+v, %v", ask, err)
+	ask, err := asker(env(map[string]string{"LLM_MOCK_URL": mock}), nil)
+	if err != nil || ask.As != "mock" || ask.Mode() != "mock" || ask.Model == nil || ask.Config.Model != "claude-opus-5-6" {
+		t.Errorf("the mock: %+v, %v", ask, err)
 	}
-	ask, err = asker(env(map[string]string{"ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high"}))
-	if err != nil || ask.As != "another-model" || ask.Config.Model != "another-model" || ask.Config.Effort != "high" {
-		t.Errorf("with another model: %+v, %v", ask, err)
+	ask, err = asker(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high"}), nil)
+	if err != nil || ask.As != "another-model" || ask.Mode() != "real" || ask.Config.Model != "another-model" || ask.Config.Effort != "high" {
+		t.Errorf("another model: %+v, %v", ask, err)
 	}
 }
 
 // The stand-in for Claude runs as a command of its own and answers the real
 // client.
-func TestTheClaudeMockServes(t *testing.T) {
+func TestTheMockOfClaudeServes(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	out := &lines{}
 	served := make(chan error, 1)
 	go func() {
-		served <- run(ctx, []string{"claude-mock"}, env(map[string]string{"CLAUDE_MOCK_ADDR": "127.0.0.1:0"}), out)
+		served <- run(ctx, []string{"llm-mock"}, env(map[string]string{"LLM_MOCK_ADDR": "127.0.0.1:0"}), out)
 	}()
 	var address string
 	for deadline := time.Now().Add(10 * time.Second); address == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if line, _, found := strings.Cut(out.String(), "\n"); found {
-			address = strings.TrimPrefix(line, "claude-mock: listening on ")
+			address = strings.TrimPrefix(line, "llm-mock: listening on ")
 		}
 	}
-	ask, err := asker(env(map[string]string{"CLAUDE_MOCK_URL": "http://" + address}))
+	ask, err := asker(env(map[string]string{"LLM_MOCK_URL": "http://" + address}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

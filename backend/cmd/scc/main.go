@@ -25,7 +25,7 @@ const usage = `usage: scc <command>
   api                           serve the HTTP API
   api-health                    fail unless the API is ready
   worker                        publish the outbox and send what the queues hold
-  claude-mock                   run the stand-in for the Claude API
+  llm-mock                      run the stand-in for the Claude API
   provider                      run the mock of the SMS and e-mail provider
   provider-health               fail unless the provider answers
   outage <channel> <seconds>    close the provider for that long
@@ -33,9 +33,9 @@ const usage = `usage: scc <command>
 
 migrate, seed, api and worker read the address of the database from
 DATABASE_URL, provider from PROVIDER_DATABASE_URL. api and worker also need
-AMQP_URL, and worker PROVIDER_URL. api reads a brief with ANTHROPIC_API_KEY,
-or without a key with the mock at CLAUDE_MOCK_URL. A channel is sms, email or
-all, and zero seconds end an outage or a throttle.
+AMQP_URL, and worker PROVIDER_URL. api has a brief read by the mock at
+LLM_MOCK_URL, or with LLM_MODE=real by Claude with ANTHROPIC_API_KEY. A
+channel is sms, email or all, and zero seconds end an outage or a throttle.
 `
 
 // errUsage marks a call that the binary cannot make sense of.
@@ -76,8 +76,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return apiHealth(ctx, getenv)
 	case "worker":
 		return serveWorker(ctx, getenv, out)
-	case "claude-mock":
-		return serveClaudeMock(ctx, getenv, out)
+	case "llm-mock":
+		return serveLLMMock(ctx, getenv, out)
 	case "provider":
 		return serveProvider(ctx, getenv, out)
 	case "provider-health":

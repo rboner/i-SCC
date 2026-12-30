@@ -28,10 +28,20 @@ type DB interface {
 	campaign.Pool
 }
 
+// Mode is what a page has to say about who writes for it.
+type Mode struct {
+	// LLM is mock or real.
+	LLM string `json:"llm_mode"`
+	// KeySet says that there is a key, whatever the mode: in the mode mock
+	// it is not used, and whoever set it may think that it is.
+	KeySet bool `json:"key_set"`
+}
+
 // Server answers the requests. Use New.
 type Server struct {
 	db    DB
 	ask   campaign.Asker
+	mode  Mode
 	ready func(context.Context) error
 	log   *slog.Logger
 	now   func() time.Time
@@ -41,8 +51,8 @@ type Server struct {
 // an error while the process should get no requests. hosts are the names the
 // API is reached under, next to localhost, 127.0.0.1 and ::1. ask is the
 // model that reads a brief.
-func New(db DB, ask campaign.Asker, ready func(context.Context) error, log *slog.Logger, hosts ...string) http.Handler {
-	s := &Server{db: db, ask: ask, ready: ready, log: log, now: time.Now}
+func New(db DB, ask campaign.Asker, mode Mode, ready func(context.Context) error, log *slog.Logger, hosts ...string) http.Handler {
+	s := &Server{db: db, ask: ask, mode: mode, ready: ready, log: log, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/campaigns", s.create)
 	mux.HandleFunc("GET /api/campaigns/{id}", s.read)
@@ -52,6 +62,7 @@ func New(db DB, ask campaign.Asker, ready func(context.Context) error, log *slog
 	mux.HandleFunc("PUT /api/campaigns/{id}/segment", s.segment)
 	mux.HandleFunc("PUT /api/campaigns/{id}/content/{channel}", s.content)
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", s.approve)
+	mux.HandleFunc("GET /api/mode", func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, s.mode) })
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
 
