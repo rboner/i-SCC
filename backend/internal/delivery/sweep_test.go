@@ -189,8 +189,9 @@ func TestACampaignIsCompleteWithoutAnOpenRow(t *testing.T) {
 	for n := 2; n <= 6; n++ {
 		fail(t, conn, ids[0], n, Result{Kind: Retryable, Error: "503"})
 	}
-	if state := read(t, conn, ids[0]).state; state != Dead {
-		t.Fatalf("the SMS is %s, want dead", state)
+	// Every call was refused for certain, so nobody has the message.
+	if r := read(t, conn, ids[0]); r.state != Dead || r.maybe {
+		t.Fatalf("the SMS is %s, and may have arrived: %v; want a dead one that did not", r.state, r.maybe)
 	}
 	if n := complete(); n != 1 || status(t, conn, campaign) != "completed" {
 		t.Errorf("with one sent and one dead row %d campaigns were completed, and the campaign is %s", n, status(t, conn, campaign))
