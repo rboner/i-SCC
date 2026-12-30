@@ -874,7 +874,18 @@ Four agents who could only read attacked the finished change, each from one side
 
 A bundle and a gift are compared in both directions now, "3 alın 2 ödeyin" is seen, and the code BEDAVA no longer stands for a promise. Eight breaks of the page had been caught by no test; each has one now. Left as they are: a 500 of the mock whose database fails after it has kept the message, the comment of migration 0008, "alışveriş yapan müşterilere kargo bedava", which nobody can tell from a group, a gift at the end of a line, and "1 alana ikincisi bedava", which gives two warnings.
 
-Broken on purpose, each once: 69 guards of the Go code that this change adds or touches, and 112 of the page, which are all it has. Each was caught, and by a test about it. In the first round one of the page was not: that the customers are counted again after a refusal, because this change had made the test for it say less. Two of the Go code were caught only by the test of the version of the checks, which falls whenever one of those files changes. They have tests of their own now.
+**What the review of it found**
+
+Three reviewer agents and the one request of the CI read the change with the same packet. All they found was right, and it has a test now:
+
+- The text and the offer were not prepared in the same way before their promises were compared. "250 TL hediye" on both sides gave "Teklifte var ama metinde yok: hediye". A test now takes thirteen offers and has the text say each word for word. "Hediyemiz" next to a day was taken for the discount, and an offer of half the price and free shipping lost its warning about the shipping when the text said "%50".
+- "Kayseri müşterilerimize" passed, because Kayseri ends in i like an object. A city of the catalogue is a name now. "Gold hariç tüm üyelere" counted as a phrase that has "gold", so an offer for gold members went to everybody but them. The same kind of test, the audience said twice in the same words, found that a list with a comma stopped without need.
+- When somebody saved another brief while the preview was open, the preview went away with its message that nothing was sent. The page keeps the message where the brief is.
+- "Boş kalan alanı doldurun" stood next to a field with a 0.
+
+Both kinds of mistake in the words came from rules that were tried with single examples. A sentence that has to hold for every input, "what is the same on both sides gives no warning", finds them sooner than one more example.
+
+Broken on purpose, each once: 83 guards of the Go code that this change adds or touches, and 116 of the page, which are all it has. Each was caught, and by a test about it. In the first round one of the page was not: that the customers are counted again after a refusal, because this change had made the test for it say less. Two of the Go code were caught only by the test of the version of the checks, which falls whenever one of those files changes. They have tests of their own now.
 
 ## Agent mistakes
 
