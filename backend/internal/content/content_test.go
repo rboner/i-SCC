@@ -66,6 +66,10 @@ func TestWhatStopsAText(t *testing.T) {
 		"a link with www":                     {sms("www.ornek.org adresinde"), []string{Link}},
 		"a link without either":               {sms("ornek.com.tr adresinde"), []string{Link}},
 		"a name with an ending":               {sms("Hemen ornek.com adresine"), []string{Link}},
+		"a name that ends in ı":               {sms("Hemen ayakkabı.com adresine"), []string{Link}},
+		"a name that ends in ş":               {sms("alışveriş.com'da"), []string{Link}},
+		"www in capitals":                     {sms("(WWW.ORNEK.TR)"), []string{Link}},
+		"no space after the point":            {sms("Büyük indirim.Coşkuyla bekliyoruz"), nil},
 		"a short link":                        {sms("bit.ly/abc"), []string{Link}},
 		"another scheme":                      {sms("app://open"), []string{Link}},
 		"a sign that is no tag":               {sms("3 < 5, siz & biz, saat 10:30"), nil},
@@ -136,12 +140,14 @@ func TestTidy(t *testing.T) {
 func TestCompare(t *testing.T) {
 	offer := audience.Offer{Discount: "%20 indirim", Code: "kis-20", Ends: "31 Aralık"}
 	for text, want := range map[string][]string{
-		"%20 indirim, kod kis-20":            nil,
-		"yüzde 20 indirim için KIS-20":       nil,
-		"%20 indirim":                        {OfferLeft + " kis-20"},
-		"%30 indirim, kod KIS-20":            {NotOffered + " %30", OfferLeft + " %20"},
-		"%100 pamuk, %20 indirim, kis-20":    {NotOffered + " %100"},
-		"500 TL ve %20 indirim, kod BAHAR50": {NotOffered + " 500 TL", NotOffered + " BAHAR50", OfferLeft + " kis-20"},
+		"%20 indirim, kod kis-20":             nil,
+		"yüzde 20 indirim için KIS-20":        nil,
+		"%20 indirim":                         {OfferLeft + " kis-20"},
+		"%30 indirim, kod KIS-20":             {NotOffered + " %30", OfferLeft + " %20"},
+		"%100 pamuk, %20 indirim, kis-20":     {NotOffered + " %100"},
+		"%20 indirim, kis-20. Kodunuz: BAHAR": {NotOffered + " BAHAR"},
+		"%20 indirim, kis-20. KODUNUZ BAHAR":  {NotOffered + " BAHAR"},
+		"500 TL ve %20 indirim, kod BAHAR50":  {NotOffered + " 500 TL", NotOffered + " BAHAR50", OfferLeft + " kis-20"},
 	} {
 		var got []string
 		for _, w := range Compare(sms(text), offer) {
@@ -173,5 +179,21 @@ func TestParts(t *testing.T) {
 		if got := Parts(c.body); got != c.want {
 			t.Errorf("%d letters of %.4q: %d parts, want %d", utf8.RuneCountInString(c.body), c.body, got, c.want)
 		}
+	}
+}
+
+// What cannot be stored is taken out, and nothing else is.
+func TestStorable(t *testing.T) {
+	if got := Storable("a\x00ş\x1b\xff\n\tb "); got != "aş\n\tb " {
+		t.Errorf("%q", got)
+	}
+}
+
+// The line that ends an SMS costs no letter more than it has: a message
+// without a Turkish letter of its own is one part.
+func TestTheOptOutLineIsCheap(t *testing.T) {
+	_, body := Render(sms("Merhaba {{first_name}}, "+strings.Repeat("a", 100)), "Can")
+	if n := Parts(body); n != 1 {
+		t.Errorf("%d parts, want one: %q", n, body)
 	}
 }

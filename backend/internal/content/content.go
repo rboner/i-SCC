@@ -28,7 +28,9 @@ const Neutral = "Değerli müşterimiz"
 // What the system adds to every message. The number and the shop are made up.
 const (
 	// OptOut ends every SMS, on a line of its own.
-	OptOut = "\nRET için RET yazın 0000"
+	// Its letters are all in the alphabet of GSM: with one ı or ş in it no
+	// SMS could be charged as a single part of 160 letters.
+	OptOut = "\nSMS iptal: RET yaz 0000"
 	// Store ends every e-mail: the one link there is.
 	Store = "\n\nhttps://magaza.example"
 )
@@ -125,9 +127,28 @@ var (
 	// A tag, a comment or an entity. "3 < 5" and "Siz & biz" are neither.
 	markup = regexp.MustCompile(`</?[a-zA-Z][^>]*>?|<!|&[a-zA-Z]+;|&#`)
 	// An address with a scheme, one that begins with www, or a name with one
-	// of the endings an address here would have. "1.500 TL" and "vb." are none.
-	link = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|info|biz|io|co|app|dev|me|ly|gl|tr|shop|store|online|site|xyz|link|example)\b`)
+	// of the endings an address here would have. "1.500 TL" and "vb." are
+	// none. \b and [a-z] know the letters of ASCII only: with them
+	// "ayakkabı.com" is no link, and "indirim.Coşkuyla" is one that ends in
+	// ".Co". So a letter is any letter here.
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:com|net|org|info|biz|io|co|app|dev|me|ly|gl|tr|shop|store|online|site|xyz|link|example)(?:$|[^\p{L}\p{N}])`)
 )
+
+// unusable says whether a character is none for a message. PostgreSQL takes
+// no NUL.
+func unusable(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }
+
+// Storable returns the words of a text without what cannot be stored or
+// sent. A text that is refused for such a character is kept like this, for a
+// person to go on with.
+func Storable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unusable(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+}
 
 // Check returns what is wrong with a text for the people it goes to. names
 // has the name each recipient is greeted with, empty for the neutral one;
@@ -150,7 +171,7 @@ func Check(t Text, names []string) []Problem {
 		add(SubjectBreak, "Konuda satır sonu olamaz.")
 	}
 	both := t.Subject + "\n" + t.Body
-	if !utf8.ValidString(both) || strings.ContainsFunc(both, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+	if !utf8.ValidString(both) || strings.ContainsFunc(both, unusable) {
 		add(Unstorable, "Metin kullanılamayan bir karakter içeriyor.")
 	}
 	var others []string
@@ -166,7 +187,7 @@ func Check(t Text, names []string) []Problem {
 		add(Markup, "Metin HTML içeremez: %s", found)
 	}
 	if found := link.FindString(both); found != "" {
-		add(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", found)
+		add(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", strings.TrimSpace(found))
 	}
 
 	// The length, for every recipient as they get it.

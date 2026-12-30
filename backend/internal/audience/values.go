@@ -136,7 +136,7 @@ func codes(text string) []string {
 			announced = false
 		default:
 			switch plain(w) {
-			case "kod", "kodu", "kodumuz", "kodla", "koduyla", "kuponu", "kupon":
+			case "kod", "kodu", "kodun", "kodumuz", "kodunuz", "kodla", "koduyla", "kodumuzla", "kodunuzla", "kodunu", "kodunuzu", "kupon", "kuponu", "kuponunuz":
 				announced = true
 			case "indirim": // "kodu ... indirim" is still about the code
 			default:
