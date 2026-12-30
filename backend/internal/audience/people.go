@@ -46,7 +46,9 @@ var (
 	// allOfThem are the words that stand for everybody.
 	allOfThem = words("herkes tüm bütün")
 	// joins stand between two groups of one phrase: "silver ve gold üyelere".
-	joins = words("ve veya ya")
+	joins = words("ve veya ya ile")
+	// leavesOut says that a phrase names whom the rule does not take.
+	leavesOut = words("hariç haricinde haricindeki dışında dışındaki olmayan olmayanlar olmayanlara değil")
 	// behind makes what is in front of it a means or a purpose, and no group:
 	// "SMS ile müşterilerimize".
 	behind = words("ile için")
@@ -57,9 +59,14 @@ var (
 // word, "üyelere özel %20": those are the ones of the rule.
 func groupsIn(phrase string) [][]string {
 	var out [][]string
+	var before []string // what stands in front of the next people
 	text := ofAnAmount.ReplaceAllString(plain(WithoutDays(phrase)), ",")
 	for _, part := range strings.FieldsFunc(text, func(r rune) bool { return !partOfWord(r) && r != ' ' }) {
-		var before []string // what stands in front of the next people
+		// Behind a comma something new begins, unless a list of groups goes on:
+		// "Bursa'daki, Ankara'daki üyelere".
+		if n := len(before); n > 0 && !saysWhich(before[n-1]) {
+			before = nil
+		}
 		for _, w := range strings.Fields(part) {
 			place, label := fromThere.FindStringSubmatch(w), labelled.FindStringSubmatch(w)
 			var group []string
@@ -91,10 +98,22 @@ func isLabel(name string) bool {
 	return tier || name == "vip"
 }
 
+// saysWhich says whether a word can only stand in front of people, or of
+// another such word, to say which ones. Kayseri ends like an object and is a
+// city.
+func saysWhich(w string) bool {
+	_, city := catalog.Resolve(catalog.City, w)
+	return city || isLabel(w) || notAside.MatchString(w)
+}
+
 // describing returns those of the words in front of people that say which
 // people they are.
 func describing(before []string) []string {
-	if n := len(before); n > 0 && (behind[before[n-1]] || !smallWords[before[n-1]] && aside.MatchString(before[n-1]) && !notAside.MatchString(before[n-1])) {
+	if len(before) == 0 {
+		return nil
+	}
+	last := before[len(before)-1]
+	if behind[last] || !smallWords[last] && aside.MatchString(last) && !saysWhich(last) {
 		return nil
 	}
 	return naming(before)
@@ -122,13 +141,20 @@ func naming(all []string) []string {
 
 // sameAsTheRule says whether the phrases about the audience already name a
 // group: every word of it stands in one of them. Where the rule takes one
-// group or another, "silver ve gold üyelere", a word of one of the two is
-// not enough, because then the group is only a part of the audience.
+// group or another, "silver ve gold üyelere", or leaves one out, "gold hariç
+// tüm üyelere", some of the words are not enough: the group is then only a
+// part of the audience, or none of it.
 func sameAsTheRule(group []string, r Reading) bool {
 	if r.Segment.Scope == segment.Everyone && !slices.ContainsFunc(group, func(w string) bool { return !allOfThem[w] }) {
 		return true
 	}
 	either := r.Segment.Rule != nil && r.Segment.Rule.Match == segment.Any && len(r.Segment.Rule.Conditions) > 1
+	without := map[string]bool{}
+	if r.Segment.Rule != nil {
+		for _, c := range r.Segment.Rule.Conditions {
+			without[c.ID] = c.Operator == segment.NotIn
+		}
+	}
 	named := map[string]bool{}
 	var together []string
 	for _, p := range r.Phrases {
@@ -140,7 +166,8 @@ func sameAsTheRule(group []string, r Reading) bool {
 		switch {
 		case either:
 			together = append(together, words...)
-		case strings.Contains(p.Text, ",") || slices.ContainsFunc(all, func(w string) bool { return joins[w] }):
+		case strings.Contains(p.Text, ",") || slices.ContainsFunc(all, func(w string) bool { return joins[w] || leavesOut[w] }) ||
+			slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return without[id] }):
 			add(named, words, group)
 		default:
 			add(named, words, words)

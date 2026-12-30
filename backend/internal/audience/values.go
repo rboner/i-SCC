@@ -97,10 +97,16 @@ func WithoutDays(text string) string {
 	return rest
 }
 
+// WithoutAmounts returns a text with "#" in the place of its percentages and
+// amounts only.
+func WithoutAmounts(text string) string {
+	none := func(int, string, string) {}
+	return take(take(norm.NFC.String(text), percents, none), liras, none)
+}
+
 func splitDays(text string) (days []string, rest string) {
 	// "%20 Ocak indirimi" is an offer of January, and no 20th.
-	none := func(int, string, string) {}
-	rest = take(take(norm.NFC.String(text), percents, none), liras, none)
+	rest = WithoutAmounts(text)
 	for _, form := range []*regexp.Regexp{namedDay, numberedDay} {
 		for _, m := range form.FindAllStringSubmatchIndex(rest, -1) {
 			before, _ := utf8.DecodeLastRuneInString(rest[:m[0]])

@@ -504,6 +504,7 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{"Konya'daki doğum günü olan müşterilere %20", []Phrase{as(RoleOffer, "doğum günü olan müşterilere %20")}, "doğum günü olan müşterilere %20"},
 		{"Konya'daki, Bursa'dakileri hariç tutalım", []Phrase{as(RoleOffer, "Bursa'dakileri hariç tutalım")}, "Bursa'dakileri hariç tutalım"},
 		{"Konya'daki VIP'leri davet edelim", []Phrase{as(RoleOffer, "VIP'leri davet edelim")}, "VIP'leri davet edelim"},
+		{"Konya'daki, Kayseri müşterilerimize %20", []Phrase{as(RoleOffer, "Kayseri müşterilerimize %20")}, "Kayseri müşterilerimize %20"},
 		{"Konya'daki tüm müşterilere %20", []Phrase{as(RoleOffer, "tüm müşterilere %20")}, "tüm müşterilere %20"},
 		{"Konya'daki herkese %20", []Phrase{as(RoleOffer, "herkese %20")}, "herkese %20"},
 		// The second group of a phrase.
@@ -547,7 +548,7 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 	}
 	// A group that is a part of the audience is not the audience.
 	either := func(match segment.Match, put ...Phrase) string {
-		r := Reading{Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: match, Conditions: []segment.Condition{{ID: "c1"}, {ID: "c2"}}}}, Phrases: put}
+		r := Reading{Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: match, Conditions: []segment.Condition{{ID: "c1"}, {ID: "c2"}, {ID: "c3", Operator: segment.NotIn}}}}, Phrases: put}
 		var brief, out []string
 		for _, q := range put {
 			brief = append(brief, q.Text)
@@ -570,6 +571,10 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{segment.All, []Phrase{as(RoleAudience, "Silver ve gold üyelere"), as(RoleOffer, "gold üyelere kahve")}, "gold üyelere kahve"},
 		{segment.All, []Phrase{as(RoleAudience, "Silver ve gold üyelere"), as(RoleOffer, "gold ve silver üyelere kahve")}, ""},
 		{segment.All, []Phrase{as(RoleAudience, "Bursa'daki, Ankara'daki üyelere"), as(RoleOffer, "Bursa'dakilere kahve")}, "Bursa'dakilere kahve"},
+		{segment.All, []Phrase{as(RoleAudience, "Silver ile gold üyelere"), as(RoleOffer, "gold üyelere kahve")}, "gold üyelere kahve"},
+		{segment.All, []Phrase{as(RoleAudience, "Gold hariç tüm üyelere"), as(RoleOffer, "gold üyelere %20 indirim")}, "gold üyelere %20 indirim"},
+		{segment.All, []Phrase{as(RoleAudience, "Gold hariç tüm üyelere"), as(RoleOffer, "gold hariç tüm üyelere kahve")}, ""},
+		{segment.All, []Phrase{{Text: "Gold üyelerden başka herkese", Role: RoleAudience, ConditionIDs: []string{"c3"}}, as(RoleOffer, "gold üyelere çay")}, "gold üyelere çay"},
 		{segment.All, []Phrase{as(RoleAudience, "Eskişehir'deki müşterilere"), as(RoleOffer, "eski müşterilere kahve")}, "eski müşterilere kahve"},
 	} {
 		if got := either(c.match, c.put...); got != c.open {
@@ -591,6 +596,22 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 	r, _ := check(a, "Konya'daki VIP üyelere")
 	if after, ok := Drop(r, 1); !ok || outcome(after) != Ready || len(after.Warnings) != 0 || after.Segment.Rule == nil {
 		t.Errorf("without the phrase: %+v, %v", after, ok)
+	}
+}
+
+// An offer that names the audience in the very words of the brief names nobody
+// else, whatever the words are.
+func TestTheAudienceSaidTwice(t *testing.T) {
+	for _, text := range []string{"30 yaş üstü müşterilere", "Gold hariç tüm üyelere", "Silver ve gold üyelere", "Bursa'daki, Ankara'daki üyelere", "Kayseri müşterilerine", "Bursa'dakilere", "VIP'lere", "herkese", "tüm müşterilere", "İzmir'deki podcast dinleyen müşterilere", "son 30 günde alışveriş yapan üyelerimize", "doğum günü olan müşterilere"} {
+		for _, match := range []segment.Match{segment.All, segment.Any} {
+			r := Reading{
+				Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: match, Conditions: []segment.Condition{{ID: "c1", Operator: segment.NotIn}, {ID: "c2"}}}},
+				Phrases: []Phrase{{Text: text, Role: RoleAudience, ConditionIDs: []string{"c1", "c2"}}, {Text: text + " özel %20", Role: RoleOffer}},
+			}
+			if out := peopleElsewhere(r, text+". "+text+" özel %20"); out[1] {
+				t.Errorf("%s: %q is asked about", match, text)
+			}
+		}
 	}
 }
 
