@@ -198,7 +198,7 @@ func status(t *testing.T, conn *pgx.Conn, campaign int64) string {
 
 // whileHeld runs hold in an open transaction and wait on a second connection.
 // It commits the first once PostgreSQL reports that the second one waits for
-// a lock. The tests above make their calls one after the other on one
+// a lock. Most tests make their calls one after the other on one
 // connection; what keeps two workers apart only shows with two.
 func whileHeld(t *testing.T, conn *pgx.Conn, hold func(pgx.Tx), wait func(context.Context, DB)) {
 	t.Helper()
