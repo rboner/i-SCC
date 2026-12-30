@@ -139,8 +139,9 @@ func TestAnAbandonedText(t *testing.T) {
 	if _, err := campaign.StartWriting(ctx, conn, id, broker.SMS, later); err != nil {
 		t.Errorf("another text after two minutes: %v", err)
 	}
-	// The old one comes back after all: its row was given up.
-	if written, err := old.Finish(ctx, conn, author(writing(t, map[string]string{"body": "Merhaba"})), quietly); err != nil || written.Current {
+	// The old one comes back after all: its row was given up, and nobody is
+	// told that a text is ready which is stored nowhere.
+	if written, err := old.Finish(ctx, conn, author(writing(t, map[string]string{"body": "Merhaba"})), quietly); err == nil || written.Outcome != writer.Failed || written.Current {
 		t.Errorf("a text that was given up: %+v, %v", written, err)
 	}
 	if err := campaign.GiveUpWriting(ctx, conn); err != nil {
@@ -205,17 +206,22 @@ func TestAnUnusableTextWhoseCorrectionDoesNotCome(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := withAudience(t, conn)
-	calls := 0
-	model := modelFunc(func(context.Context, llm.Request) (llm.Answer, error) {
-		if calls++; calls == 1 {
-			return llm.Answer{Text: `{"body":"\u0000"}`, StopReason: llm.EndTurn}, nil
+	for channel, first := range map[string]string{
+		broker.SMS:   `{"body":"\u0000"}`,
+		broker.Email: `{"subject":"Yeni sezon","body":""}`, // no letter to begin with
+	} {
+		calls := 0
+		model := modelFunc(func(context.Context, llm.Request) (llm.Answer, error) {
+			if calls++; calls == 1 {
+				return llm.Answer{Text: first, StopReason: llm.EndTurn}, nil
+			}
+			return llm.Answer{}, &llm.StatusError{Status: 401}
+		})
+		written, err := start(t, conn, id, channel).Finish(ctx, conn, campaign.Author{Model: model, Config: writer.DefaultConfig(), As: "x"}, quietly)
+		var noAnswer *campaign.NoAnswer
+		if !errors.As(err, &noAnswer) || written.Outcome != writer.Faulty || written.Body != "" {
+			t.Errorf("%s: the text is %q with %q, %v; want a faulty one without a letter", channel, written.Outcome, written.Body, err)
 		}
-		return llm.Answer{}, &llm.StatusError{Status: 401}
-	})
-	written, err := start(t, conn, id, broker.SMS).Finish(ctx, conn, campaign.Author{Model: model, Config: writer.DefaultConfig(), As: "x"}, quietly)
-	var noAnswer *campaign.NoAnswer
-	if !errors.As(err, &noAnswer) || written.Outcome != writer.Faulty || written.Body != "" {
-		t.Errorf("the text is %q with %q, %v; want a faulty one without a letter", written.Outcome, written.Body, err)
 	}
 }
 
