@@ -593,7 +593,15 @@ Not in this step: a run with Claude, the three briefs that are kept apart, and a
 - `withdraw-consent` finds the channel by the form of the address, and also takes back a consent for an address that no customer has. The answer does not repeat the address.
 - The commands run in the container of the API and not of a worker: there are two workers, and either may be starting again.
 
-Broken on purpose, each once, and a test failed for that reason: 37 guards. A thirty-eighth, a look at the time before each message, made no difference, because the question to the database ends with it anyway; it is taken out.
+Broken on purpose, each once, and a test failed for that reason: 45 guards, 8 of them after the review. One more, a look at the time before each message, made no difference, because the question to the database ends with it anyway; it is taken out.
+
+The two reviewers found six blocking faults, one of them the same. What was wrong and is changed:
+
+- When `dlq-redrive` was stopped, or its two minutes were over, the clearing went on in the background with a connection that was being closed, and the broker was blamed. It is waited for now, and only a broker that says nothing is called silent.
+- A dead letter with a number that no row can have stopped every redrive at the same place. It is dropped like any other stale one.
+- Three things had no test: that the command clears a queue, that a consent is written down for an address nobody has, and a broker that takes the connection and says nothing.
+
+Of what was only advised: what is wrong with a call is printed before the usage, and an empty address is a missing one. Both reviewers wondered about a redrive of thousands of rows; the dead letters are held back with one statement now instead of one for each row.
 
 Not in this step: the numbers that show a lost message or a full dead letter queue, `make reconcile`, and the tests with two workers and with a broker that is started again.
 
