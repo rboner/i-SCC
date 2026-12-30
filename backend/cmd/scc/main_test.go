@@ -1097,6 +1097,31 @@ func TestAWorkerTellsItsNumbers(t *testing.T) {
 	}
 }
 
+// A message that comes before its row is due is counted, and the count is told.
+func TestAWorkerTellsHowOftenItWasEarly(t *testing.T) {
+	s := newStage(t)
+	campaign := s.approve()
+	if _, err := s.conn.Exec(context.Background(), "update deliveries set next_attempt_at = now() + interval '4 seconds' where campaign_id = $1", campaign); err != nil {
+		t.Fatal(err)
+	}
+	out, served, stop := s.work()
+	defer stop()
+	at := s.address(out)
+	body := ""
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if _, body = fetch(t, at+"/metrics"); strings.Contains(body, "scc_early_messages_total 2\n") {
+			break
+		}
+	}
+	if !strings.Contains(body, "scc_early_messages_total 2\n") {
+		t.Errorf("two messages were early, and the worker tells\n%s", body)
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Errorf("the worker ended with %v", err)
+	}
+}
+
 // A broker that takes a connection and then says nothing costs the numbers of
 // a worker one line, and not all of them.
 func TestTheNumbersDoNotWaitForASilentBroker(t *testing.T) {
