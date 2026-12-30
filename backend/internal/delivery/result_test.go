@@ -137,6 +137,20 @@ func TestSixFailedCallsEndInTheDeadLetterQueue(t *testing.T) {
 	}
 }
 
+// The row says why its last call failed, also when that call gave no reason. A
+// row that is sent keeps the reason of the call before.
+func TestTheReasonOfTheLastCall(t *testing.T) {
+	for kind, want := range map[string]string{Permanent: Permanent, Retryable: Retryable, Accepted: "503"} {
+		conn, campaign := open(t)
+		id := enqueue(t, conn, campaign, toPhone)[0]
+		fail(t, conn, id, 1, Result{Kind: Retryable, Error: "503"})
+		fail(t, conn, id, 2, Result{Kind: kind})
+		if r := read(t, conn, id); r.lastError == nil || *r.lastError != want {
+			t.Errorf("%s without a reason after a 503: %+v, want %q", kind, r, want)
+		}
+	}
+}
+
 // The wait before repeat n lies between half of 2^n seconds and 2^n seconds.
 func TestTheWaitBeforeARepeat(t *testing.T) {
 	for n, seconds := range map[int]int{1: 2, 2: 4, 3: 8, 4: 16, 5: 32} {
