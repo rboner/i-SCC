@@ -174,7 +174,12 @@ type letter struct {
 // marked. A row that stays is not taken again before the relay has been
 // through the rest of the outbox: a queue that is full must not hold up the
 // messages for the other queues.
-func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
+func (r *Relay) Once(caller context.Context, db DB) (Round, error) {
+	// A round has three times the wait for its confirmations in all: a
+	// database that keeps its connection and stops answering would hold the
+	// round, and with it the relay, for as long as that lasts.
+	ctx, done := context.WithTimeout(caller, 3*r.wait)
+	defer done()
 	if r.stale {
 		if err := r.renew(); err != nil {
 			return Round{}, err
@@ -239,8 +244,11 @@ func (r *Relay) Once(ctx context.Context, db DB) (Round, error) {
 			select {
 			case <-confirmation.Done():
 			case <-limit.Done():
-				if ctx.Err() != nil {
-					return round, fmt.Errorf("wait for the broker to confirm outbox row %d: %w", letters[i].ID, ctx.Err())
+				if caller.Err() != nil {
+					// The caller gave up. The channel still owes what this round
+					// published, so the next round does not go out on it.
+					r.stale = true
+					return round, fmt.Errorf("wait for the broker to confirm outbox row %d: %w", letters[i].ID, caller.Err())
 				}
 				// The time of this round is over, and this row stays. The
 				// rows behind it are still looked at, without waiting: one
