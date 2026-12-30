@@ -515,6 +515,29 @@ The two reviewers read it at `3762a39` and found twelve things that block, two o
 
 Not in this step: the two texts, the checks of a text, and the review.
 
+### 2026-12-30 The texts: their rules, their writer and their stream
+
+`internal/content`, `internal/writer`, `campaign.StartWriting` and `POST .../content/{channel}/generate`: sections 8 ("Çağrı 2 ve 3") and 9 of the plan. As for the audience, nothing has met the real Claude. Choices, each open to change:
+
+- One function has the rules of a text, for the model, for a person and for the approval. The approval measures again: somebody with a longer name can have come to the audience since. A text of a person that breaks a rule is refused and not stored; one of the model is stored as failed, with its words, so that a person can correct it.
+- A message is made in one place too, with the line for opting out and the link of the shop. Both are made up, and the README says so.
+- A link is anything with a scheme, "www." or one of a list of endings. A name with another ending gets through.
+- The model is not given the brief. It gets the rule in words, the offer, and the phrases of the brief about the offer and the tone, each inside marks. So an order in the rest of the brief does not reach this call, and a phrase that was read as "other" is not in the text.
+- It is told how many letters the longest name has, and no name: names are customer data.
+- The writing begins with a POST and streams in its answer. An `EventSource` can only GET, and a GET that begins something gets past the guard against other sites and is repeated by the browser. The page of day 5 reads the stream with `fetch`.
+- The text is written to its end when the page is closed. The row says "generating" from the start, so a page that is loaded again can say so; it does not join the stream. A row is given up after two minutes, or when the API starts.
+- A second text for the same channel is refused with 409 while one is being written.
+- The text of the model becomes the campaign's only when nothing has happened since it was asked for: no text of a person, no other rule, no other offer.
+- What is shown while the text arrives is read out of a JSON that is not finished. That reader is for showing only; what is stored comes from the whole answer.
+- The loop that makes a call, repeats it once and writes it down was in the audience and is in `internal/llm` now, for both.
+- How many parts an SMS is charged as is told and is no limit. One ş, ğ or ı makes it 70 letters a part, and the greeting "Değerli müşterimiz" has two of them. No letter is replaced to save a part.
+
+The test that puts the examples of the prompt through the rules found that the agent's own example of an SMS had 173 letters with the neutral greeting and the line for opting out.
+
+Broken on purpose, each once, and a test failed for that reason: 64 guards. Three of them were not shown at first, because the test counted with the same constants as the code: 161 letters would have been right. The numbers of the brief are written out in the test now.
+
+Not in this step: the recorded answers of the real Claude, the page, and a text that is stale and may be sent all the same, which belongs to the list of the review.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

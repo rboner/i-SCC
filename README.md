@@ -52,12 +52,20 @@ The rule can also be written or changed by hand, with the phrases, the offer and
 curl -X PUT localhost:8080/api/campaigns/3/segment -d '{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}'
 ```
 
+A text for each channel is written by the model, and arrives while it is written (`-N` shows it as it comes):
+
 ```bash
-curl -X PUT localhost:8080/api/campaigns/1/content/sms -d '{"body": "Merhaba {{first_name}}, indirim başladı."}'
+curl -N -X POST localhost:8080/api/campaigns/1/content/sms/generate
 ```
 
 ```bash
-curl -X PUT localhost:8080/api/campaigns/1/content/email -d '{"subject": "Size özel", "body": "Merhaba {{first_name}}, indirim başladı."}'
+curl -N -X POST localhost:8080/api/campaigns/1/content/email/generate
+```
+
+The events are `delta`, letters that were added; `repair`, with the reasons why what was sent is void and the text is written again; and at the end `final`, the text as it was stored, with what it says otherwise than the offer. A short SMS can arrive in one piece. The text is written to its end also when nobody listens, and `GET` shows it as being written, ready or failed. It can also be written or changed by hand:
+
+```bash
+curl -X PUT localhost:8080/api/campaigns/1/content/sms -d '{"body": "Merhaba {{first_name}}, %20 indirim sizi bekliyor. Kodunuz: BURSA20."}'
 ```
 
 ```bash
@@ -76,9 +84,19 @@ A second approval changes nothing. Its answer has `"already": true` and, for eac
 
 The API takes no request that changes something from a page of another site: a browser marks such a request, and it is answered with 403. `curl` sends no mark. It also answers only under a name it has: `localhost`, `127.0.0.1`, `::1`, and the names in `API_HOSTS`, separated by commas. A request that was sent to another name gets 403, whatever it asks for, except `/healthz` and `/readyz`.
 
-### Who reads the brief
+### What a text may hold
 
-`LLM_MODE` says it. By default it is `mock`, and the service `llm-mock` answers in the place of Claude, without a key and without cost. With `LLM_MODE=real` and `ANTHROPIC_API_KEY`, in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` with the effort `medium`, which `CLAUDE_AUDIENCE_MODEL` and `CLAUDE_AUDIENCE_EFFORT` change for a process started by hand. A key alone changes nothing, and `real` without a key does not start. `GET /api/mode` says which one it is, and whether there is a key.
+One function decides about a text of the model, one of a person and one that is about to be sent.
+
+- An SMS has 160 letters at most and the subject of an e-mail 80, counted in letters as each recipient gets them, with their name and the line below.
+- `{{first_name}}` is the one variable. "Değerli müşterimiz" stands in its place for a customer without a first name, and for an address that several customers have.
+- No link, no HTML, no line break in a subject.
+- The system ends every SMS with "RET için RET yazın 0000" and every e-mail with the link of the shop. The number and the shop are made up.
+- A percentage, an amount or a code that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text.
+
+### Who reads the brief and writes the texts
+
+`LLM_MODE` says it. By default it is `mock`, and the service `llm-mock` answers in the place of Claude, without a key and without cost. With `LLM_MODE=real` and `ANTHROPIC_API_KEY`, in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` for the audience and `claude-sonnet-5-6` for each text, both with the effort `medium`. `CLAUDE_AUDIENCE_MODEL`, `CLAUDE_AUDIENCE_EFFORT`, `CLAUDE_TEXT_MODEL` and `CLAUDE_TEXT_EFFORT` change that for a process started by hand. A key alone changes nothing, and `real` without a key does not start. `GET /api/mode` says which one it is, and whether there is a key.
 
 The mock speaks the same HTTP, so the real client and all the checks run, and it understands nothing. It finds these words:
 
@@ -91,7 +109,7 @@ The mock speaks the same HTTP, so the real client and all the checks run, and it
 
 A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used.
 
-`mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off.
+`mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
 
 Three briefs to try with it:
 
@@ -119,6 +137,8 @@ An answer is kept and used again for the same brief, the same model and the same
 - `backend/internal/llm`: one question to Claude and its answer, through the official Go SDK. It says how an answer ended, and an answer that stopped before its end is an error.
 - `backend/internal/mockclaude`: stands in for the Claude API in the tests. It speaks its HTTP and its stream, and refuses what the real one refuses.
 - `backend/internal/audience`: turns a brief into a rule with that. It holds the prompt, the schema of the answer and the checks: every phrase stands in the brief, every condition has a phrase, every value is one of the catalogue, and what no phrase uses, what a condition assumes and what an offer adds is told. An answer with a mistake is corrected once, and the correction may change nothing but the mistake.
+- `backend/internal/content`: the rules of a text, and the one place where a text becomes a message.
+- `backend/internal/writer`: has a text written, shows it while it arrives, and has it corrected once when it breaks a rule. It tells the model how long the longest name is, and no name.
 - `backend/internal/eval`: the cases that the audience call of the model will be measured with, before there is such a call: ten briefs in Turkish, a twin for each of the four that fail on one phrase, 25 customers, and the customers or the words that are right for each brief. A test makes the 136 rules one step away from the right ones and shows that each selects other customers.
 - `backend/internal/api`: the HTTP API over that, and `/healthz` and `/readyz`. Ready means that the database has the schema of this build and that the broker has the queues as they are designed; asking puts back a binding that is missing. A request that would change something and that a browser sends from a page of another site is refused.
 - `backend/internal/sender`: the call to the provider, and what its answer means for a delivery: accepted, retryable, permanent, rate limited with the wait the provider asks for, or unknown when no answer came and the provider may have the message. It is written against `docs/provider-contract.md`, and tested against the mock.
