@@ -23,12 +23,19 @@ func System() string {
 // around the brief, or of the schema does. A stored answer is used again
 // only for the prompt it was given to, and a version that somebody has to
 // remember to raise would be forgotten one day.
-func PromptVersion() string {
+func PromptVersion() string { return versionOf(promptParts()) }
+
+// promptParts is everything the model is sent that is not a brief.
+func promptParts() []string {
 	schema, err := json.Marshal(Schema())
 	if err != nil {
 		panic(err) // a map of strings always encodes
 	}
-	sum := sha256.Sum256([]byte(System() + "\x00" + Question("") + "\x00" + repairQuestion("", "", nil) + "\x00" + string(schema)))
+	return []string{System(), Question("</brief><brief>"), repairQuestion("", "", nil), string(schema)}
+}
+
+func versionOf(parts []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:])[:12]
 }
 

@@ -181,6 +181,9 @@ func (a *asker) ask(question string) (reply, error) {
 				return reply{}, err
 			}
 			a.repeated = true
+			if err := wait(a.ctx, err); err != nil {
+				return reply{}, err
+			}
 			continue
 		case got.StopReason == llm.Refusal:
 			done("refused")
@@ -199,7 +202,8 @@ func (a *asker) ask(question string) (reply, error) {
 			parsed, err := decode(got.Text)
 			if err == nil {
 				r := reply{raw: got.Text, answer: parsed}
-				r.reading, r.faults = check(parsed, a.brief)
+				// Against the brief as the model was shown it.
+				r.reading, r.faults = check(parsed, asData(a.brief))
 				codes := []string{}
 				for _, f := range r.faults {
 					if !slices.Contains(codes, f.Code) {
@@ -216,6 +220,28 @@ func (a *asker) ask(question string) (reply, error) {
 			return reply{ended: Failed, problems: []string{problem}}, nil
 		}
 		a.repeated = true
+	}
+}
+
+// MaxWait is the longest that one repeat waits for an API that asks for time.
+// Somebody is looking at the screen meanwhile.
+const MaxWait = 20 * time.Second
+
+// wait waits as long as the API asked for, and not at all when it did not.
+// An API that asks for more than MaxWait is given up.
+func wait(ctx context.Context, err error) error {
+	var status *llm.StatusError
+	if !errors.As(err, &status) || status.RetryAfter == 0 {
+		return nil
+	}
+	if status.RetryAfter > MaxWait {
+		return err
+	}
+	select {
+	case <-time.After(status.RetryAfter):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

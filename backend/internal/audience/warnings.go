@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -32,15 +35,15 @@ func warnings(r Reading, brief string) []Warning {
 
 	// 7. The offer against the brief. A value that stands only inside a
 	// phrase about the audience says who gets the message, not what is offered.
-	offered := offers(strings.Join([]string{r.Offer.Discount, "Kod: " + r.Offer.Code, r.Offer.Ends}, " . "))
+	offered := offerValues(r.Offer)
 	for _, value := range offers(outside(brief, audience)) {
-		if !slices.Contains(offered, value) {
+		if !holds(offered, value) {
 			out = append(out, Warning{Kind: OfferMissing, Value: value, Text: fmt.Sprintf("Brief'te geçiyor ama teklifte yok: %s", value)})
 		}
 	}
 	inBrief := offers(brief)
 	for _, value := range offered {
-		if !slices.Contains(inBrief, value) {
+		if !holds(inBrief, value) && !standsIn(brief, value) {
 			out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
 		}
 	}
@@ -85,6 +88,37 @@ func warnings(r Reading, brief string) []Warning {
 			"Daha önce alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok."})
 	}
 	return out
+}
+
+// offerValues returns the values an offer holds: the percentages and the
+// amounts in its words, and its code as it is written. What a code looks
+// like is only guessed in a brief, where nothing says which word it is.
+func offerValues(o Offer) []string {
+	values := offers(o.Discount + " . " + o.Ends)
+	if code := strings.TrimSpace(norm.NFC.String(o.Code)); code != "" && !holds(values, code) {
+		values = append(values, code)
+	}
+	return values
+}
+
+// holds says whether a value is in a list, written with small letters or
+// with capitals.
+func holds(list []string, value string) bool {
+	return slices.ContainsFunc(list, func(v string) bool { return plain(v) == plain(value) })
+}
+
+// standsIn says whether a value stands in a brief as words of their own.
+func standsIn(brief, value string) bool {
+	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
+	inWord := func(i int) bool {
+		return i >= 0 && i < len(text.letters) && (unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i]) || text.letters[i] == '-')
+	}
+	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
+		if !inWord(i-1) && !inWord(i+len(looked.letters)) {
+			return true
+		}
+	}
+	return false
 }
 
 // outside returns a brief without the stretches that some phrases take.

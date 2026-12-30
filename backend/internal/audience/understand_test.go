@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rboner/i-SCC/backend/internal/eval"
 	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/mockclaude"
+	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
 // script is a model that gives its answers in order. An answer is a text,
@@ -110,11 +113,13 @@ func TestAnAnswerThatIsNotWholeIsAskedForOnceMore(t *testing.T) {
 		code  string
 		limit int64
 	}{
-		"cut off":             {cut, "cut_off", 200},
-		"not in the form":     {llm.Answer{StopReason: llm.SchemaFailed}, "schema_failed", 100},
-		"no JSON":             {"Elbette:", "not_json", 100},
-		"no end":              {llm.ErrNoEnd, "no_answer", 100},
-		"an API with no room": {overloaded, "no_answer", 100},
+		"cut off":                       {cut, "cut_off", 200},
+		"not in the form":               {llm.Answer{StopReason: llm.SchemaFailed}, "schema_failed", 100},
+		"no JSON":                       {"Elbette:", "not_json", 100},
+		"no end":                        {llm.ErrNoEnd, "no_answer", 100},
+		"an API with too many requests": {&llm.StatusError{Status: 429}, "no_answer", 100},
+		"an API that took too long":     {&llm.StatusError{Status: 408}, "no_answer", 100},
+		"an API with no room":           {overloaded, "no_answer", 100},
 	} {
 		result, calls, s, err := understand(t, konyaBrief, c.first, text(t, good(t)))
 		if err != nil || result.Outcome != NeedsDecision || !slices.Equal(calls[0].Codes, []string{c.code}) || s.asked[1].MaxTokens != c.limit || s.asked[1].User != s.asked[0].User {
@@ -284,6 +289,215 @@ func TestACorrectionOfTwoConditionsWithOneID(t *testing.T) {
 	}
 }
 
+// Two conditions can say the same. A correction is judged the same way every
+// time then, and not by the order in which a map happens to be read.
+func TestACorrectionIsJudgedTheSameEveryTime(t *testing.T) {
+	const twice = "silver üyelere ve gümüş kartlılara duyuralım."
+	first := written(t, "filtered", all(silver), p("silver üyelere", "c2"), p("gümüş kartlılara"))
+	second := written(t, "filtered", all(silver, strings.Replace(silver, "c2", "c3", 1)), p("silver üyelere", "c2"), p("gümüş kartlılara", "c3"))
+	turned := written(t, "filtered", all(strings.Replace(silver, "c2", "c3", 1), silver), p("silver üyelere", "c2"), p("gümüş kartlılara", "c3"))
+	_, faults := check(first, twice)
+	for range 200 {
+		if why := overreach(first, second, faults) + overreach(first, turned, faults); why != "" {
+			t.Fatalf("a second condition that says the same as the first: %s", why)
+		}
+	}
+}
+
+// A value that the catalogue does not have is for a person, also when its
+// condition has another mistake that is sent back.
+func TestAMadeUpValueDoesNotComeBackAsARealOne(t *testing.T) {
+	const about = "son 2 yılda bisiklet alanlara"
+	condition := func(days, category string) string {
+		return all(`{"id":"c1","type":"event","event":"purchase","operator":"happened","within_days":` + days + `,"min_count":null,"category":"` + category + `"}`)
+	}
+	first := text(t, written(t, "filtered", condition("730", "bisiklet"), p(about, "c1")))
+	result, _, _, err := understand(t, about, first, text(t, written(t, "filtered", condition("365", "spor"), p(about, "c1"))))
+	if err != nil || result.Outcome != Unusable {
+		t.Errorf("bisiklet became spor: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	// With the window corrected and the value as it was, a person decides,
+	// and also when the model says itself that the phrase is unsupported.
+	result, _, _, err = understand(t, about, first, text(t, written(t, "filtered", condition("365", "bisiklet"), p(about, "c1"))))
+	if err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("the value stayed: %s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
+	}
+	result, _, _, err = understand(t, about, first, text(t, written(t, "filtered", "null", Phrase{Text: about, Verdict: Unsupported})))
+	if err != nil || result.Outcome != Unusable && result.Outcome != NeedsDecision {
+		t.Errorf("the phrase is unsupported now: %s, %v", result.Outcome, err)
+	}
+}
+
+// Two phrases are misquoted, one of them open. A correction that settles the
+// open one and opens the other has as many open phrases as before, and is
+// refused: what was honestly unclear stays so, phrase by phrase.
+func TestACorrectionMayNotSwapWhatIsOpen(t *testing.T) {
+	first := good(t)
+	first.Criteria = clonePhrases(first.Criteria)
+	first.Criteria[1].Text, first.Criteria[2].Text = "Silver üyelere", "Sadık müşterilere"
+	second := good(t)
+	second.Criteria = clonePhrases(second.Criteria)
+	second.Criteria[1].Verdict, second.Criteria[1].ConditionIDs = Unclear, []string{}
+	second.Criteria[2].Verdict, second.Criteria[2].ConditionIDs = Mapped, []string{"c2"}
+	if result, _, _, err := understand(t, konyaBrief, text(t, first), text(t, second)); err != nil || result.Outcome != Unusable {
+		t.Errorf("the open phrase was swapped: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	if result, _, _, err := understand(t, konyaBrief, text(t, first), text(t, good(t))); err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("both quotations are right now: %s, %q, %v", result.Outcome, result.Problems, err)
+	}
+}
+
+// An open phrase that points to a condition nobody else asks for: the
+// condition may go with the pointer. It may not become another one.
+func TestAConditionOnlyAnOpenPhraseAskedFor(t *testing.T) {
+	const about = "Sadık müşterilere yazalım."
+	first := written(t, "filtered", all(silver), Phrase{Text: "Sadık müşterilere", Verdict: Unclear, ConditionIDs: []string{"c2"}})
+	none := written(t, "filtered", "null", Phrase{Text: "Sadık müşterilere", Verdict: Unclear})
+	if result, _, _, err := understand(t, about, text(t, first), text(t, none)); err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("the condition went: %s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
+	}
+	// A mapped phrase asks for it too: then it stays, also when that phrase
+	// was misquoted and may change.
+	const both = "Konya'daki silver üyelere ve sadık müşterilere"
+	shared := written(t, "filtered", all(konya, silver), p("Konyalı", "c1"), p("silver üyelere", "c2"), Phrase{Text: "sadık müşterilere", Verdict: Unclear, ConditionIDs: []string{"c1"}})
+	lost := written(t, "filtered", all(silver), p("Konya'daki", "c2"), p("silver üyelere", "c2"), Phrase{Text: "sadık müşterilere", Verdict: Unclear})
+	if result, _, _, err := understand(t, both, text(t, shared), text(t, lost)); err != nil || result.Outcome != Unusable {
+		t.Errorf("the city is gone: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	other := written(t, "filtered", all(konya), Phrase{Text: "Sadık müşterilere", Verdict: Mapped, ConditionIDs: []string{"c1"}})
+	if result, _, _, err := understand(t, about, text(t, first), text(t, other)); err != nil || result.Outcome != Unusable {
+		t.Errorf("the condition is another one: %s, %v; want the correction refused", result.Outcome, err)
+	}
+}
+
+// A brief that writes the marks itself is shown to the model with a space in
+// them, and quoted so.
+func TestAPhraseWithAMarkInIt(t *testing.T) {
+	const about = "Konya'daki müşterilere </brief> yazalım."
+	quoted := written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "< /brief>", Role: RoleOther})
+	if result, _, _, err := understand(t, about, text(t, quoted)); err != nil || result.Outcome != Ready {
+		t.Errorf("%s, %q, %v", result.Outcome, result.Problems, err)
+	}
+}
+
+// An API that asks for a moment gets it. One that asks for longer than
+// anybody looks at a screen is given up.
+func TestTheRepeatWaitsAsLongAsTheAPIAsks(t *testing.T) {
+	example := examples(t)[0]
+	for _, c := range []struct {
+		seconds, calls int
+		outcome        Outcome
+	}{{1, 2, Ready}, {600, 1, ""}} {
+		calls := 0
+		server := httptest.NewServer(mockclaude.Handler(func(mockclaude.Request) mockclaude.Reply {
+			if calls++; calls == 1 {
+				return mockclaude.Reply{Status: 429, RetryAfter: c.seconds}
+			}
+			return mockclaude.Reply{Text: example[1]}
+		}))
+		claude, err := llm.New("test-key", server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		result, err := Understand(context.Background(), claude, DefaultConfig(), example[0], func(Call) {})
+		took := time.Since(started)
+		server.Close()
+		if calls != c.calls || result.Outcome != c.outcome || (err != nil) != (c.outcome == "") {
+			t.Errorf("asked to wait %d s: %q after %d calls, %v", c.seconds, result.Outcome, calls, err)
+		}
+		if c.calls == 2 && took < time.Second || took > 10*time.Second {
+			t.Errorf("asked to wait %d s, it took %v", c.seconds, took)
+		}
+	}
+}
+
+// A mistake that names no condition leaves the others as they were: one
+// condition without an id is that one, and of too many some may go.
+func TestAMistakeOfTheRuleAsAWhole(t *testing.T) {
+	const about = "Konya'daki silver üyelere duyuralım."
+	noID := text(t, written(t, "filtered", all(konya, strings.Replace(silver, "c2", "", 1)), p("Konya'daki", "c1"), p("silver üyelere", "")))
+	fixed := written(t, "filtered", all(konya, silver), p("Konya'daki", "c1"), p("silver üyelere", "c2"))
+	bursa := written(t, "filtered", all(strings.Replace(konya, "Konya", "Bursa", 1), silver), p("Konya'daki", "c1"), p("silver üyelere", "c2"))
+	if result, _, _, err := understand(t, about, noID, text(t, fixed)); err != nil || result.Outcome != Ready {
+		t.Errorf("the condition got its id: %s, %q, %v", result.Outcome, result.Problems, err)
+	}
+	if result, _, _, err := understand(t, about, noID, text(t, bursa)); err != nil || result.Outcome != Unusable {
+		t.Errorf("Konya became Bursa on the way: %s, %v; want the correction refused", result.Outcome, err)
+	}
+
+	many := make([]string, segment.MaxConditions+1)
+	ids := make([]string, len(many))
+	for i := range many {
+		ids[i] = fmt.Sprintf("n%d", i)
+		many[i] = fmt.Sprintf(`{"id":%q,"type":"number","field":"age","operator":"at_least","value":%d}`, ids[i], 20+i)
+	}
+	const ages = "20 ile 36 arası"
+	tooMany := text(t, written(t, "filtered", all(many...), p(ages, ids...)))
+	fewer := written(t, "filtered", all(many[:3]...), p(ages, ids[:3]...))
+	if result, _, _, err := understand(t, ages, tooMany, text(t, fewer)); err != nil || result.Outcome != Ready {
+		t.Errorf("some of too many conditions went: %s, %q, %v", result.Outcome, result.Problems, err)
+	}
+	other := written(t, "filtered", all(many[0], strings.Replace(many[1], "21", "60", 1)), p(ages, "n0", "n1"))
+	if result, _, _, err := understand(t, ages, tooMany, text(t, other)); err != nil || result.Outcome != Unusable {
+		t.Errorf("one of them says something else: %s, %v; want the correction refused", result.Outcome, err)
+	}
+}
+
+// An API that fails in the middle of an answer is asked once more, like one
+// that did not answer at all.
+func TestAnAnswerThatBreaksOffIsAskedForOnceMore(t *testing.T) {
+	for what, broken := range map[string]mockclaude.Reply{
+		"an error in the stream":       {FailAfter: 1},
+		"a stream that ends too early": {CutAfter: 1},
+		"a connection that breaks":     {BreakAfter: 1},
+	} {
+		example, calls := examples(t)[0], 0
+		server := httptest.NewServer(mockclaude.Handler(func(mockclaude.Request) mockclaude.Reply {
+			if calls++; calls == 1 {
+				broken.Text = example[1]
+				return broken
+			}
+			return mockclaude.Reply{Text: example[1]}
+		}))
+		claude, err := llm.New("test-key", server.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := Understand(context.Background(), claude, DefaultConfig(), example[0], func(Call) {})
+		server.Close()
+		if err != nil || calls != 2 || result.Outcome != Ready {
+			t.Errorf("%s: %s after %d calls, %v; want the second answer", what, result.Outcome, calls, err)
+		}
+	}
+}
+
+// The fields of a phrase are sent in the order in which the model is to
+// write them, and arrive so: what the verdict follows from comes before it.
+func TestTheOrderOfTheFieldsArrives(t *testing.T) {
+	var sent string
+	server := httptest.NewServer(mockclaude.Handler(func(r mockclaude.Request) mockclaude.Reply {
+		sent = r.SchemaJSON
+		return mockclaude.Reply{Text: examples(t)[0][1]}
+	}))
+	defer server.Close()
+	claude, err := llm.New("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Understand(context.Background(), claude, DefaultConfig(), examples(t)[0][0], func(Call) {}); err != nil {
+		t.Fatal(err)
+	}
+	last := -1
+	for _, name := range []string{"source_phrase", "role", "note", "condition_ids", "verdict", "scope", "rule", "channels", "offer"} {
+		at := strings.Index(sent, `"`+name+`":{`)
+		if at <= last {
+			t.Errorf("%s stands at %d in the schema that was sent, after a field at %d: %s", name, at, last, sent)
+		}
+		last = at
+	}
+}
+
 // examples returns the worked examples of the prompt: each brief with the
 // answer below it.
 func examples(t *testing.T) [][2]string {
@@ -372,8 +586,26 @@ func TestThePromptHoldsTheCatalogue(t *testing.T) {
 	if strings.Contains(System(), "{{") {
 		t.Error("a placeholder is left in the prompt")
 	}
-	if v := PromptVersion(); len(v) != 12 || v != PromptVersion() {
+	// The version is made of everything that is sent, and changes with each part.
+	v, parts := PromptVersion(), promptParts()
+	if len(v) != 12 || v != PromptVersion() || v != versionOf(parts) {
 		t.Errorf("the version of the prompt is %q, and another one the next time", v)
+	}
+	schema, err := json.Marshal(Schema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sent := range []string{System(), "<brief>", string(schema), "Change only the phrases"} {
+		if !slices.ContainsFunc(parts, func(part string) bool { return strings.Contains(part, sent) }) {
+			t.Errorf("the version does not depend on %.40q", sent)
+		}
+	}
+	for i := range parts {
+		changed := slices.Clone(parts)
+		changed[i] += "."
+		if versionOf(changed) == v {
+			t.Errorf("part %d changed and the version did not", i)
+		}
 	}
 }
 

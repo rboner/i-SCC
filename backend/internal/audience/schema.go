@@ -1,6 +1,9 @@
 package audience
 
 import (
+	"bytes"
+	"encoding/json"
+
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/segment"
@@ -51,14 +54,11 @@ func Schema() map[string]any {
 	list := func(items map[string]any, least int) map[string]any {
 		return map[string]any{"type": "array", "items": items, "minItems": least}
 	}
-	type field struct {
-		name string
-		form map[string]any
-	}
 	object := func(fields ...field) map[string]any {
-		properties, required := map[string]any{}, []any{}
+		var properties inOrder
+		required := []any{}
 		for _, f := range fields {
-			properties[f.name] = f.form
+			properties = append(properties, f)
 			required = append(required, f.name)
 		}
 		return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
@@ -93,4 +93,39 @@ func Schema() map[string]any {
 		field{"channels", list(one(broker.SMS, broker.Email), 1)},
 		field{"offer", object(field{"discount", orNull("string")}, field{"code", orNull("string")}, field{"ends", orNull("string")})},
 	)
+}
+
+type field struct {
+	name string
+	form map[string]any
+}
+
+// inOrder is the fields of an object in the order in which they are to be
+// written. The API writes the required fields of an answer in the order of
+// the schema, and a Go map has none: its JSON is in the order of the
+// alphabet, and the verdict on a phrase would come before what it follows
+// from as soon as a field was renamed.
+type inOrder []field
+
+func (fields inOrder) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, f := range fields {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		name, err := json.Marshal(f.name)
+		if err != nil {
+			return nil, err
+		}
+		form, err := json.Marshal(f.form)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(name)
+		b.WriteByte(':')
+		b.Write(form)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
 }

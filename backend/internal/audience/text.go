@@ -107,7 +107,7 @@ var smallWords = words(`
 	duyur duyuralım duyurulsun bildir bildirelim haber ver verelim yap yapalım yapılsın yazalım tanıtalım
 	olsun olan olanlar istiyoruz istiyorum
 	kampanya kampanyası kampanyayı mesaj mesajı
-	müşteri müşteriler müşterilere müşterilerimize müşterilerimizi kullanıcılara kullanıcılarımıza üyelere üyelerimize herkese
+	müşteri müşteriler müşterilere müşterilerimize müşterilerimizi kullanıcılara kullanıcılarımıza üyelere üyelerimize
 `)
 
 func words(list string) map[string]bool {
@@ -140,15 +140,18 @@ func unused(brief string, phrases []string) []string {
 			i++
 			continue
 		}
-		w := word{from: i, free: true}
+		w, says := word{from: i, free: true}, false
 		for i < len(text.letters) && partOfWord(text.letters[i]) {
 			if taken[i] {
 				w.free = false
 			}
+			says = says || unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i])
 			i++
 		}
 		w.to = i
-		all = append(all, w)
+		if says { // a dash that stands alone is punctuation
+			all = append(all, w)
+		}
 	}
 	small := func(w word) bool {
 		return smallWords[strings.ToLower(string(text.letters[w.from:w.to]))]

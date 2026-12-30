@@ -77,6 +77,17 @@ func TestAnAnswerInOrder(t *testing.T) {
 	}
 }
 
+// A brief for one channel is for that channel.
+func TestAnAnswerForOneChannel(t *testing.T) {
+	for _, channel := range []string{"sms", "email"} {
+		a := written(t, "filtered", all(konya), p("Konya'daki", "c1"))
+		a.Channels = []string{channel, channel}
+		if r, faults := check(a, "Konya'daki müşterilere"); len(faults) != 0 || !slices.Equal(r.Channels, []string{channel}) {
+			t.Errorf("only %s: %v, %v", channel, r.Channels, faults)
+		}
+	}
+}
+
 // The mechanical mistakes of the checks 2 to 5, each with its code. An
 // answer that has one is not used.
 func TestTheMistakesOfAnAnswer(t *testing.T) {
@@ -243,6 +254,10 @@ func TestWhatIsNotUsed(t *testing.T) {
 		{"silver üyelere ve yine silver üyelere", []string{"silver üyelere"}, []string{"yine silver"}},
 		{"%20 indirim: tüm montlarda", []string{"indirim"}, []string{"%20", "tüm montlarda"}},
 		{"Işıl Işıl vitrinler", nil, []string{"Işıl Işıl vitrinler"}},
+		// "Herkese" says who, and is told when nobody took it.
+		{"Herkese %10 indirim, Konya'dakilere ücretsiz kargo", []string{"%10 indirim", "Konya'dakilere", "ücretsiz kargo"}, []string{"Herkese"}},
+		// A dash or an apostrophe that stands alone is punctuation.
+		{"- Konya'daki üyelere - samimi bir dille ' ", []string{"Konya'daki üyelere", "samimi bir dille"}, nil},
 	} {
 		if got := unused(c.brief, c.phrases); !slices.Equal(got, c.want) {
 			t.Errorf("%q with %q: %q, want %q", c.brief, c.phrases, got, c.want)
@@ -265,6 +280,18 @@ func TestTheValuesOfAnOffer(t *testing.T) {
 		"Kod yok, 20 gün 3 kez":              nil,
 		"Galaxy A54 ve iPhone15":             nil,
 		"%20 indirim, kod KIS20, yine KIS20": {"%20", "KIS20"},
+		// Spaces that do not break, as in text pasted from a page, and İ.
+		"500\u00a0TL ve yüzde\u00a030 indirim": {"%30", "500 TL"},
+		"500 LİRA":                             {"500 TL"},
+		// A sign belongs to one number, the one it touches.
+		"Kod BAHAR50 %20 indirim":           {"%20", "BAHAR50"},
+		"500₺ 31 Aralık'a kadar":            {"500 TL"},
+		"31 Aralık'a kadar ₺500 100 kişiye": {"500 TL"},
+		"30 % indirim, 12 %10":              {"%30", "%10"},
+		"Kod KIS20 %30 indirim":             {"%30", "KIS20"},
+		"Kod KIS20 % 30 indirim":            {"%30", "KIS20"},
+		"kod KIS-20, - 5 TL":                {"5 TL", "KIS-20"},
+		"kod KIS20 TL cinsinden":            {"KIS20"},
 	} {
 		if got := offers(text); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", text, got, want)
@@ -285,6 +312,11 @@ func TestTheNumbersOfAPhrase(t *testing.T) {
 		"otuz günde üç kez":           {3, 30},
 		"3'ten fazla alışveriş":       {2, 3, 4},
 		"40 yaşın altında":            {39, 40, 41},
+		"40 yaşın üzerinde":           {39, 40, 41},
+		"40 yaşın üstünde":            {39, 40, 41},
+		"40'tan büyük":                {39, 40, 41},
+		"40'tan küçük":                {39, 40, 41},
+		"40'tan az":                   {39, 40, 41},
 		"en fazla 40 yaşında":         {40},
 		"en az üç kez":                {3},
 		"%20 indirimle 2 kez":         {2},
@@ -315,6 +347,14 @@ func TestTheWarningsOfAReading(t *testing.T) {
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "yüzde 20 indirim, kod KIS20", Role: RoleOffer}), Offer{Discount: "%20", Code: "KIS20"}), nil},
 		"an offer that was made up": {"Konya'daki müşterilere indirim",
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "indirim", Role: RoleOffer}), Offer{Discount: "%20", Code: "BAHAR"}), []string{OfferInvented, OfferInvented}},
+		"a code that was made up, in small letters": {"Konya'daki müşterilere indirim",
+			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "indirim", Role: RoleOffer}), Offer{Code: "yaz20"}), []string{OfferInvented}},
+		"another code": {"Konya'daki müşterilere indirim, kod KIS-20",
+			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "indirim, kod KIS-20", Role: RoleOffer}), Offer{Code: "KIS-30"}), []string{OfferMissing, OfferInvented}},
+		"half of a code": {"Konya'daki müşterilere indirim, kod KIS20",
+			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "indirim, kod KIS20", Role: RoleOffer}), Offer{Code: "KIS2"}), []string{OfferMissing, OfferInvented}},
+		"a code nobody could guess": {"Konya'daki müşterilere yaz20 ile indirim",
+			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "yaz20 ile indirim", Role: RoleOffer}), Offer{Code: "yaz20"}), nil},
 		"an amount of the audience": {"en az 500 TL harcayan müşterilere",
 			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"at_least","value":500}`), p("en az 500 TL harcayan", "c1")), nil},
 		"an amount of both": {"en az 500 TL harcayan müşterilere 500 TL indirim",

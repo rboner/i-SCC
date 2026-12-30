@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -14,13 +15,46 @@ import (
 // A number as a brief writes it: "10.000", "9.999,50", "20", "12,5".
 const number = `(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?`
 
+// The forms of a percentage and of an amount of lira. A sign belongs to the
+// number it touches before it belongs to one a space away: in "500₺ 31
+// Aralık" the 31 is a day. Each list is in the order in which it is looked
+// for, and what one form has taken is out of sight for the next.
 var (
-	percentBefore = regexp.MustCompile(`(?i)(?:%\s*|\byüzde\s+)` + number)
-	percentAfter  = regexp.MustCompile(number + `\s*%`)
-	liraAfter     = regexp.MustCompile(`(?i)` + number + `\s*(?:tl|₺|lira|try)`)
-	liraBefore    = regexp.MustCompile(`₺\s*` + number)
-	anyNumber     = regexp.MustCompile(number)
+	percents = []*regexp.Regexp{
+		regexp.MustCompile(`%` + number), regexp.MustCompile(number + `%`),
+		regexp.MustCompile(`(?i)\byüzde ` + number), regexp.MustCompile(`% ` + number), regexp.MustCompile(number + ` %`),
+	}
+	liras = []*regexp.Regexp{
+		regexp.MustCompile(number + `₺`), regexp.MustCompile(`₺` + number),
+		regexp.MustCompile(`(?i)` + number + ` ?(?:tl|lira|try)`), regexp.MustCompile(number + ` ₺`), regexp.MustCompile(`₺ ` + number),
+	}
+	anyNumber = regexp.MustCompile(number)
 )
+
+// tidy brings a text to the form the expressions above are written for: one
+// Unicode form, every kind of space as one plain space, and one letter i.
+// Text that was pasted from a page has spaces that do not break, which the
+// expressions would not see as space.
+func tidy(text string) string { return string(spell(text).letters) }
+
+// take calls found for every place of the forms in a text and returns the
+// text with those places blank. Nothing else moves.
+func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimals string)) string {
+	for _, form := range forms {
+		for _, m := range form.FindAllStringSubmatchIndex(text, -1) {
+			if before, _ := utf8.DecodeLastRuneInString(text[:m[2]]); unicode.IsLetter(before) {
+				continue // the 20 of KIS20
+			}
+			decimals := ""
+			if m[4] >= 0 {
+				decimals = text[m[4]:m[5]]
+			}
+			found(m[0], text[m[2]:m[3]], decimals)
+			text = text[:m[0]] + strings.Repeat(" ", m[1]-m[0]) + text[m[1]:]
+		}
+	}
+	return text
+}
 
 // amount writes a number the regular expressions found in one form: no
 // separator of thousands, and a point before the decimals that count.
@@ -37,28 +71,37 @@ func amount(whole, decimals string) string {
 
 // offers returns the values in a text that can belong to an offer, each in
 // one form: "%30", "yüzde 30" and "30%" are the same, and so are "500 TL"
-// and "₺500". They come in the order in which they stand.
+// and "₺500". Percentages come first, then amounts, then codes, each in the
+// order in which they stand.
 func offers(text string) []string {
-	text = norm.NFC.String(text)
 	var out []string
-	seen := map[string]bool{}
 	add := func(value string) {
-		if !seen[value] {
-			seen[value] = true
+		if !slices.Contains(out, value) {
 			out = append(out, value)
 		}
 	}
-	for _, form := range []*regexp.Regexp{percentBefore, percentAfter} {
-		for _, m := range form.FindAllStringSubmatch(text, -1) {
-			add("%" + amount(m[1], m[2]))
+	rest := tidy(text)
+	for _, kind := range []struct {
+		forms []*regexp.Regexp
+		write func(n string) string
+	}{
+		{percents, func(n string) string { return "%" + n }},
+		{liras, func(n string) string { return n + " TL" }},
+	} {
+		type place struct {
+			at    int
+			value string
+		}
+		var places []place
+		rest = take(rest, kind.forms, func(at int, whole, decimals string) {
+			places = append(places, place{at, kind.write(amount(whole, decimals))})
+		})
+		slices.SortFunc(places, func(a, b place) int { return a.at - b.at })
+		for _, p := range places {
+			add(p.value)
 		}
 	}
-	for _, form := range []*regexp.Regexp{liraAfter, liraBefore} {
-		for _, m := range form.FindAllStringSubmatch(text, -1) {
-			add(amount(m[1], m[2]) + " TL")
-		}
-	}
-	for _, code := range codes(text) {
+	for _, code := range codes(norm.NFC.String(text)) {
 		add(code)
 	}
 	return out
@@ -70,13 +113,17 @@ func offers(text string) []string {
 func codes(text string) []string {
 	var out []string
 	announced := false
-	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' }) {
+		if w = strings.Trim(w, "-"); w == "" {
+			continue
+		}
 		capitals, digits, other := 0, 0, 0
 		for _, r := range w {
 			switch {
 			case unicode.IsUpper(r) && digits == 0:
 				capitals++
 			case unicode.IsUpper(r):
+			case r == '-':
 			case unicode.IsDigit(r):
 				digits++
 			default:
@@ -117,10 +164,7 @@ var (
 // numbers next to theirs count too. "En az" and "en fazla" do not: they
 // include their bound.
 func numbers(phrase string) map[int64]bool {
-	text := norm.NFC.String(phrase)
-	for _, form := range []*regexp.Regexp{percentBefore, percentAfter} {
-		text = form.ReplaceAllString(text, " ")
-	}
+	text := take(tidy(phrase), percents, func(int, string, string) {})
 	// Digits first, as words of their own, so that "10.000" stays one.
 	text = anyNumber.ReplaceAllStringFunc(text, func(found string) string {
 		m := anyNumber.FindStringSubmatch(found)
