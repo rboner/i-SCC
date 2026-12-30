@@ -127,14 +127,14 @@ func readRows(ctx context.Context, app DB, campaign int64) ([]row, error) {
 // readAccepted returns what the provider took under each key, as the
 // fingerprint of the message.
 func readAccepted(ctx context.Context, record DB, ids []string) (map[string]string, error) {
-	type taken struct{ key, fingerprint string }
+	type taken struct{ Key, Fingerprint string }
 	list, err := collect(ctx, record, pgx.RowToStructByPos[taken], "select key, fingerprint from accepted_keys where key = any($1)", ids)
 	if err != nil {
 		return nil, fmt.Errorf("read what the provider accepted: %w", err)
 	}
 	accepted := map[string]string{}
 	for _, t := range list {
-		accepted[t.key] = t.fingerprint
+		accepted[t.Key] = t.Fingerprint
 	}
 	return accepted, nil
 }

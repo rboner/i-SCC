@@ -198,6 +198,27 @@ func TestATextWhoseCorrectionDoesNotCome(t *testing.T) {
 	}
 }
 
+// The first text has nothing but a character that cannot be stored, and the
+// correction does not come. That is a text with a mistake and not no text: the
+// page says that the correction could not be asked for.
+func TestAnUnusableTextWhoseCorrectionDoesNotCome(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := withAudience(t, conn)
+	calls := 0
+	model := modelFunc(func(context.Context, llm.Request) (llm.Answer, error) {
+		if calls++; calls == 1 {
+			return llm.Answer{Text: `{"body":"\u0000"}`, StopReason: llm.EndTurn}, nil
+		}
+		return llm.Answer{}, &llm.StatusError{Status: 401}
+	})
+	written, err := start(t, conn, id, broker.SMS).Finish(ctx, conn, campaign.Author{Model: model, Config: writer.DefaultConfig(), As: "x"}, quietly)
+	var noAnswer *campaign.NoAnswer
+	if !errors.As(err, &noAnswer) || written.Outcome != writer.Faulty || written.Body != "" {
+		t.Errorf("the text is %q with %q, %v; want a faulty one without a letter", written.Outcome, written.Body, err)
+	}
+}
+
 // A character that PostgreSQL does not take is no reason to leave the row
 // open. The words around it are kept. The test is the Go reviewer's.
 func TestATextWithANULClosesItsRow(t *testing.T) {
