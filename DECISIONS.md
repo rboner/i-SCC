@@ -685,7 +685,10 @@ With one of these taken away a test of this package fails: the single active con
 - The approval still answers `already` to a second click, whatever review it names.
 - `GET /api/catalog` has the values an attribute can have and what a text is measured by, so that the page has no copy of either. The page counts along; what the server says about a text is what counts.
 
-Broken on purpose, each once, and a test failed for that reason: 38 guards.
+- Every refusal of the API has a `code`, one word, next to its sentence. The sentences are English and for whoever calls the API by hand; the page is Turkish and has its own words for each code.
+- The sample called the longest e-mail is the one with the longest subject, since that has the limit, and among equal subjects the one with the longest text. The first version stopped at the subject, and the page showed a short text as the longest one.
+
+Broken on purpose, each once, and a test failed for that reason: 39 guards. The test for the last one passed at first, because the longest text happened to come last; it puts it first now.
 
 Not in this step: the page. Until it is there, a review is a long JSON.
 

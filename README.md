@@ -98,6 +98,8 @@ This one says how many rows are in which state. With the seeded customers and th
 
 A second approval changes nothing. Its answer has `"already": true` and, for each channel of the campaign, how many messages there are. A text stays with its campaign when the rule or the offer changes. It is `stale` then, and can be sent when that is accepted. Once a campaign is approved, the rule that `GET` shows has the dates of the review.
 
+A refusal has a status, a sentence in `error`, and in `code` one word that a program can go by, such as `changed`, `review_over` or `nobody`.
+
 The API takes no request that changes something from a page of another site: a browser marks such a request, and it is answered with 403. `curl` sends no mark. It also answers only under a name it has: `localhost`, `127.0.0.1`, `::1`, and the names in `API_HOSTS`, separated by commas. A request that was sent to another name gets 403, whatever it asks for, except `/healthz` and `/readyz`.
 
 ### What a text may hold
