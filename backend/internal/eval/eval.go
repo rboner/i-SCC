@@ -92,6 +92,9 @@ type Brief struct {
 	// and a rule written by hand that selects them.
 	Customers []int64          `json:"customers"`
 	Reference *segment.Segment `json:"reference"`
+	// Same has the rules one step away from Reference that mean the same,
+	// by the name Check gives them, and why.
+	Same map[string]string `json:"same,omitempty"`
 	// Tolerated is a stretch of an answerable brief that may be marked
 	// without the mark being counted as needless.
 	Tolerated string `json:"tolerated"`
@@ -127,10 +130,19 @@ func customersIn(files fs.FS) ([]Customer, error) {
 }
 
 // Briefs returns the cases in the order of their names.
-func Briefs() ([]Brief, error) { return briefsIn(files) }
+func Briefs() ([]Brief, error) {
+	folder, err := fs.Sub(files, "briefs")
+	if err != nil {
+		return nil, err
+	}
+	return BriefsIn(folder)
+}
 
-func briefsIn(files fs.FS) ([]Brief, error) {
-	names, err := fs.Glob(files, "briefs/*.json")
+// BriefsIn returns the cases of a folder in the order of their names. The
+// briefs that are kept out of the repository until the prompt is frozen are
+// read with it.
+func BriefsIn(files fs.FS) ([]Brief, error) {
+	names, err := fs.Glob(files, "*.json")
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +152,7 @@ func briefsIn(files fs.FS) ([]Brief, error) {
 		if err := read(files, name, &b); err != nil {
 			return nil, err
 		}
-		if b.Name != strings.TrimSuffix(strings.TrimPrefix(name, "briefs/"), ".json") {
+		if b.Name != strings.TrimSuffix(name, ".json") {
 			return nil, fmt.Errorf("%s says that it is %q", name, b.Name)
 		}
 		all = append(all, b)
