@@ -130,8 +130,9 @@ var (
 	// of the endings an address here would have. "1.500 TL" and "vb." are
 	// none. \b and [a-z] know the letters of ASCII only: with them
 	// "ayakkabı.com" is no link, and "indirim.Coşkuyla" is one that ends in
-	// ".Co". So a letter is any letter here.
-	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:com|net|org|info|biz|io|co|app|dev|me|ly|gl|tr|shop|store|online|site|xyz|link|example)(?:$|[^\p{L}\p{N}])`)
+	// ".Co". So a letter is any letter here. "Biz" is "we", and begins many a
+	// sentence, so that ending counts in small letters only.
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:com|net|org|info|(?-i:biz)|io|co|app|dev|me|ly|gl|tr|shop|store|online|site|xyz|link|example)(?:$|[^\p{L}\p{N}])`)
 )
 
 // unusable says whether a character is none for a message. PostgreSQL takes
