@@ -22,14 +22,16 @@ const usage = `usage: scc <command>
 
   migrate                       bring the database to the schema of this build
   seed                          fill an empty database with made-up customers
+  worker                        publish the outbox and send what the queues hold
   provider                      run the mock of the SMS and e-mail provider
   provider-health               fail unless the provider answers
   outage <channel> <seconds>    close the provider for that long
   throttle <channel> <seconds>  make the provider answer 429 for that long
 
-migrate and seed read the address of the database from DATABASE_URL, provider
-from PROVIDER_DATABASE_URL. A channel is sms, email or all, and zero seconds
-end an outage or a throttle.
+migrate, seed and worker read the address of the database from DATABASE_URL,
+provider from PROVIDER_DATABASE_URL. worker also needs AMQP_URL and
+PROVIDER_URL. A channel is sms, email or all, and zero seconds end an outage
+or a throttle.
 `
 
 // errUsage marks a call that the binary cannot make sense of.
@@ -64,6 +66,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return errUsage
 	}
 	switch args[0] {
+	case "worker":
+		return serveWorker(ctx, getenv, out)
 	case "provider":
 		return serveProvider(ctx, getenv, out)
 	case "provider-health":

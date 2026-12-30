@@ -1,0 +1,151 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/relay"
+	"github.com/rboner/i-SCC/backend/internal/sender"
+	"github.com/rboner/i-SCC/backend/internal/worker"
+)
+
+// serveWorker runs the two halves of a worker until it is told to stop: the
+// relay, which moves the outbox into the broker, and the consumers, which
+// call the provider. When one of the two cannot go on, the other is stopped
+// too, and the command ends with the error. Compose starts it again.
+func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer) error {
+	log := slog.New(slog.NewTextHandler(out, nil))
+	cfg, err := workerConfig(getenv)
+	if err != nil {
+		return err
+	}
+	need := func(name string) (string, error) {
+		if value := getenv(name); value != "" {
+			return value, nil
+		}
+		return "", fmt.Errorf("%s is not set", name)
+	}
+	databaseURL, err := need("DATABASE_URL")
+	if err != nil {
+		return err
+	}
+	amqpURL, err := need("AMQP_URL")
+	if err != nil {
+		return err
+	}
+	providerAt, err := need("PROVIDER_URL")
+	if err != nil {
+		return err
+	}
+
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("the address of the database: %w", err)
+	}
+	defer pool.Close()
+	// No message is taken before the database answers.
+	if err := pool.Ping(ctx); err != nil {
+		return fmt.Errorf("the database does not answer: %w", err)
+	}
+
+	// Two connections to the broker: one for the consumers and one for the
+	// relay, so that a publish that waits does not hold up an acknowledgement.
+	consuming, err := broker.Dial(amqpURL)
+	if err != nil {
+		return fmt.Errorf("connect to the broker: %w", err)
+	}
+	defer func() { _ = consuming.Close() }()
+	publishing, err := broker.Dial(amqpURL)
+	if err != nil {
+		return fmt.Errorf("connect to the broker: %w", err)
+	}
+	defer func() { _ = publishing.Close() }()
+
+	// Every process that uses the broker declares the queues when it starts.
+	setup, err := consuming.Channel()
+	if err != nil {
+		return fmt.Errorf("open an AMQP channel: %w", err)
+	}
+	if err := broker.Declare(setup); err != nil {
+		return err
+	}
+	if err := setup.Close(); err != nil {
+		return fmt.Errorf("close the AMQP channel of the declaration: %w", err)
+	}
+
+	client, err := sender.New(providerAt, sender.Timeout, log)
+	if err != nil {
+		return err
+	}
+	consumers, err := worker.New(consuming, pool, client, cfg, log)
+	if err != nil {
+		return err
+	}
+	outbox, err := relay.New(publishing, relay.Batch, relay.ConfirmWait)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	ended := make(chan error, 2)
+	go func() {
+		if err := outbox.Run(ctx, pool, relay.Idle, log); err != nil {
+			ended <- fmt.Errorf("the relay: %w", err)
+			return
+		}
+		ended <- nil
+	}()
+	go func() {
+		if err := consumers.Run(ctx); err != nil {
+			ended <- fmt.Errorf("the consumers: %w", err)
+			return
+		}
+		ended <- nil
+	}()
+	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
+
+	first := <-ended
+	stop()
+	// The other half gets the time the calls on their way get, and a little
+	// more. A half that is still not back then is left behind: the process
+	// ends, and with it everything it holds.
+	select {
+	case second := <-ended:
+		first = errors.Join(first, second)
+	case <-time.After(cfg.Grace + 2*time.Second):
+		log.Warn("the worker ends although one of its halves has not stopped")
+	}
+	return first
+}
+
+// workerConfig is the worker of the plan, with the two rates from the
+// environment when they are set.
+func workerConfig(getenv func(string) string) (worker.Config, error) {
+	cfg := worker.DefaultConfig()
+	for name, rate := range map[string]*float64{
+		"WORKER_SEND_RATE":  &cfg.SendRate,
+		"WORKER_RETRY_RATE": &cfg.RetryRate,
+	} {
+		text := getenv(name)
+		if text == "" {
+			continue
+		}
+		value, err := strconv.ParseFloat(text, 64)
+		// Written this way round because "NaN" is a number to ParseFloat,
+		// and every comparison with it is false.
+		if err != nil || !(value > 0 && value <= 10000) {
+			return cfg, fmt.Errorf("%s is %q, want calls a second, more than 0", name, text)
+		}
+		*rate = value
+	}
+	return cfg, nil
+}

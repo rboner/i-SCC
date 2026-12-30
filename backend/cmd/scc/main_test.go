@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"strings"
@@ -13,8 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/provider"
 	"github.com/rboner/i-SCC/backend/internal/seed"
+	"github.com/rboner/i-SCC/backend/internal/store"
+	"github.com/rboner/i-SCC/backend/internal/testbroker"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
 )
 
@@ -24,7 +31,7 @@ func env(values map[string]string) func(string) string {
 
 func TestACallItCannotMakeSenseOfIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{
-		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"},
+		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"},
 		{"outage"}, {"outage", "sms"}, {"outage", "sms", "soon"}, {"outage", "sms", "-1"},
 		{"outage", "push", "10"}, {"throttle", "sms", "10", "20"},
 	} {
@@ -397,5 +404,222 @@ func TestTheProviderLetsAnAnswerFinishWhenItStops(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the provider did not stop")
+	}
+}
+
+// stage is what a worker needs around it: a migrated database with one
+// customer who can be reached on both channels, a virtual host of the broker,
+// and a provider without faults on a database of its own.
+type stage struct {
+	t      *testing.T
+	conn   *pgx.Conn     // the database of the application
+	record *pgxpool.Pool // the database of the provider
+	vhost  string
+	env    map[string]string
+}
+
+func newStage(t *testing.T) *stage {
+	t.Helper()
+	ctx := context.Background()
+	database := testdb.New(t)
+	s := &stage{t: t, conn: testdb.Connect(t, database), vhost: testbroker.New(t)}
+	if err := store.Migrate(ctx, s.conn); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"insert into customers (id, last_name, birth_date, language, loyalty_tier, phone, email) values (1, 'Test', '1990-01-01', 'tr', 'standard', '905321110001', 'one@example.com')",
+		"insert into channel_consents (channel, address, allowed) values ('sms', '905321110001', true), ('email', 'one@example.com', true)",
+	} {
+		if _, err := s.conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var err error
+	if s.record, err = pgxpool.New(ctx, testdb.New(t)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.record.Close)
+	if err := provider.CreateSchema(ctx, s.record); err != nil {
+		t.Fatal(err)
+	}
+	web := httptest.NewServer(provider.New(s.record, provider.Config{Limit: 100, RetryAfter: provider.RetryAfterSeconds}))
+	t.Cleanup(web.Close)
+	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL}
+	return s
+}
+
+// work starts the worker and waits until it says that it runs. It returns
+// what the worker writes, what it ends with, and the way to stop it.
+func (s *stage) work() (out *lines, served chan error, stop context.CancelFunc) {
+	s.t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	s.t.Cleanup(stop)
+	out = &lines{}
+	served = make(chan error, 1)
+	go func() { served <- run(ctx, []string{"worker"}, env(s.env), out) }()
+	for deadline := time.Now().Add(20 * time.Second); !strings.Contains(out.String(), "the worker runs"); time.Sleep(20 * time.Millisecond) {
+		select {
+		case err := <-served:
+			s.t.Fatalf("the worker ended before it ran: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatalf("the worker did not say that it runs: %q", out.String())
+		}
+	}
+	return out, served, stop
+}
+
+// approve does the last step of an approval, the only one there is so far:
+// a row and its message for each of the customer's two addresses.
+func (s *stage) approve() (campaign int64) {
+	s.t.Helper()
+	ctx := context.Background()
+	if err := s.conn.QueryRow(ctx, "insert into campaigns (brief, status) values ('brief', 'draft') returning id").Scan(&campaign); err != nil {
+		s.t.Fatal(err)
+	}
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	recipients := []delivery.Recipient{
+		{CustomerID: 1, Channel: "sms", Address: "905321110001", Body: "hello"},
+		{CustomerID: 1, Channel: "email", Address: "one@example.com", Subject: "Offer", Body: "hello"},
+	}
+	if err := delivery.Enqueue(ctx, tx, campaign, recipients, time.Now()); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		s.t.Fatal(err)
+	}
+	return campaign
+}
+
+// The worker as compose runs it, from the approval of a campaign to the
+// record of the provider: the rows and their messages are written in one
+// transaction, the relay publishes the messages, the consumers call the
+// provider, and each row ends as sent, with one accepted request under its
+// id.
+func TestTheWorkerSendsWhatIsApproved(t *testing.T) {
+	ctx := context.Background()
+	s := newStage(t)
+	out, served, stop := s.work()
+	campaign := s.approve()
+
+	sent := 0
+	for deadline := time.Now().Add(20 * time.Second); sent != 2 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if err := s.conn.QueryRow(ctx, "select count(*) from deliveries where campaign_id = $1 and state = 'sent' and attempts = 1", campaign).Scan(&sent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sent != 2 {
+		t.Fatalf("%d of two rows are sent; the worker wrote: %s", sent, out.String())
+	}
+	rows, err := s.conn.Query(ctx, "select id::text from deliveries where campaign_id = $1", campaign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		var accepted, all int
+		if err := s.record.QueryRow(ctx, "select count(*) filter (where result = 'accepted'), count(*) from requests where key = $1", id).Scan(&accepted, &all); err != nil {
+			t.Fatal(err)
+		}
+		if accepted != 1 || all != 1 {
+			t.Errorf("the provider has %d requests under the id %s, %d of them accepted; want one accepted", all, id, accepted)
+		}
+	}
+
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the worker ended with %v, want no error after a stop", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the worker did not stop")
+	}
+}
+
+// When one half of the worker cannot go on, the whole worker ends, with the
+// error of that half, and without waiting for the other one longer than it
+// has to. Here a queue loses its binding, and the relay gets a message back.
+func TestTheWorkerEndsWhenItsRelayCannotGoOn(t *testing.T) {
+	s := newStage(t)
+	out, served, _ := s.work()
+	ch, err := testbroker.Dial(t, s.vhost).Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.QueueUnbind("send.sms", "send.sms", "notifications", nil); err != nil {
+		t.Fatal(err)
+	}
+	s.approve()
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "the relay: ") || !strings.Contains(err.Error(), "send.sms") {
+			t.Errorf("the worker ended with %v, want the error of its relay about the key without a queue", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatalf("the worker did not end; it wrote: %s", out.String())
+	}
+	if said := out.String(); strings.Contains(said, "one of its halves has not stopped") {
+		t.Errorf("the consumers were not stopped when the relay ended: %s", said)
+	}
+}
+
+// What a worker needs and does not have: it says so and ends, and compose
+// starts it again.
+func TestAWorkerThatCannotStart(t *testing.T) {
+	database := testdb.New(t)
+	all := map[string]string{
+		"DATABASE_URL": database,
+		"AMQP_URL":     testbroker.New(t),
+		"PROVIDER_URL": "http://127.0.0.1:1",
+	}
+	with := func(name, value string) func(string) string {
+		changed := map[string]string{}
+		for k, v := range all {
+			changed[k] = v
+		}
+		changed[name] = value
+		return env(changed)
+	}
+	for what, c := range map[string]struct {
+		env  func(string) string
+		says string
+	}{
+		"no database":              {with("DATABASE_URL", ""), "DATABASE_URL is not set"},
+		"no broker":                {with("AMQP_URL", ""), "AMQP_URL is not set"},
+		"no provider":              {with("PROVIDER_URL", ""), "PROVIDER_URL is not set"},
+		"a database that is not":   {with("DATABASE_URL", "postgres://scc:scc@127.0.0.1:1/scc?sslmode=disable&connect_timeout=2"), "the database does not answer"},
+		"a broker that is not":     {with("AMQP_URL", "amqp://guest:guest@127.0.0.1:1/"), "connect to the broker"},
+		"a provider without a URL": {with("PROVIDER_URL", "provider:8080"), "the address of the provider"},
+		"a rate of nothing":        {with("WORKER_SEND_RATE", "0"), "WORKER_SEND_RATE"},
+		"a rate that is no number": {with("WORKER_RETRY_RATE", "NaN"), "WORKER_RETRY_RATE"},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		var out bytes.Buffer
+		err := run(ctx, []string{"worker"}, c.env, &out)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: the worker ended with %v, want an error that says %q", what, err, c.says)
+		}
+	}
+}
+
+// The two rates can be set, and nothing has to be.
+func TestTheRatesOfAWorker(t *testing.T) {
+	cfg, err := workerConfig(env(nil))
+	if err != nil || cfg.SendRate != 65 || cfg.RetryRate != 20 {
+		t.Errorf("without a setting: %v and %v calls a second, %v; want 65 and 20", cfg.SendRate, cfg.RetryRate, err)
+	}
+	cfg, err = workerConfig(env(map[string]string{"WORKER_SEND_RATE": "30", "WORKER_RETRY_RATE": "7.5"}))
+	if err != nil || cfg.SendRate != 30 || cfg.RetryRate != 7.5 {
+		t.Errorf("with both set: %v and %v calls a second, %v", cfg.SendRate, cfg.RetryRate, err)
 	}
 }
