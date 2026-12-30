@@ -603,6 +603,36 @@ func (s *stage) approve() (campaign int64) {
 	return campaign
 }
 
+// A second message to somebody who had one, under a key that is no row here:
+// what a repeat would do that did not keep its key. Every row is right, and
+// the comparison says all the same that the two sides do not agree.
+func TestReconcileSeesAMessageOfNobody(t *testing.T) {
+	ctx := context.Background()
+	s := newStage(t)
+	record := s.record.Config().ConnString()
+	s.env["PROVIDER_RECORD_URL"] = record
+	campaign := s.approve()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.env["PROVIDER_URL"]+"/v1/messages", strings.NewReader(`{"channel": "sms", "address": "905321110001", "text": "hello"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Idempotency-Key", "by-hand")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil || response.StatusCode/100 != 2 {
+		t.Fatalf("the message by hand: %v, %v", response, err)
+	}
+	_ = response.Body.Close()
+	s.work()
+	oldSettle := settleWait
+	t.Cleanup(func() { settleWait = oldSettle })
+	settleWait = 0
+	var out strings.Builder
+	err = run(ctx, []string{"reconcile", fmt.Sprint(campaign)}, env(s.env), &out)
+	if said := out.String(); err == nil || !strings.Contains(err.Error(), "do not agree") || strings.Count(said, "WRONG") != 1 || !strings.Contains(said, `"by-hand" was accepted for an address of the campaign`) || strings.Contains(said, "905321110001") {
+		t.Errorf("%v\n%s", err, said)
+	}
+}
+
 // The worker as compose runs it, from the approval of a campaign to the
 // record of the provider: the rows and their messages are written in one
 // transaction, the relay publishes the messages, the consumers call the
@@ -895,7 +925,7 @@ func TestReconcile(t *testing.T) {
 	endWait, settleWait = oldEnd, oldSettle
 	s.work()
 	said, err := compare()
-	if err != nil || !strings.Contains(said, "planned 2 messages: 2 sent") || strings.Count(said, "  ok ") != 6 || !strings.Contains(said, "for sms: ") {
+	if err != nil || !strings.Contains(said, "planned 2 messages: 2 sent") || strings.Count(said, "  ok ") != 7 || !strings.Contains(said, "for sms: ") {
 		t.Errorf("%v\n%s", err, said)
 	}
 
