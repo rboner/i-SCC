@@ -69,11 +69,14 @@ func start(t *testing.T) *bench {
 
 // call makes a request and returns the status and the body of the answer,
 // which is always JSON.
-func (b *bench) call(method, path, body string) (int, map[string]any) {
+func (b *bench) call(method, path, body string, headers ...string) (int, map[string]any) {
 	b.t.Helper()
 	request, err := http.NewRequest(method, b.url+path, strings.NewReader(body))
 	if err != nil {
 		b.t.Fatal(err)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		request.Header.Set(headers[i], headers[i+1])
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -136,7 +139,10 @@ func TestFromABriefToAnApprovedCampaign(t *testing.T) {
 		t.Errorf("the approval: %v", approval)
 	}
 	again := b.expect("the second click", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
-	if again["already"] != true {
+	// It is told how many messages there are, and no number that nobody kept.
+	channels, _ = again["channels"].(map[string]any)
+	sms, _ = channels["sms"].(map[string]any)
+	if _, said := sms["matched"]; again["already"] != true || sms["sending"] != float64(2) || said || len(channels) != 2 {
 		t.Errorf("the second approval: %v", again)
 	}
 
@@ -166,9 +172,14 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 		{"a body that is not JSON", "POST", "/api/campaigns", `brief`, http.StatusBadRequest},
 		{"a field nobody knows", "POST", "/api/campaigns", `{"brief": "a", "send": true}`, http.StatusBadRequest},
 		{"two values in one body", "POST", "/api/campaigns", `{"brief": "a"} {"brief": "b"}`, http.StatusBadRequest},
+		{"a brace too many", "POST", "/api/campaigns", `{"brief": "a"}}`, http.StatusBadRequest},
+		{"a value and then something else", "POST", "/api/campaigns", `{"brief": "a"}] junk`, http.StatusBadRequest},
+		{"a value and then too many spaces", "POST", "/api/campaigns", `{"brief": "a"}` + strings.Repeat(" ", api.MaxBody), http.StatusBadRequest},
 		{"no body", "POST", "/api/campaigns/1/approve", ``, http.StatusBadRequest},
 		{"a body that is too long", "POST", "/api/campaigns", `{"brief": "` + strings.Repeat("a", api.MaxBody) + `"}`, http.StatusBadRequest},
 		{"no brief", "POST", "/api/campaigns", `{"brief": " "}`, http.StatusUnprocessableEntity},
+		{"a brief with a NUL", "POST", "/api/campaigns", `{"brief": "a\u0000b"}`, http.StatusUnprocessableEntity},
+		{"a condition whose id holds a NUL", "PUT", "/api/campaigns/1/segment", `{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c\u0000", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms"]}`, http.StatusUnprocessableEntity},
 		{"a campaign that does not exist", "GET", "/api/campaigns/999", ``, http.StatusNotFound},
 		{"an id that is none", "GET", "/api/campaigns/first", ``, http.StatusNotFound},
 		{"an id below one", "PUT", "/api/campaigns/0/segment", rule, http.StatusNotFound},
@@ -203,6 +214,55 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 	}
 	if left != 0 {
 		t.Errorf("the refused requests left %d campaigns, rows or messages behind", left)
+	}
+}
+
+// A page of another site, open in a browser on the machine the API runs on,
+// can send a POST without asking first. The browser says where a request
+// comes from, and the API takes none that changes something from elsewhere.
+func TestARequestFromAnotherSiteIsRefused(t *testing.T) {
+	b := start(t)
+	b.expect("a campaign", "POST", "/api/campaigns", `{"brief": "a brief"}`, http.StatusCreated)
+	b.expect("the rule", "PUT", "/api/campaigns/1/segment", rule, http.StatusOK)
+	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
+	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
+
+	for _, c := range []struct {
+		what, method, path, body string
+		headers                  []string
+	}{
+		{"a new campaign", "POST", "/api/campaigns", `{"brief": "from another site"}`, []string{"Sec-Fetch-Site", "cross-site", "Content-Type", "text/plain"}},
+		{"an approval", "POST", "/api/campaigns/1/approve", `{"everyone": true}`, []string{"Sec-Fetch-Site", "cross-site", "Content-Type", "text/plain"}},
+		{"an approval from a page on another port of this machine", "POST", "/api/campaigns/1/approve", `{}`, []string{"Sec-Fetch-Site", "same-site"}},
+		{"an approval from a browser that only names the site", "POST", "/api/campaigns/1/approve", `{}`, []string{"Origin", "https://elsewhere.example"}},
+		{"a rule", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"]}`, []string{"Sec-Fetch-Site", "cross-site"}},
+	} {
+		status, answer := b.call(c.method, c.path, c.body, c.headers...)
+		if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" {
+			t.Errorf("%s from another site: status %d with %v, want 403 and a word about it", c.what, status, answer)
+		}
+	}
+	var left int
+	err := b.db.QueryRow(context.Background(),
+		`select (select count(*) from campaigns) - 1 + (select count(*) from campaigns where status <> 'draft')
+		      + (select count(*) from segment_versions) - 1 + (select count(*) from deliveries)`).Scan(&left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Errorf("the refused requests changed %d things", left)
+	}
+
+	// Reading changes nothing and is not refused; neither is the page of
+	// the API's own address, nor a program that is no browser.
+	if status, _ := b.call("GET", "/api/campaigns/1", "", "Sec-Fetch-Site", "cross-site"); status != http.StatusOK {
+		t.Errorf("reading from another site: status %d, want 200", status)
+	}
+	if status, _ := b.call("POST", "/api/campaigns", `{"brief": "a second"}`, "Origin", b.url); status != http.StatusCreated {
+		t.Errorf("a new campaign from the address of the API itself: status %d, want 201", status)
+	}
+	if status, _ := b.call("POST", "/api/campaigns/1/approve", `{}`, "Sec-Fetch-Site", "same-origin"); status != http.StatusOK {
+		t.Errorf("an approval from the address of the API itself: status %d, want 200", status)
 	}
 }
 

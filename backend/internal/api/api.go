@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -45,7 +46,18 @@ func New(db DB, ready func(context.Context) error, log *slog.Logger) http.Handle
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", s.approve)
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
-	return mux
+
+	// The port is open to the browser of this machine, and so to every page
+	// that browser shows: a page of another site could send a POST here, and
+	// approve a campaign, without asking first. A browser marks such a
+	// request as coming from another site, and those are refused. A program
+	// that is no browser sends no mark and is not held up, and neither is a
+	// request that only reads.
+	guard := http.NewCrossOriginProtection()
+	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusForbidden, map[string]string{"error": "a request that a page of another site sends is not taken"})
+	}))
+	return guard.Handler(mux)
 }
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
@@ -164,8 +176,9 @@ func (s *Server) id(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// decode reads the body of a request as JSON into v. A body that is not
-// JSON, has a field v does not have, or is too long is a 400.
+// decode reads the body of a request as JSON into v. A body that is not one
+// JSON value and nothing else, has a field v does not have, or is too long
+// is a 400.
 func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBody))
 	decoder.DisallowUnknownFields()
@@ -173,8 +186,10 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		answer(w, http.StatusBadRequest, map[string]string{"error": "the body of the request cannot be read: " + err.Error()})
 		return false
 	}
-	if decoder.More() {
-		answer(w, http.StatusBadRequest, map[string]string{"error": "the body of the request holds more than one value"})
+	// Only the end of the body may follow. More says nothing about that: it
+	// is false before a brace or a bracket too, and when reading fails.
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		answer(w, http.StatusBadRequest, map[string]string{"error": "the body of the request holds more than one JSON value"})
 		return false
 	}
 	return true
