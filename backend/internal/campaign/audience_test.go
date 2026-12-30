@@ -218,8 +218,8 @@ func TestTheSameEditKeepsTheTexts(t *testing.T) {
 	put(both)
 	texts(t, conn, id)
 	put([]string{broker.SMS})
-	if n := count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is not null", id); n != 1 {
-		t.Error("only a channel changed, and the SMS text is no longer the campaign's")
+	if c := look(t, conn, id, now).Texts[broker.SMS].Current; c == nil || c.Stale {
+		t.Errorf("only a channel changed, and the SMS text is %+v, want one for this rule", c)
 	}
 }
 
