@@ -2,6 +2,7 @@ package audience
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -46,17 +47,24 @@ func Edited(before, after segment.Segment, phrases []Phrase) segment.Segment {
 	}
 	for i, c := range out.Conditions {
 		was, known := old[c.ID]
-		if known && same(was, c) || !known && !named[c.ID] {
+		if known && same(was, c) {
 			continue
 		}
-		id := c.ID
+		free := !known && !named[c.ID]
+		id, again := c.ID, false
 		if before.Rule != nil {
-			// The id this condition got the last time it was sent.
-			at := slices.IndexFunc(before.Rule.Conditions, func(b segment.Condition) bool { return same(b, c) && !used[b.ID] && !named[b.ID] })
+			// The id this condition got the last time it was sent. An id
+			// that nothing has is changed for that reason only.
+			at := slices.IndexFunc(before.Rule.Conditions, func(b segment.Condition) bool {
+				return same(b, c) && !used[b.ID] && !named[b.ID] && (!free || strings.TrimRight(b.ID, "'") == c.ID)
+			})
 			if at >= 0 {
-				id = before.Rule.Conditions[at].ID
+				id, again = before.Rule.Conditions[at].ID, true
 				taken[id] = false
 			}
+		}
+		if free && !again {
+			continue
 		}
 		for taken[id] {
 			id += "'"

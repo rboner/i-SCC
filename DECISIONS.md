@@ -627,6 +627,18 @@ The two reviewers of this change found that it had let more through than it shou
 
 Broken on purpose, each once, and a test failed for that reason: 34 guards, three of them only after a test was added. The filter was tried with a broker that confirms two messages at once: the old one fails, the new one passes.
 
+The AI review of the fixes found four more places where they let too much through, and named a fifth that it could not check. Each was a test that failed first:
+
+- A misquoted open phrase of one word was the same as any word that has half of its letters in a row. "VIB'lere" and "üyelere" do, by their ending. Now it may differ by one letter, or one in four.
+- An edit under an id that no phrase names, sent again, got the old id back, so the rule was another one again.
+- "Pazar" stood in "pazartesi" and "cuma" in "cumartesi", so a wrong last day was not told. The same held for "ocak 3" in "ocak 31".
+- Of two phrases for everyone one could still be exchanged for another phrase. One that was quoted right now has to come back with its words, or go.
+- A condition that the rule language refuses and that no phrase asked for: a correction that answered both mistakes was thrown away, and the brief counted as one without an answer.
+
+One run of `make check` failed on the way, in a test of the relay that waited one second for a message the broker had held back, while an image was being built on the same machine. Eight runs of that test on a busy machine did not show it again, so the cause is likely and not proven. It waits ten seconds now; that the message does not come too early is another check, and is as it was.
+
+Twelve guards of these were broken on purpose, and a test failed for each. Not changed: an offer that has a number from the brief and other words that are not in it, such as "%20 indirim ve ücretsiz kargo", gets no warning. The words of a discount are not compared, because a model may say "indirim" for "indirimli fiyat"; the README names it.
+
 ### 2026-12-30 Numbers: the progress of a campaign, metrics and reconcile
 
 `GET /api/campaigns/{id}/progress`, `/metrics` on the API and on each worker, and `make reconcile`: the second part of day 4 of the plan, section 12. Choices, each open to change:
