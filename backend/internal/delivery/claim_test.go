@@ -11,7 +11,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/broker"
 )
 
-// The two numbers of docs/delivery-states.md. The tests below use the
+// The two numbers of docs/delivery-states.md. The other tests use the
 // constants, so without this a changed number would pass them all.
 func TestTheLeaseAndTheNumberOfCalls(t *testing.T) {
 	if Lease != 20*time.Second {
