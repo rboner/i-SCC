@@ -1,0 +1,117 @@
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { ChannelProgress, Progress } from '../api';
+import { Tracking } from './Tracking';
+
+const channel = (rest: Partial<ChannelProgress>): ChannelProgress => ({
+  planned: 10,
+  states: { sent: 4, queued: 6 },
+  per_second: 1.5,
+  failing: 0,
+  maybe_delivered: 0,
+  oldest_due_seconds: 0,
+  ...rest,
+});
+const progress = (status: Progress['status'], sms: Partial<ChannelProgress>): Progress => ({
+  id: 1,
+  status,
+  at: '2026-12-30T10:00:00Z',
+  channels: { sms: channel(sms) },
+});
+
+let answers: (() => Promise<Response>)[];
+const asked = vi.fn();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  asked.mockClear();
+  vi.stubGlobal('fetch', () => {
+    asked();
+    const next = answers.shift();
+    return next ? next() : new Promise<Response>(() => undefined);
+  });
+});
+afterEach(() => vi.useRealTimers());
+
+const says = (p: Progress) => () => Promise.resolve(Response.json(p));
+const lost = () => Promise.reject(new TypeError('no connection'));
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+it('asks every second, and stops when the campaign has ended', async () => {
+  const onEnd = vi.fn(() => Promise.resolve());
+  answers = [says(progress('sending', {})), says(progress('completed', { states: { sent: 9, failed: 1 } }))];
+  render(<Tracking id={1} focus={false} onEnd={onEnd} />);
+  await pass(0);
+  expect(screen.getByRole('progressbar', { name: 'SMS gönderimi' })).toHaveAttribute('aria-valuenow', '4');
+  expect(onEnd).not.toHaveBeenCalled();
+  await pass(1000);
+  expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
+  expect(screen.getByText('1 kabul edilmedi')).toBeInTheDocument();
+  expect(onEnd).toHaveBeenCalledTimes(1);
+  await pass(10_000);
+  expect(asked).toHaveBeenCalledTimes(2);
+});
+
+it('goes on asking, less often, while there is something that can be sent again', async () => {
+  const onEnd = vi.fn(() => Promise.resolve());
+  const dead = progress('completed', { states: { sent: 8, dead: 2 } });
+  answers = [
+    says(dead),
+    says(dead),
+    says(progress('sending', { states: { sent: 8, queued: 2 } })),
+    says(progress('completed', { states: { sent: 10 } })),
+  ];
+  render(<Tracking id={1} focus={false} onEnd={onEnd} />);
+  await pass(0);
+  expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
+  await pass(4999);
+  expect(asked).toHaveBeenCalledTimes(1);
+  await pass(1);
+  expect(asked).toHaveBeenCalledTimes(2);
+  expect(onEnd).toHaveBeenCalledTimes(1);
+  await pass(5000);
+  expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+  await pass(1000);
+  expect(onEnd).toHaveBeenCalledTimes(2);
+  await pass(20_000);
+  expect(asked).toHaveBeenCalledTimes(4);
+});
+
+it('does not ask again before it has an answer', async () => {
+  answers = [];
+  render(<Tracking id={1} focus={false} onEnd={() => Promise.resolve()} />);
+  await pass(10_000);
+  expect(asked).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the numbers when the connection is lost, says of when they are, and goes on', async () => {
+  answers = [says(progress('sending', {})), lost, says(progress('sending', { states: { sent: 7, queued: 3 } }))];
+  render(<Tracking id={1} focus={false} onEnd={() => Promise.resolve()} />);
+  await pass(1000);
+  expect(screen.getByRole('alert')).toHaveTextContent(/Sunucuya ulaşılamıyor.*saatinden/);
+  expect(screen.getByText('4 gönderildi')).toBeInTheDocument();
+  await pass(1000);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByText('7 gönderildi')).toBeInTheDocument();
+});
+
+it('says in words what the provider does', async () => {
+  answers = [
+    says(
+      progress('sending', {
+        paused_until: '2026-12-30T10:00:12Z',
+        failing: 3,
+        states: { sent: 1, dead: 2, queued: 7 },
+        maybe_delivered: 2,
+      }),
+    ),
+  ];
+  render(<Tracking id={1} focus={false} onEnd={() => Promise.resolve()} />);
+  await pass(0);
+  expect(screen.getByText('Sağlayıcı ara verilmesini istedi, 12 saniye sonra sürecek.')).toBeInTheDocument();
+  expect(screen.getByText(/son on saniyede 3 mesaja hata verdi/)).toBeInTheDocument();
+  expect(screen.getByText('2 altı denemede gitmedi')).toBeInTheDocument();
+  expect(screen.getByText(/make dlq-redrive CAMPAIGN=1/)).toBeInTheDocument();
+  expect(screen.getByText(/2 mesajda sağlayıcının cevabı kayboldu/)).toBeInTheDocument();
+});
