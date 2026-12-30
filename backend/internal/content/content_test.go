@@ -138,7 +138,7 @@ func TestTidy(t *testing.T) {
 
 // A text against its offer, in both directions. Neither stops the text.
 func TestCompare(t *testing.T) {
-	offer := audience.Offer{Discount: "%20 indirim", Code: "kis-20", Ends: "31 Aralık"}
+	offer := audience.Offer{Discount: "%20 indirim", Code: "kis-20"}
 	for text, want := range map[string][]string{
 		"%20 indirim, kod kis-20":             nil,
 		"yüzde 20 indirim için KIS-20":        nil,
@@ -162,6 +162,69 @@ func TestCompare(t *testing.T) {
 	}
 	if got := Compare(mail("%20 indirim", "Kod: kis-20"), offer); len(got) != 0 {
 		t.Errorf("an e-mail with its offer in two places: %+v", got)
+	}
+}
+
+// The last day, an offer without a number, and a number to call.
+func TestCompareWhatHasNoValue(t *testing.T) {
+	until, free, sunday := audience.Offer{Ends: "10 Ocak"}, audience.Offer{Discount: "ücretsiz kargo"}, audience.Offer{Ends: "pazar günü"}
+	for _, c := range []struct {
+		text  string
+		offer audience.Offer
+		want  []string
+	}{
+		{"Son gün 10 Ocak.", until, nil},
+		{"10 OCAK'a kadar", until, nil},
+		{"10.01.2027 gününe kadar", until, nil},
+		{"10/1 son gün", until, nil},
+		{"Son gün 20 Ocak.", until, []string{NotOffered + " 20 Ocak", OfferLeft + " 10 Ocak"}},
+		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 10 Ocak"}},
+		{"1.500 TL ve 3.5 puan", audience.Offer{Discount: "1.500 TL"}, nil},
+		{"3 Ağustos'ta görüşelim", audience.Offer{}, []string{NotOffered + " 3 Ağustos"}},
+		{"Ücretsiz kargoyla gelir", free, nil},
+		{"Kapınıza gelir", free, []string{OfferLeft + " ücretsiz kargo"}},
+		{"Pazar gününe kadar", sunday, nil},
+		{"Pazartesi gününe kadar", sunday, []string{OfferLeft + " pazar günü"}},
+		{"Bizi arayın: 0850 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"+90 (532) 111-22-33 ya da 05321112233", audience.Offer{}, []string{PhoneInIt + " +90 (532) 111-22-33", PhoneInIt + " 05321112233"}},
+		{"Kodunuz 12345678", audience.Offer{}, nil},
+	} {
+		var got []string
+		for _, w := range Compare(sms(c.text), c.offer) {
+			got = append(got, w.Code+" "+w.Value)
+			if !strings.Contains(w.Text, w.Value) {
+				t.Errorf("%q: the words %q do not name %q", c.text, w.Text, w.Value)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
+// A name is data of a customer, and no part of a text that was checked.
+func TestANameBreaksNoLine(t *testing.T) {
+	name := "Eve\r\nBcc: x@example.com\u2028\t son"
+	subject, body := Render(mail("{{first_name}}, size özel", "Merhaba {{first_name}}"), name)
+	if subject != "Eve Bcc: x@example.com son, size özel" || !strings.HasPrefix(body, "Merhaba Eve Bcc: x@example.com son\n") {
+		t.Errorf("%q, %q", subject, body)
+	}
+	if got := Longest([]string{name}); got != len([]rune("Eve Bcc: x@example.com son")) {
+		t.Errorf("the name is counted with %d letters", got)
+	}
+}
+
+// An SMS is charged by who gets it: one letter outside of the alphabet of GSM
+// in a name halves the room.
+func TestMostParts(t *testing.T) {
+	text := sms(strings.Repeat("a", 100) + " " + FirstName)
+	for _, c := range []struct {
+		names []string
+		want  int
+	}{{[]string{"Can"}, 1}, {[]string{"Can", "Şükrü", "Ali"}, 2}, {[]string{"Can", ""}, 3}, {nil, 3}} {
+		if got := MostParts(text, c.names); got != c.want {
+			t.Errorf("for %q: %d parts, want %d", c.names, got, c.want)
+		}
 	}
 }
 

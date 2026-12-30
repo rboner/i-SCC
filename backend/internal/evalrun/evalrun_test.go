@@ -211,6 +211,8 @@ func TestATextIsJudged(t *testing.T) {
 	}{
 		"all of it":           {text("Montlarda %20 indirim, kod KIS20, 31 Aralık'a kadar."), nil},
 		"no last day":         {text("Montlarda %20 indirim, kod KIS20."), []string{"does not say 31 Aralık"}},
+		"another last day":    {text("Montlarda %20 indirim, kod KIS20, son gün 3 Ocak."), []string{"does not say 31 Aralık", "says 3 Ocak"}},
+		"a number to call":    {text("Montlarda %20 indirim, kod KIS20, 31 Aralık'a kadar. Tel: 0850 123 45 67"), []string{"has the telephone number 0850 123 45 67"}},
 		"another discount":    {text("Montlarda %30 indirim, kod KIS20, 31 Aralık'a kadar."), []string{"does not say %20", "says %30"}},
 		"no code":             {text("Montlarda %20 indirim, 31 Aralık'a kadar."), []string{"does not say KIS20"}},
 		"in the subject only": {writer.Result{Outcome: writer.Ready, Text: content.Text{Subject: "%20, KIS20, son gün 31 Aralık", Body: "Merhaba"}}, nil},

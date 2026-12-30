@@ -66,7 +66,7 @@ func Tidy(t Text) Text {
 // Render returns the subject and the body as one customer gets them. name is
 // the first name to use, or empty for the neutral one.
 func Render(t Text, name string) (subject, body string) {
-	if name = strings.TrimSpace(norm.NFC.String(name)); name == "" {
+	if name = called(name); name == "" {
 		name = Neutral
 	}
 	subject, body = strings.ReplaceAll(t.Subject, FirstName, name), strings.ReplaceAll(t.Body, FirstName, name)
@@ -74,6 +74,13 @@ func Render(t Text, name string) (subject, body string) {
 		return "", body + OptOut
 	}
 	return subject, body + Store
+}
+
+// called is a first name as it stands in a message. It comes from the data of
+// a customer and not from a text that was checked, so nothing of it may break
+// a line: in the subject of an e-mail that would begin another header.
+func called(name string) string {
+	return strings.Join(strings.FieldsFunc(norm.NFC.String(name), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }
 
 // Budget is how many letters a writer has for the body of an SMS, or for the
@@ -91,7 +98,7 @@ func Budget(channel string) int {
 func Longest(names []string) int {
 	longest := utf8.RuneCountInString(Neutral)
 	for _, name := range names {
-		longest = max(longest, utf8.RuneCountInString(strings.TrimSpace(norm.NFC.String(name))))
+		longest = max(longest, utf8.RuneCountInString(called(name)))
 	}
 	return longest
 }
@@ -235,24 +242,74 @@ type Warning struct {
 const (
 	NotOffered = "not_in_offer"
 	OfferLeft  = "offer_not_in_text"
+	PhoneInIt  = "phone_number"
 )
 
-// Compare holds a text against the offer: a percentage, an amount or a code
-// that stands in one of them only.
+// phone is a number that somebody could call: ten digits or more, in groups
+// or in one piece. An amount and a code are shorter.
+var phone = regexp.MustCompile(`\+?\(?\d(?:[ ()./-]{0,2}\d){9,}`)
+
+// Compare holds a text against the offer: a percentage, an amount, a code or
+// a day that stands in one of them only, and an offer without a number that
+// the text does not mention. A telephone number belongs to no offer. A text
+// may have one, and a person has to have seen it: a brief can ask for one
+// that is not the shop's.
 func Compare(t Text, offer audience.Offer) []Warning {
 	out := []Warning{}
-	said, offered := audience.OfferValues(audience.Offer{Discount: t.Subject + " . " + t.Body}), audience.OfferValues(offer)
+	text := t.Subject + " . " + t.Body
+	for _, number := range phone.FindAllString(text, -1) {
+		out = append(out, Warning{PhoneInIt, number, fmt.Sprintf("Metinde telefon numarası var: %s", number)})
+	}
+	text = phone.ReplaceAllString(text, " ")
+	said, offered := audience.OfferValues(audience.Offer{Discount: text}), audience.OfferValues(offer)
 	for _, v := range said {
 		if !audience.Holds(offered, v) {
 			out = append(out, Warning{NotOffered, v, fmt.Sprintf("Metinde var ama teklifte yok: %s", v)})
 		}
 	}
 	for _, v := range offered {
-		if !audience.Holds(said, v) && !audience.StandsIn(t.Subject+" . "+t.Body, v) {
-			out = append(out, Warning{OfferLeft, v, fmt.Sprintf("Teklifte var ama metinde yok: %s", v)})
+		if !audience.Holds(said, v) && !audience.StandsIn(text, v) {
+			out = append(out, left(v))
 		}
 	}
+	saidDays, offeredDays := audience.Days(text), audience.Days(offer.Discount+" . "+offer.Ends)
+	for _, day := range saidDays {
+		if !slices.Contains(offeredDays, day) {
+			out = append(out, Warning{NotOffered, audience.Day(day), fmt.Sprintf("Metinde var ama teklifte yok: %s", audience.Day(day))})
+		}
+	}
+	for _, day := range offeredDays {
+		if !slices.Contains(saidDays, day) {
+			out = append(out, left(audience.Day(day)))
+		}
+	}
+	// What has no value to compare is looked for by its words.
+	if offer.Ends != "" && len(audience.Days(offer.Ends)) == 0 && !audience.Mentioned(text, offer.Ends) {
+		out = append(out, left(offer.Ends))
+	}
+	if offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: offer.Discount})) == 0 && !audience.Mentioned(text, offer.Discount) {
+		out = append(out, left(offer.Discount))
+	}
 	return out
+}
+
+func left(value string) Warning {
+	return Warning{OfferLeft, value, fmt.Sprintf("Teklifte var ama metinde yok: %s", value)}
+}
+
+// MostParts returns how many messages the longest SMS of a text is charged
+// as, for the people it goes to: names has the name of each, empty for the
+// neutral one. Without anybody it is the neutral one that is counted.
+func MostParts(t Text, names []string) int {
+	if len(names) == 0 {
+		names = []string{""}
+	}
+	most := 0
+	for _, name := range names {
+		_, body := Render(t, name)
+		most = max(most, Parts(body))
+	}
+	return most
 }
 
 // Parts returns how many messages an SMS is charged as. A text that fits the

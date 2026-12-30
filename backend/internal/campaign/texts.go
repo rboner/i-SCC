@@ -102,9 +102,8 @@ func (t TextView) against(offer audience.Offer, now time.Time) TextView {
 		return t
 	}
 	t.Warnings = content.Compare(text, offer)
-	if t.Channel == broker.SMS {
-		_, body := content.Render(text, "")
-		t.Parts = content.Parts(body)
+	if t.Channel == broker.SMS && t.Parts == 0 {
+		t.Parts = content.MostParts(text, nil) // a text from before this was stored
 	}
 	return t
 }
@@ -234,8 +233,7 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 	if out.Body != "" {
 		out.Warnings = content.Compare(result.Text, w.order.Offer)
 		if w.channel == broker.SMS {
-			_, body := content.Render(result.Text, "")
-			out.Parts = content.Parts(body)
+			out.Parts = content.MostParts(result.Text, w.names)
 		}
 	}
 
@@ -264,8 +262,8 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 			state = TextReady
 		}
 		tag, err := tx.Exec(closing,
-			`update content_versions set status = $2, subject = case when channel = 'email' then nullif($3, '') end, body = nullif($4, ''), problems = $5
-			 where id = $1 and status = 'generating'`, w.version, state, out.Subject, out.Body, problems)
+			`update content_versions set status = $2, subject = case when channel = 'email' then nullif($3, '') end, body = nullif($4, ''), problems = $5, parts = nullif($6, 0)
+			 where id = $1 and status = 'generating'`, w.version, state, out.Subject, out.Body, problems, out.Parts)
 		if err != nil {
 			return fmt.Errorf("close the %s text of campaign %d: %w", w.channel, w.id, err)
 		}

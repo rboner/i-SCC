@@ -1,6 +1,7 @@
 package audience
 
 import (
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -67,6 +68,50 @@ func amount(whole, decimals string) string {
 		return whole + "." + decimals
 	}
 	return whole
+}
+
+// months are the names of the months, spelled as a text is looked at here.
+var months = strings.Fields(plain("ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık"))
+
+// A day of a month: "10 Ocak", "10 Ocak'a kadar", "10.01.2027", "10.01" and
+// "10/1". "3.5" is a number: with a point and without a year the month has two
+// digits.
+var (
+	namedDay    = regexp.MustCompile(`(?i)(?:^|[^\d.,])(\d{1,2}) (` + strings.Join(months, "|") + `)`)
+	numberedDay = regexp.MustCompile(`(?:^|[^\d.,/])(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.\d{2,4}|\.(0[1-9]|1[0-2]))(?:$|[^\d])`)
+)
+
+// Days returns the days of a month that a text names, each once and in one
+// form: the number of the day and of the month, "10.1".
+func Days(text string) []string {
+	var out []string
+	add := func(day, month int) {
+		if value := fmt.Sprintf("%d.%d", day, month); day >= 1 && day <= 31 && month >= 1 && month <= 12 && !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	looked := plain(text)
+	for _, m := range namedDay.FindAllStringSubmatch(looked, -1) {
+		day, _ := strconv.Atoi(m[1])
+		add(day, slices.Index(months, strings.ToLower(m[2]))+1)
+	}
+	for _, m := range numberedDay.FindAllStringSubmatch(looked, -1) {
+		day, _ := strconv.Atoi(m[1])
+		month, _ := strconv.Atoi(m[2] + m[3] + m[4]) // only one of the three forms is there
+		add(day, month)
+	}
+	return out
+}
+
+// Day writes a day that Days returned for a person.
+func Day(value string) string {
+	day, month, _ := strings.Cut(value, ".")
+	names := []string{"Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"}
+	n, err := strconv.Atoi(month)
+	if err != nil || n < 1 || n > len(names) {
+		return value
+	}
+	return day + " " + names[n-1]
 }
 
 // offers returns the values in a text that can belong to an offer, each in
