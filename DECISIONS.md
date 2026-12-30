@@ -558,7 +558,7 @@ Not in this step: the recorded answers of the real Claude, the page, and a text 
 - The eval runs in a database of its own on the server of the application and removes it. It asks the model past the stored answers: three readings of one stored answer would be one.
 - The rule is not compared with the one written by hand. The people are, and a rule that finds the right ones by another way is listed for somebody to read.
 - The right words with the wrong verdict have a column of their own and are not right. The plan has three columns. Either verdict stops the campaign, but the marketer is told the wrong reason.
-- "No rule and nothing marked" is counted under other failures, next to refusals and unusable answers.
+- "No rule and nothing marked" is counted under other failures, next to refusals and unusable answers, when the brief can be answered. For a brief that has to be marked it is a mark that was missed.
 - The cases are checked before a call is paid for, with the rules one step away from theirs. That check was a test and is a function now, so that the three briefs that are kept apart go through it too: `make eval-cases APART=...`, which asks no model.
 - A run ends at 10 US dollars. The plan sets the limit after the first real run; until then this is a guess on the safe side. A call counts for a little more than it costs, and a model that is not in the list of prices for the dearest one.
 - When the API fails, a reading is begun again twice, after 20 and 40 seconds. After that the run ends and reports the briefs it has. Every answer is on the disk before the next question.
@@ -566,7 +566,18 @@ Not in this step: the recorded answers of the real Claude, the page, and a text 
 - Results of the mock are ignored by git. Those of Claude are committed, good or bad.
 - `make` takes the key out of the environment of everything it starts, so `make eval` finds it only in `.env`.
 
-Broken on purpose, each once, and a test failed for that reason: 78 guards. Two tests were missing at first: that a brief whose mark was missed gets no text, and that a twin does not count as one of the ten.
+Broken on purpose, each once, and a test failed for that reason: 92 guards, 14 of them after the review. Two tests were missing at first: that a brief whose mark was missed gets no text, and that a twin does not count as one of the ten.
+
+The two reviewers found six blocking faults, two of them the same. What was wrong and is changed:
+
+- A run that reached its limit broke off the calls of the other briefs. They are paid for, so they end now, and no new one is made. `docs/eval.md` had promised that already. The test of the limit measured one brief at a time and could not see it.
+- A call had no time limit, so an API that takes a request and then says nothing would have held the run for ever. A reading and a text have three minutes each.
+- A call whose answer broke off counted for what had been told of it until then. It counts for the most it can have cost, so that "at most" in the report is true for the prices it names.
+- When the run ended between the readings and the texts, the report blamed the readings for the missing texts.
+- "The same in all three" did not look at the customers when a phrase was marked.
+- "Kargo bedava" was counted as said, whatever the text said. The code compares numbers and codes; for other words the report says that a person has to look.
+
+Of what was only advised: a reading with other channels than the case is listed; the sheet for a person has the message with a name and with what the system adds; and a run is compared with the last whole one.
 
 Not in this step: a run with Claude, the three briefs that are kept apart, and answers of Claude that are kept for the tests.
 

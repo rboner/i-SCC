@@ -28,8 +28,8 @@ Ten briefs and four twins, in `backend/internal/eval/briefs`, against 25 custome
 - A brief that can be answered is right when the rule selects exactly the customers who were picked by hand and no phrase about the audience is marked without need.
 - A brief with a part that cannot be a rule is right when those words are marked, with the right verdict. The mark may be a little longer than the words and not go beyond the stretch that the brief's file names.
 - A twin is a marked brief with only those words replaced by words that can be used. It has to pass without a mark. The two are counted as a pair.
-- Warnings are counted and are no mistakes.
-- A text is compared with the offer that is written down in the brief's file, and not with the offer the model read.
+- Warnings are counted and are no mistakes. Neither is a reading with other channels than the brief names; the report lists it.
+- A text is compared with the offer that is written down in the brief's file, and not with the offer the model read. The code compares numbers, codes and the last day. An offer in other words, such as free shipping, is for a person to find.
 
 The rule is not compared word by word: two rules can mean the same. When another rule selects the right people, the report lists it for somebody to read.
 
