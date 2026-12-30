@@ -421,6 +421,9 @@ func asInvalid(problems []content.Problem) error {
 	}
 	wrong := &Invalid{}
 	for _, p := range problems {
+		if p.Example != "" {
+			p.Text += " En uzun örnek: " + p.Example
+		}
 		wrong.Problems = append(wrong.Problems, p.Text)
 	}
 	return wrong
@@ -579,11 +582,11 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		                              where d.campaign_id = c.id group by d.channel, d.state) by_state
 		                        group by by_state.channel) by_channel), '{}'),
 		        (select jsonb_agg(jsonb_build_object('channel', t.channel, 'version', t.id, 'status', t.status, 'origin', t.origin,
-		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current) order by t.id)
+		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems) order by t.status = 'generating', t.id)
 		         from (select v.*, coalesce(v.id in (c.current_sms_content_version_id, c.current_email_content_version_id), false) as current,
 		                      row_number() over (partition by v.channel order by v.id desc) as age
 		               from content_versions v where v.campaign_id = c.id) t
-		         where t.current or t.age = 1)
+		         where t.current or t.age = 1 or t.status = 'generating')
 		 from campaigns c
 		 left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1`, id).
 		Scan(&s.Brief, &s.Status, &version, &rule, &criteria, &offer, &warnings, &s.Channels, &approved, &s.Deliveries, &texts)

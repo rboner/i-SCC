@@ -96,6 +96,9 @@ type Result struct {
 // gets what there is to see on the way; it must not wait for anybody.
 // record gets every call, at most three.
 //
+// An error means that the API could not be asked. When that happened to the
+// correction, the first text comes with the error: it is better than none.
+//
 // names has the name each recipient is greeted with, for the length. They
 // are not sent to the model.
 func Write(ctx context.Context, m llm.Model, cfg Config, o Order, names []string, show func(Event), record func(llm.Call)) (Result, error) {
@@ -157,7 +160,7 @@ func Write(ctx context.Context, m llm.Model, cfg Config, o Order, names []string
 	show(Event{Kind: Repair, Reasons: reasons})
 	ended, err = ask(repairQuestion(o, raw, problems))
 	if err != nil {
-		return Result{}, err
+		return first, err
 	}
 	switch {
 	case ended != (llm.Ended{}):
@@ -218,7 +221,9 @@ func PromptVersion() string {
 		if err != nil {
 			panic(err) // maps of strings always encode
 		}
-		parts = append(parts, string(schema), Question(Order{Channel: channel}), repairQuestion(Order{Channel: channel}, "", nil))
+		// With something in every place, so that the words around it count.
+		full := Order{Channel: channel, Audience: "a", Offer: audience.Offer{Discount: "b", Code: "c", Ends: "d"}, About: []string{"e"}, Tone: []string{"f"}}
+		parts = append(parts, string(schema), Question(full), repairQuestion(full, "g", []content.Problem{{Text: "h"}}))
 	}
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:])[:12]

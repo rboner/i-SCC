@@ -40,8 +40,8 @@ const (
 type ChannelTexts struct {
 	// Current is the text the campaign would send, and nil when it has none.
 	Current *TextView `json:"current"`
-	// Last is the newest text when that is another one: it is being written,
-	// or it failed, or it came too late.
+	// Last is another text that a person has to know of: one that is being
+	// written, or the newest one, which failed or came too late.
 	Last *TextView `json:"last"`
 }
 
@@ -88,7 +88,7 @@ func addTexts(s *Status, raw []byte, offer audience.Offer, now time.Time) error 
 // against fills in what follows from a text and is not stored with it.
 func (t TextView) against(offer audience.Offer, now time.Time) TextView {
 	text := content.Text{Channel: t.Channel, Subject: t.Subject, Body: t.Body}
-	t.Problems, t.Warnings = []content.Problem{}, []content.Warning{}
+	t.Warnings = []content.Warning{}
 	if t.Status == Generating {
 		if now.Sub(t.MadeAt) > Abandoned {
 			t.Status = TextFailed
@@ -97,9 +97,6 @@ func (t TextView) against(offer audience.Offer, now time.Time) TextView {
 	}
 	if t.Body == "" {
 		return t
-	}
-	if t.Status == TextFailed {
-		t.Problems = content.Check(text, nil)
 	}
 	t.Warnings = content.Compare(text, offer)
 	if t.Channel == broker.SMS {
@@ -230,8 +227,14 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 	if out.Problems == nil {
 		out.Problems = []content.Problem{}
 	}
-	if asked != nil {
+	if asked != nil && out.Body == "" {
 		out.Outcome = writer.Failed
+	}
+	// PostgreSQL takes no NUL, and a model can write one. The row has to be
+	// closed all the same, with the words that can be kept.
+	out.Subject, out.Body = content.Storable(out.Subject), content.Storable(out.Body)
+	for i, p := range out.Problems {
+		out.Problems[i].Text, out.Problems[i].Example = content.Storable(p.Text), content.Storable(p.Example)
 	}
 	if out.Body != "" {
 		out.Warnings = content.Compare(result.Text, w.order.Offer)
@@ -241,16 +244,21 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 		}
 	}
 
+	problems, err := json.Marshal(out.Problems)
+	if err != nil {
+		return out, fmt.Errorf("write down what is wrong with a text: %w", err)
+	}
+
 	// The row is closed also when the time was up or the caller has gone:
 	// otherwise it would say for two minutes that a text is on its way.
 	closing, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer done()
-	err := within(closing, db, func(tx pgx.Tx) error {
+	err = within(closing, db, func(tx pgx.Tx) error {
 		var status string
 		var now *int64
 		var same bool
 		err := tx.QueryRow(closing,
-			`select c.status, c.`+column(w.channel)+`, coalesce(cur.rule = mine.rule and cur.offer = mine.offer, false)
+			`select c.status, c.`+column(w.channel)+`, coalesce(cur.rule = mine.rule and cur.offer = mine.offer and cur.brief_hash = mine.brief_hash, false)
 			 from campaigns c left join segment_versions cur on cur.id = c.current_segment_version_id
 			 join segment_versions mine on mine.id = $2 where c.id = $1 for update of c`, w.id, w.segmentVersion).Scan(&status, &now, &same)
 		if err != nil {
@@ -261,8 +269,8 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 			state = TextReady
 		}
 		tag, err := tx.Exec(closing,
-			`update content_versions set status = $2, subject = case when channel = 'email' then nullif($3, '') end, body = nullif($4, '')
-			 where id = $1 and status = 'generating'`, w.version, state, out.Subject, out.Body)
+			`update content_versions set status = $2, subject = case when channel = 'email' then nullif($3, '') end, body = nullif($4, ''), problems = $5
+			 where id = $1 and status = 'generating'`, w.version, state, out.Subject, out.Body, problems)
 		if err != nil {
 			return fmt.Errorf("close the %s text of campaign %d: %w", w.channel, w.id, err)
 		}
@@ -277,6 +285,8 @@ func (w *Writing) Finish(ctx context.Context, db Pool, by Author, show func(writ
 		return nil
 	})
 	if err != nil {
+		// Nothing was stored, whatever was found out on the way to it.
+		out.Outcome, out.Current = writer.Failed, false
 		return out, err
 	}
 	if asked != nil {

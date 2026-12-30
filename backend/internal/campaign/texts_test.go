@@ -88,12 +88,12 @@ func TestATextIsWrittenAndSent(t *testing.T) {
 	if r.limit <= 0 || r.limit > campaign.MaxWriting {
 		t.Errorf("the model was given %v", r.limit)
 	}
-	if _, err := mail.Finish(ctx, conn, author(writing(t, map[string]string{"subject": "Size özel", "body": "Merhaba!"})), quietly); err != nil {
-		t.Fatal(err)
+	if letter, err := mail.Finish(ctx, conn, author(writing(t, map[string]string{"subject": "Size özel", "body": "Merhaba!"})), quietly); err != nil || len(letter.Warnings) != 1 || letter.Warnings[0].Code != content.OfferLeft || letter.Parts != 0 {
+		t.Fatalf("the e-mail: %+v, %v", letter, err)
 	}
 	status := look(t, conn, id, now)
 	text, letter := status.Texts[broker.SMS], status.Texts[broker.Email]
-	if text.Current == nil || text.Last != nil || text.Current.Body != body || text.Current.Origin != "model" || text.Current.Version != written.Version {
+	if text.Current == nil || text.Last != nil || text.Current.Body != body || text.Current.Origin != "model" || text.Current.Version != written.Version || text.Current.Parts != 2 || text.Current.Problems == nil {
 		t.Errorf("the SMS of the campaign: %+v", text)
 	}
 	// The e-mail says nothing of the offer: a person is told, and it can be sent.
@@ -204,6 +204,14 @@ func TestALateTextDoesNotTakeThePlaceOfAPerson(t *testing.T) {
 			return err
 		},
 		"another brief": func(id int64) error { return campaign.SetBrief(ctx, conn, id, "another brief") },
+		// The words about the tone and the product came from the old one.
+		"another brief with the same rule": func(id int64) error {
+			if err := campaign.SetBrief(ctx, conn, id, "another brief"); err != nil {
+				return err
+			}
+			_, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, &audience.Offer{Discount: "%10 indirim"}, now)
+			return err
+		},
 	} {
 		id := withAudience(t, conn)
 		w := start(t, conn, id, broker.SMS)
@@ -360,5 +368,138 @@ func TestATextForEveryone(t *testing.T) {
 	written, err := start(t, conn, id, broker.SMS).Finish(context.Background(), conn, author(writing(t, map[string]string{"body": "Merhaba"})), quietly)
 	if err != nil || !written.Current {
 		t.Errorf("%+v, %v", written, err)
+	}
+}
+
+// A text that failed says why, also when it is looked at later: what was
+// wrong was so for the longest name of the audience, and the page that reads
+// the campaign has no names. The test is the Go reviewer's.
+func TestAFailedTextKeepsItsReason(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := withAudience(t, conn)
+	if _, err := conn.Exec(ctx, "update customers set first_name = $1 where id = 4", strings.Repeat("Ü", 50)); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Repeat("a", 100) + " {{first_name}}"
+	written, err := start(t, conn, id, broker.SMS).Finish(ctx, conn, author(writing(t, map[string]string{"body": body})), quietly)
+	if err != nil || len(written.Problems) != 1 {
+		t.Fatalf("%+v, %v", written, err)
+	}
+	if last := look(t, conn, id, now).Texts[broker.SMS].Last; last == nil || len(last.Problems) != 1 || last.Problems[0] != written.Problems[0] {
+		t.Errorf("the failed text has another reason: %+v, want %+v", last, written.Problems)
+	}
+	// Whoever writes it by hand is told the longest message, not only its length.
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", body, now); !strings.Contains(problem(err), "1 alıcıda") || !strings.Contains(problem(err), strings.Repeat("Ü", 50)+content.OptOut) {
+		t.Errorf("the same text by hand: %v", err)
+	}
+}
+
+// The API is gone when the correction is asked for. The first text is kept
+// with what is wrong with it, for a person to correct.
+func TestATextWhoseCorrectionDoesNotCome(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := withAudience(t, conn)
+	calls := 0
+	model := modelFunc(func(context.Context, llm.Request) (llm.Answer, error) {
+		if calls++; calls == 1 {
+			return llm.Answer{Text: `{"body":"www.ornek.com"}`, StopReason: llm.EndTurn}, nil
+		}
+		return llm.Answer{}, &llm.StatusError{Status: 401}
+	})
+	written, err := start(t, conn, id, broker.SMS).Finish(ctx, conn, campaign.Author{Model: model, Config: writer.DefaultConfig(), As: "x"}, quietly)
+	var noAnswer *campaign.NoAnswer
+	if !errors.As(err, &noAnswer) || written.Outcome != writer.Faulty || written.Body != "www.ornek.com" || written.Current {
+		t.Errorf("%+v, %v", written, err)
+	}
+	if last := look(t, conn, id, now).Texts[broker.SMS].Last; last == nil || last.Status != campaign.TextFailed || last.Body != "www.ornek.com" || len(last.Problems) != 1 {
+		t.Errorf("the row: %+v", last)
+	}
+}
+
+// A character that PostgreSQL does not take is no reason to leave the row
+// open. The words around it are kept. The test is the Go reviewer's.
+func TestATextWithANULClosesItsRow(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := withAudience(t, conn)
+	if _, err := conn.Exec(ctx, "update customers set first_name = $1 where id = 4", strings.Repeat("Ü", 50)); err != nil {
+		t.Fatal(err)
+	}
+	for channel, fields := range map[string]map[string]string{
+		broker.SMS:   {"body": "a\x00b {{\x00}}" + strings.Repeat("c", 90) + "{{first_name}}"},
+		broker.Email: {"subject": "K\x00onu", "body": "a\x00b"},
+	} {
+		written, err := start(t, conn, id, channel).Finish(ctx, conn, author(writing(t, fields)), quietly)
+		if err != nil || written.Outcome != writer.Faulty || !strings.HasPrefix(written.Body, "ab") {
+			t.Errorf("%s: %+v, %v", channel, written, err)
+		}
+		if last := look(t, conn, id, now).Texts[channel].Last; last == nil || last.Status != campaign.TextFailed || last.Body != written.Body || channel == broker.Email && last.Subject != "Konu" {
+			t.Errorf("%s: the row is %+v", channel, last)
+		}
+	}
+	if n := count(t, conn, "select count(*) from content_versions where status = 'generating'"); n != 0 {
+		t.Errorf("%d rows still say that they are being written", n)
+	}
+}
+
+// noCommit is a database that is lost at the last moment.
+type noCommit struct{ *pgx.Conn }
+
+func (c noCommit) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := c.Conn.Begin(ctx)
+	return lostTx{tx}, err
+}
+
+type lostTx struct{ pgx.Tx }
+
+func (lostTx) Commit(context.Context) error { return errors.New("the connection is lost") }
+
+// What was not stored is not ready, however good it was. The test is the Go
+// reviewer's.
+func TestATextThatWasNotStoredIsNotReady(t *testing.T) {
+	conn := open(t)
+	id := withAudience(t, conn)
+	w := start(t, conn, id, broker.SMS)
+	written, err := w.Finish(context.Background(), noCommit{conn}, author(writing(t, map[string]string{"body": "Merhaba"})), quietly)
+	if err == nil || written.Outcome != writer.Failed || written.Current {
+		t.Errorf("not stored, and told as %q, current %v, %v", written.Outcome, written.Current, err)
+	}
+}
+
+// The campaign is approved while another text is on its way: what was
+// approved stays the text of the campaign.
+func TestALateTextDoesNotChangeAnApprovedCampaign(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	before := look(t, conn, id, now).Texts[broker.SMS].Current
+	w := start(t, conn, id, broker.SMS)
+	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if written, err := w.Finish(ctx, conn, author(writing(t, map[string]string{"body": "geç kalan metin"})), quietly); err != nil || written.Current {
+		t.Errorf("%+v, %v; want a text that is not current", written, err)
+	}
+	if after := look(t, conn, id, now).Texts[broker.SMS].Current; before == nil || after == nil || after.Version != before.Version {
+		t.Errorf("the text of an approved campaign was %+v and is %+v", before, after)
+	}
+}
+
+// A person saves a text while one is being written. Theirs is the newest and
+// the current one, and the campaign says all the same what is on its way:
+// until it has ended, nobody can ask for another.
+func TestATextOnItsWayIsShownNextToAPersons(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := withAudience(t, conn)
+	start(t, conn, id, broker.SMS)
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "benim metnim", now); err != nil {
+		t.Fatal(err)
+	}
+	texts := look(t, conn, id, now).Texts[broker.SMS]
+	if texts.Current == nil || texts.Current.Body != "benim metnim" || texts.Last == nil || texts.Last.Status != campaign.Generating {
+		t.Errorf("current %+v, last %+v", texts.Current, texts.Last)
 	}
 }

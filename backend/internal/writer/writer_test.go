@@ -184,6 +184,12 @@ func TestATextIsCorrectedOnce(t *testing.T) {
 	if err != nil || result.Outcome != Faulty || result.Text.Body != strings.TrimSpace(tooFar["body"]) || len(result.Problems) != 1 {
 		t.Errorf("a correction that was declined: %+v, %v", result, err)
 	}
+	// So it is when the API cannot be asked for it. Both come, the text and
+	// the error.
+	result, _, _, err = write(t, anSMS, nil, says(t, tooFar), mockclaude.Reply{Status: 401})
+	if err == nil || result.Outcome != Faulty || result.Text.Body != strings.TrimSpace(tooFar["body"]) || len(result.Problems) != 1 {
+		t.Errorf("a correction that could not be asked for: %+v, %v", result, err)
+	}
 }
 
 // The length is measured with the names of the people it goes to.
