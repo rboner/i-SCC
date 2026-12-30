@@ -1053,3 +1053,38 @@ func TestTheRollbackRunsWhenTheCallerHasGivenUp(t *testing.T) {
 		t.Errorf("a claim on the same connection afterwards: %+v", c)
 	}
 }
+
+// A look tells a stale message from one whose turn it is, without changing
+// the row, and agrees with what a claim would say.
+func TestALookAtAMessage(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	ids := enqueue(t, conn, campaign, toPhone, toMail)
+	look := func(what string, m Message, stale, missing bool) {
+		t.Helper()
+		gotStale, gotMissing, err := Look(ctx, conn, m)
+		if err != nil || gotStale != stale || gotMissing != missing {
+			t.Errorf("%s: stale %v, missing %v, %v; want stale %v, missing %v", what, gotStale, gotMissing, err, stale, missing)
+		}
+	}
+	first := Message{DeliveryID: ids[0], Channel: broker.SMS, AttemptNo: 1}
+	look("the next attempt of a queued row", first, false, false)
+	look("another attempt", Message{DeliveryID: ids[0], AttemptNo: 2}, true, false)
+	look("a row that does not exist", Message{DeliveryID: "00000000-0000-4000-8000-000000000000", AttemptNo: 1}, true, true)
+	look("an id that cannot be one", Message{DeliveryID: "'; drop table deliveries; --", AttemptNo: 1}, true, true)
+	if r := read(t, conn, ids[0]); r.state != Queued || r.token != nil {
+		t.Errorf("a look changed the row: %+v", r)
+	}
+
+	// A row in sending waits for no attempt, although the number is right.
+	c := claim(t, conn, ids[0], 1, t0)
+	look("a row that is claimed", first, true, false)
+	// A row that waits for its repeat is looked at like a queued one.
+	finish(t, conn, ids[0], c.Token, Result{Kind: Retryable, Error: "503"}, t0)
+	look("the old attempt of a row that waits for a repeat", first, true, false)
+	look("the repeat of a row that waits for it", Message{DeliveryID: ids[0], AttemptNo: 2}, false, false)
+	// A final state.
+	mail := claim(t, conn, ids[1], 1, t0)
+	finish(t, conn, ids[1], mail.Token, Result{Kind: Accepted}, t0)
+	look("a row that was sent", Message{DeliveryID: ids[1], AttemptNo: 1}, true, false)
+}

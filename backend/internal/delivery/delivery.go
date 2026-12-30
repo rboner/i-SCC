@@ -190,6 +190,33 @@ type Claim struct {
 
 var uuidForm = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// Reader is a pool, a connection or a transaction.
+type Reader interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Look says whether a message is stale, without a lock and without changing
+// anything: it asks for an attempt that is not the row's next one, or the
+// row is not waiting for an attempt, or there is no such row, and then
+// missing is set too. A worker looks before it takes its turn at the rate
+// limit, so that a stale message costs no turn. What Look says can be out of
+// date a moment later: the claim checks again, with the row locked.
+func Look(ctx context.Context, db Reader, m Message) (stale, missing bool, err error) {
+	if !uuidForm.MatchString(m.DeliveryID) {
+		return true, true, nil
+	}
+	var state string
+	var attemptNo int
+	err = db.QueryRow(ctx, "select state, attempt_no from deliveries where id = $1", m.DeliveryID).Scan(&state, &attemptNo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, true, nil
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("look at delivery %s: %w", m.DeliveryID, err)
+	}
+	return attemptNo != m.AttemptNo || (state != Queued && state != RetryWait), false, nil
+}
+
 // ClaimDelivery is the only way into the state sending. It is one short
 // transaction in which nothing waits: it locks the row, checks that the
 // message asks for the row's next attempt, reads consent, the pause of the
