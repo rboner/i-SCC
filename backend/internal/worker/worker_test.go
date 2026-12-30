@@ -770,6 +770,31 @@ func TestAWriteThatHangsIsTriedAgain(t *testing.T) {
 	}
 }
 
+// The same for the claim, the first transaction of a message. A stop does not
+// end a claim that has begun, so its own time is the only limit it has.
+func TestAClaimThatHangsIsTriedAgain(t *testing.T) {
+	b := start(t)
+	sms, _ := b.approve()
+	b.exec("delete from outbox where routing_key = $1", broker.SendQueue(broker.Email))
+	b.flush()
+	db := &shaky{DB: b.db, hangTx: map[int32]bool{1: true}}
+	cfg := quick()
+	cfg.Write = time.Second
+	w := b.run(cfg, db)
+	if r := b.until(sms, delivery.Sent); r.attempts != 1 {
+		t.Errorf("the row is %+v", r)
+	}
+	if took := time.Since(w.started); took < time.Second {
+		t.Errorf("the row was sent after %v, before the claim that hung had its second", took)
+	}
+	if n := b.provider.count(); n != 1 {
+		t.Errorf("the provider got %d calls, want 1", n)
+	}
+	if said := b.log.String(); !strings.Contains(said, "claim the row will be tried again") {
+		t.Errorf("the log: %q", said)
+	}
+}
+
 // The same for the look at a row, the first question a message asks: it has
 // its time too, and is asked again.
 func TestALookThatHangsIsTriedAgain(t *testing.T) {
