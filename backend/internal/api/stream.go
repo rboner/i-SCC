@@ -77,7 +77,11 @@ func (s *Server) generate(w http.ResponseWriter, r *http.Request) {
 		// The answer has begun and has a status already, so the error is
 		// told in the last event, in words that say nothing about the inside.
 		s.log.Error("a text was not written", "path", r.URL.Path, "error", last.err)
-		if last.written.Reason == "" {
+		switch {
+		case last.written.Reason != "":
+		case last.written.Outcome == writer.Faulty:
+			last.written.Reason = "the correction of the text could not be asked for; the log of the server says why"
+		default:
 			last.written.Reason = "the text could not be written; the log of the server says why"
 		}
 	}

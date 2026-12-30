@@ -646,18 +646,26 @@ func TestATextThatIsNotWritten(t *testing.T) {
 	}
 }
 
-// deaf is a page whose connection takes nothing: every write to it fails
-// once its time is over, as on a connection nobody reads from.
+// deaf is a page whose connection takes nothing: a write to it fails once
+// its time is over. One without a time would never end; it fails here all the
+// same, and is counted.
 type deaf struct {
-	header http.Header
-	writes int
+	header          http.Header
+	writes, endless int
+	until           time.Time
 }
 
-func (d *deaf) Header() http.Header              { return d.header }
-func (d *deaf) WriteHeader(int)                  {}
-func (d *deaf) Write([]byte) (int, error)        { d.writes++; return 0, errors.New("i/o timeout") }
-func (d *deaf) FlushError() error                { return errors.New("i/o timeout") }
-func (d *deaf) SetWriteDeadline(time.Time) error { return nil }
+func (d *deaf) Header() http.Header                { return d.header }
+func (d *deaf) WriteHeader(int)                    {}
+func (d *deaf) FlushError() error                  { return errors.New("i/o timeout") }
+func (d *deaf) SetWriteDeadline(t time.Time) error { d.until = t; return nil }
+func (d *deaf) Write([]byte) (int, error) {
+	d.writes++
+	if left := time.Until(d.until); left <= 0 || left > 10*time.Second {
+		d.endless++
+	}
+	return 0, errors.New("i/o timeout")
+}
 
 // A page that does not read is given up after one write, and the text is
 // written to its end.
@@ -666,8 +674,8 @@ func TestAPageThatDoesNotReadIsGivenUp(t *testing.T) {
 	b.ready("İstanbul'daki müşterilere %10 indirim, kod SES10.")
 	page := &deaf{header: http.Header{}}
 	b.handler.ServeHTTP(page, httptest.NewRequest("POST", "http://localhost/api/campaigns/1/content/sms/generate", http.NoBody))
-	if page.writes != 1 {
-		t.Errorf("the page was written to %d times, want once", page.writes)
+	if page.writes != 1 || page.endless != 0 {
+		t.Errorf("the page was written to %d times, want once, and %d times without a limit", page.writes, page.endless)
 	}
 	status := b.expect("the campaign", "GET", "/api/campaigns/1", "", http.StatusOK)
 	texts, _ := status["texts"].(map[string]any)
