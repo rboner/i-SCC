@@ -204,7 +204,13 @@ func TestExchangesAndQueuesAreDeclaredAsDesigned(t *testing.T) {
 // Proof 1. The queue is a quorum queue with a single active consumer; the
 // test above checks that it has that argument. No document says that a
 // delivery time works together with it.
+//
+// The broker releases the message by its own clock, and this test reads
+// another one. Where one of them is being corrected, a message can be early by
+// some milliseconds: 25 were seen once, and 2 twice. early allows for that. A
+// message that is not held at all comes three seconds early.
 func TestDelayedMessageDoesNotArriveEarly(t *testing.T) {
+	const early = 200 * time.Millisecond
 	ch := open(t)
 	queue := broker.RetryQueue(broker.SMS)
 	purge(t, ch, queue)
@@ -223,13 +229,11 @@ func TestDelayedMessageDoesNotArriveEarly(t *testing.T) {
 	ack(t, d)
 
 	// The header carries whole milliseconds, so compare with what was sent.
-	// The broker releases the message by its own clock, and this test reads
-	// another one. The margin is logged for that; go test shows the line
-	// with -v, or when the test fails.
+	// go test shows the line with -v, or when the test fails.
 	sent := time.UnixMilli(due.UnixMilli())
 	t.Logf("the message arrived %v after its delivery time", arrived.Sub(sent))
-	if arrived.Before(sent) {
-		t.Fatalf("the message arrived %v before its delivery time", sent.Sub(arrived))
+	if arrived.Before(sent.Add(-early)) {
+		t.Fatalf("the message arrived %v before its delivery time, and %v are allowed for two clocks", sent.Sub(arrived), early)
 	}
 }
 
