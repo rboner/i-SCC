@@ -3,6 +3,8 @@
   "kind": "twin",
   "table": "answerable",
   "twin_of": "unsupported-gender",
+  "replaces": "kadın",
+  "with": "gold",
   "why": "The same brief with a tier in the place of the gender.",
   "brief": "İzmir'deki gold müşterilerimize yeni sezon ayakkabılarda %25 indirim duyuralım. Kod: SEZON25, 10 Ocak'a kadar geçerli.",
   "channels": [

@@ -3,6 +3,8 @@
   "kind": "twin",
   "table": "answerable",
   "twin_of": "unclear-label",
+  "replaces": "VIP",
+  "with": "platinum",
   "why": "The same brief with a tier the catalogue has.",
   "brief": "Ankara'daki platinum müşterilerimizi yeni mağaza açılışına davet edelim, samimi bir dil kullanalım. Açılışa özel %15 indirim var.",
   "channels": [
