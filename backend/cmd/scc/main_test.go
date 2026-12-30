@@ -918,6 +918,79 @@ func TestReconcile(t *testing.T) {
 	}
 }
 
+// The outbox of a campaign can still hold a dead letter when its last row
+// has ended. That is no fault, and the comparison waits for it.
+func TestReconcileWaitsForTheOutbox(t *testing.T) {
+	ctx := context.Background()
+	s := newStage(t)
+	_, served, stop := s.work() // declares the queues
+	stop()
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	s.env["PROVIDER_RECORD_URL"] = s.record.Config().ConnString()
+	campaign := fmt.Sprint(s.approve()) // its messages wait in the outbox
+	if _, err := s.conn.Exec(ctx, "update deliveries set state = 'skipped', finished_at = now()"); err != nil {
+		t.Fatal(err)
+	}
+	var waiting int
+	if err := s.conn.QueryRow(ctx, "select count(*) from outbox where published_at is null").Scan(&waiting); err != nil || waiting == 0 {
+		t.Fatalf("%d messages wait in the outbox: %v", waiting, err)
+	}
+	published := make(chan error, 1)
+	time.AfterFunc(1500*time.Millisecond, func() {
+		_, err := s.conn.Exec(ctx, "update outbox set published_at = now()")
+		published <- err
+	})
+	var out strings.Builder
+	err := run(ctx, []string{"reconcile", campaign}, env(s.env), &out)
+	if failed := <-published; failed != nil {
+		t.Fatal(failed)
+	}
+	if err != nil {
+		t.Errorf("%v\n%s", err, out.String())
+	}
+}
+
+// The provider makes the login that may only read its record, with the
+// password it is given.
+func TestTheProviderLetsItsReaderIn(t *testing.T) {
+	database := testdb.New(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	out, served := &lines{}, make(chan error, 1)
+	go func() {
+		served <- run(ctx, []string{"provider"}, env(map[string]string{
+			"PROVIDER_DATABASE_URL": database, "PROVIDER_ADDR": "127.0.0.1:0", "PROVIDER_FAULTS": "off",
+			"PROVIDER_READER_PASSWORD": "from-the-environment",
+		}), out)
+	}()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.String(), "listening on"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the provider did not start: %s", out.String())
+		}
+	}
+	at, err := url.Parse(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at.User = url.UserPassword(provider.Reader, "from-the-environment")
+	reader, err := pgx.Connect(ctx, at.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.Exec(ctx, "select count(*) from requests"); err != nil {
+		t.Error(err)
+	}
+	if err := reader.Close(ctx); err != nil {
+		t.Error(err)
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Error(err)
+	}
+}
+
 // address returns where a worker says that it listens.
 func (s *stage) address(out *lines) string {
 	s.t.Helper()
@@ -1021,6 +1094,31 @@ func TestAWorkerTellsItsNumbers(t *testing.T) {
 	}
 	if err := run(ctx, []string{"worker-health"}, env(settings), io.Discard); err == nil {
 		t.Error("a worker that is gone is healthy")
+	}
+}
+
+// A broker that takes a connection and then says nothing costs the numbers of
+// a worker one line, and not all of them.
+func TestTheNumbersDoNotWaitForASilentBroker(t *testing.T) {
+	s := newStage(t)
+	address, deaf, hangUp := testbroker.Deaf(t, s.vhost)
+	defer hangUp()
+	s.env["AMQP_URL"] = address
+	out, served, stop := s.work()
+	defer stop()
+	at := s.address(out)
+	deaf.Store(true)
+	time.Sleep(100 * time.Millisecond)
+	began := time.Now()
+	status, body := fetch(t, at+"/metrics")
+	if took := time.Since(began); took > 6*time.Second || status != http.StatusOK ||
+		!strings.Contains(body, "scc_early_messages_total 0\n") || strings.Contains(body, "scc_dead_letter_queue_messages{") {
+		t.Errorf("after %v: status %d\n%s", took, status, body)
+	}
+	hangUp()
+	stop()
+	if err := <-served; err == nil {
+		t.Log("the worker ended in order although its broker was gone")
 	}
 }
 
