@@ -282,7 +282,10 @@ func Run(ctx context.Context, m llm.Model, cfg Config, cases, apart []eval.Brief
 		places <- struct{}{}
 		go func() {
 			defer func() { <-places; working.Done() }()
-			if r.mayAsk(ctx) != nil {
+			if err := r.mayAsk(ctx); err != nil {
+				// The last call of the brief before may have been the one
+				// that reached the limit, and nobody has said so yet.
+				r.end(err)
 				return
 			}
 			c := &all[i]
