@@ -58,6 +58,9 @@ func main() {
 	stop()
 	switch {
 	case errors.Is(err, errUsage):
+		if err != errUsage { //nolint:errorlint // is there more to say than how it is used?
+			fmt.Fprintln(os.Stderr, "scc:", err)
+		}
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	case err != nil:

@@ -84,7 +84,7 @@ outage throttle:
 	@docker compose exec provider /scc $@ $(if $(CHANNEL),$(CHANNEL),all) $(SECONDS)
 
 # These run in the container of the API, which has the addresses of the
-# database and of the broker. Without its argument the binary prints how it is
+# database and of the broker. Without its argument each of them prints how it is
 # used and fails.
 dlq-redrive:
 	@docker compose exec api /scc $@ $(CAMPAIGN)

@@ -34,12 +34,16 @@ func Redrive(ctx context.Context, db DB, campaignID int64, now time.Time) (map[s
 		if len(again) == 0 {
 			return nil
 		}
+		ids := make([]string, len(again))
+		for i, m := range again {
+			ids[i] = m.DeliveryID
+		}
+		// A message for the dead letter queue that has not left yet would lie
+		// there for a row that is alive again.
+		if _, err := tx.Exec(ctx, "update outbox set published_at = $3 where exchange = $2 and published_at is null and delivery_id = any($1::uuid[])", ids, broker.DeadLetterExchange, now); err != nil {
+			return fmt.Errorf("hold back the dead letters of campaign %d: %w", campaignID, err)
+		}
 		for _, m := range again {
-			// A message for the dead letter queue that has not left yet would
-			// lie there for a row that is alive again.
-			if _, err := tx.Exec(ctx, "update outbox set published_at = $3 where delivery_id = $1 and exchange = $2 and published_at is null", m.DeliveryID, broker.DeadLetterExchange, now); err != nil {
-				return fmt.Errorf("hold back the dead letter of %s: %w", m.DeliveryID, err)
-			}
 			if err := publish(ctx, tx, m.DeliveryID, broker.Exchange, broker.SendQueue(m.Channel), m, nil); err != nil {
 				return err
 			}
@@ -133,13 +137,18 @@ func collect(rows pgx.Rows, err error) ([]Message, error) {
 // that is still dead with the attempt the message names. Any other message
 // there says nothing any more.
 func StillDead(ctx context.Context, db Reader, m Message) (bool, error) {
-	var dead bool
 	if !uuidForm.MatchString(m.DeliveryID) {
 		return false, nil
 	}
-	err := db.QueryRow(ctx, "select exists (select 1 from deliveries where id = $1::uuid and state = 'dead' and attempt_no = $2)", m.DeliveryID, m.AttemptNo).Scan(&dead)
-	if err != nil {
+	// Compared here and not in the question: a message can name a number that
+	// the column has no room for.
+	var attemptNo int
+	err := db.QueryRow(ctx, "select attempt_no from deliveries where id = $1 and state = 'dead'", m.DeliveryID).Scan(&attemptNo)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return false, nil
+	case err != nil:
 		return false, fmt.Errorf("look at the row of a dead letter: %w", err)
 	}
-	return dead, nil
+	return attemptNo == m.AttemptNo, nil
 }

@@ -78,6 +78,15 @@ func clear(ctx context.Context, amqpURL string, db delivery.Reader, out io.Write
 	case err := <-ended:
 		return err
 	case <-ctx.Done():
+	}
+	// Its time is over, or somebody stopped it. The clearing ends with the
+	// context at its next question to the database, and is waited for: the
+	// connection it uses is closed after this. Only a broker that says
+	// nothing holds it longer.
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(closeWait):
 		return fmt.Errorf("the broker does not answer: %w", ctx.Err())
 	}
 }
@@ -90,7 +99,7 @@ func republish(ctx context.Context, getenv func(string) string, out io.Writer, a
 	}
 	seconds, err := strconv.Atoi(args[1])
 	if err != nil || seconds < 1 || seconds > 1_000_000 {
-		return fmt.Errorf("%w: %q is no number of seconds", errUsage, args[1])
+		return fmt.Errorf("%w: %q is no number of seconds from 1 to 1000000", errUsage, args[1])
 	}
 	return withDatabase(ctx, getenv, func(conn *pgx.Conn) error {
 		asked, err := delivery.Republish(ctx, conn, id, time.Duration(seconds)*time.Second, time.Now())
@@ -105,7 +114,7 @@ func republish(ctx context.Context, getenv func(string) string, out io.Writer, a
 // withdrawConsent takes back the consent for an address, as the customer
 // would: a message that no worker has claimed yet does not go out.
 func withdrawConsent(ctx context.Context, getenv func(string) string, out io.Writer, args []string) error {
-	if len(args) != 1 {
+	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
 		return errUsage
 	}
 	// An address says by its form which channel it is for.

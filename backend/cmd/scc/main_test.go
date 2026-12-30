@@ -113,6 +113,27 @@ func TestAFailureExitsWithOne(t *testing.T) {
 	}
 }
 
+// A call that makes no sense ends with 2 and says how the binary is used, and
+// before that what was wrong, when there is more to say than that.
+func TestAWrongCallSaysWhatIsWrong(t *testing.T) {
+	if args := os.Getenv("SCC_TEST_ARGS"); args != "" {
+		os.Args = append([]string{"scc"}, strings.Fields(args)...)
+		main()
+		return
+	}
+	for args, says := range map[string]string{"republish-overdue 1 5m": `scc: usage: "5m" is no number of seconds from 1 to 1000000` + "\nusage: scc <command>\n", "nonsense": "usage: scc <command>\n"} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAWrongCallSaysWhatIsWrong$") //nolint:gosec // this test
+		cmd.Env = append(os.Environ(), "SCC_TEST_ARGS="+args)
+		var said bytes.Buffer
+		cmd.Stderr = &said
+		err := cmd.Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.HasPrefix(said.String(), says) {
+			t.Errorf("scc %s ended with %v and said %q", args, err, said.String())
+		}
+	}
+}
+
 // lines is where a command writes, read by the test while the command runs.
 type lines struct {
 	mu   sync.Mutex
@@ -593,8 +614,33 @@ func TestTheCommandsThatRepair(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if said := do("dlq-redrive", number); !strings.Contains(said, "1 SMS and 1 e-mails back in the queue") || !strings.Contains(said, "dlq.sms dropped 0") || !strings.Contains(said, "dlq.email dropped 0") {
+	// The message of a dead row lies in its queue, and says nothing any more
+	// once the row is back.
+	ch, err := testbroker.Dial(t, s.vhost).Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sms string
+	if err := s.conn.QueryRow(ctx, "select id::text from deliveries where channel = 'sms'").Scan(&sms); err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.PublishWithContext(ctx, "notifications.dlx", "dlq.sms", true, false, amqp.Publishing{Body: []byte(`{"delivery_id": "` + sms + `", "attempt_no": 6}`)}); err != nil {
+		t.Fatal(err)
+	}
+	depth := func() int {
+		q, err := ch.QueueDeclarePassive("dlq.sms", true, false, false, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q.Messages
+	}
+	for deadline := time.Now().Add(5 * time.Second); depth() != 1 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	if said := do("dlq-redrive", number); !strings.Contains(said, "1 SMS and 1 e-mails back in the queue") || !strings.Contains(said, "dlq.sms dropped 1") || !strings.Contains(said, "dlq.email dropped 0") {
 		t.Errorf("dlq-redrive said %q", said)
+	}
+	if n := depth(); n != 0 {
+		t.Errorf("%d messages are left in the dead letter queue", n)
 	}
 	// The messages of the redrive are lost, and asked for again.
 	if _, err := s.conn.Exec(ctx, "update outbox set published_at = now()"); err != nil {
@@ -612,6 +658,10 @@ func TestTheCommandsThatRepair(t *testing.T) {
 	if said := do("withdraw-consent", "0532 111 99 99"); !strings.Contains(said, "no SMS goes to that address any more; it belongs to 0 customers") {
 		t.Errorf("withdraw-consent for an address that nobody has said %q", said)
 	}
+	var allowed bool
+	if err := s.conn.QueryRow(ctx, "select allowed from channel_consents where channel = 'sms' and address = '905321119999'").Scan(&allowed); err != nil || allowed {
+		t.Errorf("the consent for that address is %v, %v; want it written down as taken back", allowed, err)
+	}
 
 	out, _, _ := s.work()
 	var states, status string
@@ -622,6 +672,71 @@ func TestTheCommandsThatRepair(t *testing.T) {
 	}
 	if states != "sent skipped" || status != "completed" {
 		t.Errorf("the SMS and the e-mail are %s, and the campaign is %s; the worker wrote: %s", states, status, out.String())
+	}
+}
+
+// A broker takes the connection and then says nothing. The rows are back, and
+// the command does not wait for it longer than for its own time.
+func TestARedriveGivesUpOnASilentBroker(t *testing.T) {
+	s := newStage(t)
+	campaign := s.approve()
+	address, deaf, hangUp := testbroker.Deaf(t, s.vhost)
+	defer hangUp()
+	deaf.Store(true)
+	s.env["AMQP_URL"] = address
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	began := time.Now()
+	err := run(ctx, []string{"dlq-redrive", fmt.Sprint(campaign)}, env(s.env), io.Discard)
+	if took := time.Since(began); err == nil || !strings.Contains(err.Error(), "the rows are back") || !strings.Contains(err.Error(), "the broker does not answer") || took > 10*time.Second {
+		t.Errorf("%v after %v", err, took)
+	}
+}
+
+// Somebody stops the command while it clears a long queue. It ends in order:
+// the clearing is over before the connection it uses is closed, which the
+// race detector watches, and the broker is not blamed. The test is the Go
+// reviewer's.
+func TestAStopWhileTheQueuesAreCleared(t *testing.T) {
+	s := newStage(t)
+	campaign := s.approve()
+	_, served, stop := s.work() // declares the queues
+	stop()
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	ch, err := testbroker.Dial(t, s.vhost).Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const messages = 3000
+	body := []byte(`{"delivery_id":"00000000-0000-4000-8000-000000000000","attempt_no":1}`)
+	for range messages {
+		if err := ch.PublishWithContext(context.Background(), "notifications.dlx", "dlq.sms", true, false, amqp.Publishing{Body: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func() int {
+		q, err := ch.QueueDeclarePassive("dlq.sms", true, false, false, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q.Messages
+	}
+	for deadline := time.Now().Add(20 * time.Second); left() != messages && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- run(ctx, []string{"dlq-redrive", fmt.Sprint(campaign)}, env(s.env), io.Discard) }()
+	for deadline := time.Now().Add(20 * time.Second); left() == messages && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	}
+	cancel() // it is clearing now
+	if err := <-ended; !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "the broker does not answer") {
+		t.Errorf("a stop while the broker answers: %v", err)
+	}
+	if n := left(); n == 0 {
+		t.Error("the queue was cleared to its end, so nothing was stopped")
 	}
 }
 
@@ -641,6 +756,8 @@ func TestTheCommandsThatRepairRefuse(t *testing.T) {
 		"a campaign that is gone":  {[]string{"dlq-redrive", "999"}, false, "there is no such campaign"},
 		"and to ask again for one": {[]string{"republish-overdue", "999", "300"}, false, "there is no such campaign"},
 		"no address":               {[]string{"withdraw-consent"}, true, ""},
+		"an empty one":             {[]string{"withdraw-consent", ""}, true, ""},
+		"too many seconds":         {[]string{"republish-overdue", "1", "1000001"}, true, "from 1 to 1000000"},
 		"an address that is none":  {[]string{"withdraw-consent", "12"}, false, "no e-mail address and no phone number"},
 	} {
 		err := run(context.Background(), c.args, env(s.env), io.Discard)

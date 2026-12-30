@@ -212,11 +212,12 @@ func TestWhetherADeadLetterStillStands(t *testing.T) {
 		m    Message
 		want bool
 	}{
-		"its row is dead":        {Message{DeliveryID: ids[0], AttemptNo: MaxCalls}, true},
-		"another attempt":        {Message{DeliveryID: ids[0], AttemptNo: MaxCalls - 1}, false},
-		"its row is open":        {Message{DeliveryID: ids[1], AttemptNo: 1}, false},
-		"there is no such row":   {Message{DeliveryID: "00000000-0000-4000-8000-000000000000", AttemptNo: 1}, false},
-		"that is no id of a row": {Message{DeliveryID: "x", AttemptNo: 1}, false},
+		"its row is dead":          {Message{DeliveryID: ids[0], AttemptNo: MaxCalls}, true},
+		"another attempt":          {Message{DeliveryID: ids[0], AttemptNo: MaxCalls - 1}, false},
+		"its row is open":          {Message{DeliveryID: ids[1], AttemptNo: 1}, false},
+		"there is no such row":     {Message{DeliveryID: "00000000-0000-4000-8000-000000000000", AttemptNo: 1}, false},
+		"a number no row can have": {Message{DeliveryID: ids[0], AttemptNo: 3_000_000_000}, false},
+		"that is no id of a row":   {Message{DeliveryID: "x", AttemptNo: 1}, false},
 	} {
 		if got, err := StillDead(ctx, conn, c.m); err != nil || got != c.want {
 			t.Errorf("%s: %v, %v; want %v", what, got, err, c.want)
