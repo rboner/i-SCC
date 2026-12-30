@@ -660,14 +660,103 @@ func TestALateConfirmationKeepsOnlyItsOwnRow(t *testing.T) {
 	if left := b.unpublished(); len(left) != 1 || left[0] != rows[0] {
 		t.Fatalf("rows %v are unpublished, want the first, %d", left, rows[0])
 	}
-	if n := opened.Load(); n != 2 {
-		t.Errorf("after a round that missed a confirmation %d channels were opened in all, want a second one", n)
-	}
 	if round := b.once(r); round != (relay.Round{Taken: 1, Published: 1}) {
 		t.Errorf("the next round: %+v, want the row that stayed published", round)
 	}
 	if n := opened.Load(); n != 2 {
+		t.Errorf("after a round that missed a confirmation %d channels were opened in all, want a second one for the next round", n)
+	}
+	b.approve()
+	if round := b.once(r); round != (relay.Round{Taken: 2, Published: 2}) {
+		t.Errorf("a round after that: %+v", round)
+	}
+	if n := opened.Load(); n != 2 {
 		t.Errorf("a round with all its confirmations opened a channel: %d in all", n)
+	}
+}
+
+// failingMark is a database in which the first try to mark rows fails.
+type failingMark struct {
+	relay.DB
+	failed *atomic.Bool
+}
+
+func (f failingMark) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := f.DB.Begin(ctx)
+	return failingTx{tx, f.failed}, err
+}
+
+type failingTx struct {
+	pgx.Tx
+	failed *atomic.Bool
+}
+
+func (f failingTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if f.failed.CompareAndSwap(false, true) {
+		return pgconn.CommandTag{}, errors.New("the database does not answer")
+	}
+	return f.Tx.Exec(ctx, sql, args...)
+}
+
+// A round misses a confirmation and then cannot mark its rows either. The
+// channel is replaced all the same, before the next round publishes: what it
+// still owes does not depend on what the database did.
+func TestAChannelIsReplacedAlsoWhenTheRoundFailed(t *testing.T) {
+	b := start(t, relay.Batch, relay.ConfirmWait)
+	b.approve()
+	conn, opened := b.withoutTheFirstConfirmation()
+	r, err := relay.New(conn, relay.Batch, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := failingMark{b.db, &atomic.Bool{}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if round, err := r.Once(ctx, db); err == nil || round.Published != 0 {
+		t.Fatalf("the round whose mark fails: %+v, %v; want an error", round, err)
+	}
+	if round, err := r.Once(ctx, db); err != nil || round != (relay.Round{Taken: 2, Published: 2}) {
+		t.Errorf("the next round: %+v, %v; want both rows published", round, err)
+	}
+	if n := opened.Load(); n != 2 {
+		t.Errorf("%d channels were opened in all, want a second one after the round that missed a confirmation", n)
+	}
+}
+
+// A broker that confirms nothing and answers nothing: the relay cannot get
+// a new channel either, and ends. Without a limit it would wait in the
+// closing of the old channel for as long as the broker is silent, and a stop
+// would not reach it. The rows are few and small: they fit into the buffers
+// between the two, so no write runs into its own limit.
+func TestTheRelayEndsWhenTheBrokerNoLongerAnswers(t *testing.T) {
+	b := start(t, relay.Batch, relay.ConfirmWait)
+	address, deaf, hangUp := testbroker.Deaf(t, b.vhost)
+	conn, err := broker.Dial(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// First the stand-in hangs up, then the connection is closed: closing
+	// first would wait for an answer of its own.
+	defer func() { _ = conn.Close() }()
+	defer hangUp()
+	r, err := relay.New(conn, relay.Batch, 300*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.approve()
+	if round := b.once(r); round != (relay.Round{Taken: 2, Published: 2}) {
+		t.Fatalf("a round while the broker answers: %+v", round)
+	}
+
+	deaf.Store(true)
+	time.Sleep(100 * time.Millisecond)
+	b.approve()
+	done := b.run(context.Background(), r, short, quiet)
+	if err := ended(t, done, 10*time.Second); !errors.Is(err, relay.ErrSilent) {
+		t.Errorf("the relay ended with %v, want the error of a broker that does not answer", err)
+	}
+	if left := b.unpublished(); len(left) != 2 {
+		t.Errorf("rows %v are unpublished, want the two the broker never confirmed", left)
 	}
 }
 
@@ -781,6 +870,31 @@ func TestTheRelayRunsUntilItIsStopped(t *testing.T) {
 	stop()
 	if err := ended(t, done, 5*time.Second); err != nil {
 		t.Errorf("the relay ended with %v, want no error after a stop", err)
+	}
+}
+
+// A round publishes its rows and then cannot mark them. The next round
+// publishes them again and marks them. The relay says that it tried again;
+// it does not say that the broker refused something, because it did not.
+func TestARoundThatFailedIsNotCountedAsRefused(t *testing.T) {
+	b := start(t, 2, relay.ConfirmWait)
+	b.approve() // two rows: a whole batch
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var log recorder
+	done := b.runOn(ctx, b.relay, failingMark{testdb.Connect(t, b.url), &atomic.Bool{}}, short, log.logger())
+	eventually(t, 10*time.Second, "both rows are marked", func() bool { return len(b.unpublished()) == 0 })
+	time.Sleep(300 * time.Millisecond) // some rounds more, with nothing to do
+	stop()
+	if err := ended(t, done, 5*time.Second); err != nil {
+		t.Errorf("the relay ended with %v", err)
+	}
+	said := log.String()
+	if strings.Count(said, "the relay will try again") != 1 {
+		t.Errorf("the log does not have the one round that failed: %q", said)
+	}
+	if strings.Contains(said, "the broker did not take every message") {
+		t.Errorf("the relay says that the broker refused something, and it took everything: %q", said)
 	}
 }
 

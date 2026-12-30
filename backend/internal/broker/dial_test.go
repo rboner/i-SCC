@@ -2,95 +2,21 @@ package broker_test
 
 import (
 	"context"
-	"io"
-	"net"
-	"net/url"
-	"os"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/testbroker"
 )
-
-// deafBroker stands between a client and the test broker. It passes on what
-// the broker says, and what the client says until it is made deaf: from then
-// on it reads nothing from the client, as a broker does that is short of
-// memory. It returns the URL to connect to, the switch, and a function that
-// ends the stand-in and every connection through it.
-func deafBroker(t *testing.T) (address string, deaf *atomic.Bool, hangUp func()) {
-	t.Helper()
-	target := os.Getenv("TEST_AMQP_URL")
-	if target == "" {
-		t.Fatal("TEST_AMQP_URL is not set. These tests need a real RabbitMQ; `make test` starts one.")
-	}
-	u, err := url.Parse(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	real := u.Host // of the broker; u gets the address of this stand-in below
-	deaf = &atomic.Bool{}
-	closed := make(chan struct{})
-	var once sync.Once
-	hangUp = func() {
-		once.Do(func() {
-			close(closed)
-			_ = listener.Close()
-		})
-	}
-	t.Cleanup(hangUp)
-	go func() {
-		client, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		server, err := net.Dial("tcp", real)
-		if err != nil {
-			_ = client.Close()
-			return
-		}
-		go func() {
-			// Ends the client's side too, and with it a write that waits.
-			<-closed
-			_ = client.Close()
-			_ = server.Close()
-		}()
-		go func() { _, _ = io.Copy(client, server) }()
-		buf := make([]byte, 32<<10)
-		for {
-			for deaf.Load() {
-				select {
-				case <-closed:
-					return
-				case <-time.After(10 * time.Millisecond):
-				}
-			}
-			n, err := client.Read(buf)
-			if err != nil {
-				return
-			}
-			if _, err := server.Write(buf[:n]); err != nil {
-				return
-			}
-		}
-	}()
-	u.Host = listener.Addr().String()
-	return u.String(), deaf, hangUp
-}
 
 // The client sets no time limit on a write. When the broker stops reading, a
 // publish waits in its write, with the lock of the connection, for as long as
 // that lasts, and a process that is told to stop does not stop. A connection
 // of Dial gives up after its limit.
 func TestAWriteToABrokerThatDoesNotReadEnds(t *testing.T) {
-	address, deaf, hangUp := deafBroker(t)
+	address, deaf, hangUp := testbroker.Deaf(t, testbroker.New(t))
 	conn, err := broker.DialWithin(address, 300*time.Millisecond)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -110,7 +36,7 @@ func TestAWriteToABrokerThatDoesNotReadEnds(t *testing.T) {
 	}
 	ctx := context.Background()
 	// To the default exchange with a key that no queue has: the broker drops
-	// these messages, and no other test sees them.
+	// these messages.
 	confirmation, err := ch.PublishWithDeferredConfirmWithContext(ctx, "", "nobody", false, false, amqp.Publishing{Body: []byte("one")})
 	if err != nil {
 		t.Fatal(err)
