@@ -14,6 +14,9 @@ RUN CGO_ENABLED=0 go build -trimpath -o /scc ./cmd/scc
 # No base image: no shell, no package manager, nothing but the binary.
 FROM scratch
 COPY --from=build /scc /scc
+# The certificates of the authorities, from the same image. Without them no
+# call to the Claude API can be made: the binary would trust nobody.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 # Not root. The number has no entry in a user file, and needs none.
 USER 65532:65532
 ENTRYPOINT ["/scc"]
