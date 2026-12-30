@@ -145,6 +145,21 @@ func TestAnOutageLongerThanADayIsRefused(t *testing.T) {
 	}
 	h.control("outage", SMS, MaxControlSeconds)
 	h.expectStatus("a message in an outage of a day", "k", sms("hello"), http.StatusServiceUnavailable)
+	// A time below zero does not end it, and a channel that does not exist
+	// is not closed without a word.
+	for _, body := range []string{`{"channel": "sms", "seconds": -1}`, `{"channel": "push", "seconds": 60}`} {
+		for _, control := range []string{"outage", "throttle"} {
+			response, err := http.Post(h.url+"/control/"+control, "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = response.Body.Close()
+			if response.StatusCode != http.StatusBadRequest {
+				t.Errorf("%s with %s: status %d, want 400", control, body, response.StatusCode)
+			}
+		}
+	}
+	h.expectStatus("a message after controls that were refused", "k2", sms("hello"), http.StatusServiceUnavailable)
 }
 
 // Switching off what is not on must not look like an outage to a request
