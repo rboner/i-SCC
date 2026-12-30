@@ -82,7 +82,7 @@ func (s *Server) handleControl(w http.ResponseWriter, r *http.Request, column st
 	}
 	for _, channel := range c.channels() {
 		if err := s.storeControl(r.Context(), column, channel, until); err != nil {
-			databaseFailed(w)
+			s.databaseFailed(w, err)
 			return
 		}
 		s.mu.Lock()
