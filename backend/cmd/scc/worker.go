@@ -50,7 +50,7 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err != nil {
 		return fmt.Errorf("the address of the database: %w", err)
 	}
-	defer pool.Close()
+	defer within(closeWait, pool.Close)
 	// No message is taken before the database answers.
 	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("the database does not answer: %w", err)
@@ -62,12 +62,12 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	if err != nil {
 		return fmt.Errorf("connect to the broker: %w", err)
 	}
-	defer func() { _ = consuming.Close() }()
+	defer within(closeWait, func() { _ = consuming.Close() })
 	publishing, err := broker.Dial(amqpURL)
 	if err != nil {
 		return fmt.Errorf("connect to the broker: %w", err)
 	}
-	defer func() { _ = publishing.Close() }()
+	defer within(closeWait, func() { _ = publishing.Close() })
 
 	// Every process that uses the broker declares the queues when it starts.
 	setup, err := consuming.Channel()
@@ -125,6 +125,26 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 		log.Warn("the worker ends although one of its halves has not stopped")
 	}
 	return first
+}
+
+// closeWait is how long the worker waits for each of its closes when it ends.
+const closeWait = 2 * time.Second
+
+// within runs f and waits for it for at most d. The pool is closed when
+// every connection is back, and a write that is stuck does not give its
+// connection back; a connection to the broker is closed when the broker has
+// answered, and a broker that has stopped reading does not answer. Neither
+// may keep a process that has decided to end.
+func within(d time.Duration, f func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-time.After(d):
+	}
 }
 
 // workerConfig is the worker of the plan, with the two rates from the

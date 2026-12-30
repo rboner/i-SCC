@@ -573,6 +573,113 @@ func TestTheWorkerEndsWhenItsRelayCannotGoOn(t *testing.T) {
 	}
 }
 
+// The other half: the consumers cannot go on, because a queue they read is
+// gone, and the relay is well. The worker ends with the error of its
+// consumers; a worker that went on would publish and send nothing.
+func TestTheWorkerEndsWhenItsConsumersCannotGoOn(t *testing.T) {
+	s := newStage(t)
+	out, served, _ := s.work()
+	ch, err := testbroker.Dial(t, s.vhost).Channel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ch.QueueDelete("retry.email", false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-served:
+		if err == nil || !strings.Contains(err.Error(), "the consumers: ") || !strings.Contains(err.Error(), "retry.email") {
+			t.Errorf("the worker ended with %v, want the error of its consumers about the queue", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatalf("the worker did not end; it wrote: %s", out.String())
+	}
+	if said := out.String(); strings.Contains(said, "one of its halves has not stopped") {
+		t.Errorf("the relay was not stopped when the consumers ended: %s", said)
+	}
+}
+
+// The result of a call cannot be written, because somebody else holds the
+// rows, and the worker is told to stop. It ends all the same: the write that
+// is stuck is left behind after the time the calls on their way get, and the
+// pool is not waited for until that write gives its connection back. The
+// test is the Go reviewer's.
+func TestAStuckWriteDoesNotKeepTheWorkerAlive(t *testing.T) {
+	ctx := context.Background()
+	s := newStage(t)
+	entered, release := make(chan struct{}, 10), make(chan struct{})
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		<-release
+	}))
+	t.Cleanup(web.Close)
+	s.env["PROVIDER_URL"] = web.URL
+	_, served, stop := s.work()
+	s.approve()
+	for range 2 { // both calls are on their way, both rows are claimed
+		select {
+		case <-entered:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the provider was not called")
+		}
+	}
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "select id from deliveries for update"); err != nil {
+		t.Fatal(err)
+	}
+	close(release) // the answers arrive, and the results wait for the locks
+	time.Sleep(500 * time.Millisecond)
+	stopped := time.Now()
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the worker ended with %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the worker did not end")
+	}
+	// Six seconds for the calls on their way, and two for the pool. A pool
+	// that is waited for without a limit comes back when the write that is
+	// stuck has run into the limit of its second try, ten and a half
+	// seconds after the stop: later than compose waits before it kills.
+	if took := time.Since(stopped); took < 6*time.Second || took > 9500*time.Millisecond {
+		t.Errorf("the worker ended %v after the stop, want after the six seconds of the calls and within two more", took)
+	}
+}
+
+// The broker stops reading, and the worker is told to stop. Everything it
+// would say to the broker now waits for an answer that does not come: the
+// cancelling of its consumers, the closing of its connections. It ends all
+// the same, and says that it left something behind.
+func TestTheWorkerStopsAlthoughTheBrokerNoLongerAnswers(t *testing.T) {
+	s := newStage(t)
+	address, deaf, hangUp := testbroker.Deaf(t, s.vhost)
+	// The stand-in hangs up before anything else of the test is taken away.
+	defer hangUp()
+	s.env["AMQP_URL"] = address
+	out, served, stop := s.work()
+	deaf.Store(true)
+	time.Sleep(100 * time.Millisecond)
+	stopped := time.Now()
+	stop()
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("the worker ended with %v, want no error after a stop", err)
+		}
+	case <-time.After(16 * time.Second):
+		t.Fatalf("the worker did not end %v after the stop; it wrote: %s", time.Since(stopped), out.String())
+	}
+	if said := out.String(); !strings.Contains(said, "one of its halves has not stopped") {
+		t.Errorf("the worker did not say that it left its consumers behind: %s", said)
+	}
+}
+
 // What a worker needs and does not have: it says so and ends, and compose
 // starts it again.
 func TestAWorkerThatCannotStart(t *testing.T) {
