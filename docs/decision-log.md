@@ -883,11 +883,11 @@ Three reviewer agents and the one request of the CI read the change with the sam
 - When somebody saved another brief while the preview was open, the preview went away with its message that nothing was sent. The page keeps the message where the brief is.
 - "Boş kalan alanı doldurun" stood next to a field with a 0.
 
-- The CI read the fixes once more and found three narrower cases: two phrases that share one list of cities, "SMS ile değerli müşterilerimize", and a message about a change of somebody else that came back later. They are fixed too. The rules for words are left alone after this: each round finds a rarer sentence, a wrong stop costs one click, and a missed group is still shown to whoever approves, in the rule and in the text.
+- The CI read the fixes once more and found three narrower cases: two phrases that share one list of cities, "SMS ile değerli müşterilerimize", and a message about a change of somebody else that came back later. They are fixed too, and so are two that a reviewer found in these fixes: two lists in one brief were read as one, and the message could still come back under a new reading. The rules for words are left alone after this: each round finds a rarer sentence, a wrong stop costs one click, and a missed group is still shown to whoever approves, in the rule and in the text.
 
 Both kinds of mistake in the words came from rules that were tried with single examples. A sentence that has to hold for every input, "what is the same on both sides gives no warning", finds them sooner than one more example.
 
-Broken on purpose, each once: 86 guards of the Go code that this change adds or touches, and 116 of the page, which are all it has. Each was caught, and by a test about it. In the first round one of the page was not: that the customers are counted again after a refusal, because this change had made the test for it say less. Two of the Go code were caught only by the test of the version of the checks, which falls whenever one of those files changes. They have tests of their own now.
+Broken on purpose, each once: 87 guards of the Go code that this change adds or touches, and 118 of the page, which are all it has. Each was caught, and by a test about it. In the first round one of the page was not: that the customers are counted again after a refusal, because this change had made the test for it say less. Two of the Go code were caught only by the test of the version of the checks, which falls whenever one of those files changes. They have tests of their own now.
 
 ## Agent mistakes
 
