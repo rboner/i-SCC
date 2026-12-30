@@ -20,6 +20,10 @@ import (
 // asked to stop. A test shortens it.
 var stopGrace = 5 * time.Second
 
+// providerPort is where the provider listens, and where the commands look for
+// it, when nothing else is set.
+const providerPort = "8080"
+
 // serveProvider runs the mock provider until ctx ends.
 func serveProvider(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	url := getenv("PROVIDER_DATABASE_URL")
@@ -48,7 +52,7 @@ func serveProvider(ctx context.Context, getenv func(string) string, out io.Write
 
 	addr := getenv("PROVIDER_ADDR")
 	if addr == "" {
-		addr = ":8080"
+		addr = ":" + providerPort
 	}
 	var listen net.ListenConfig
 	listener, err := listen.Listen(ctx, "tcp", addr)
@@ -139,7 +143,7 @@ func providerURL(getenv func(string) string) string {
 	if url := getenv("PROVIDER_URL"); url != "" {
 		return strings.TrimRight(url, "/")
 	}
-	return "http://127.0.0.1:8080"
+	return "http://127.0.0.1:" + providerPort
 }
 
 // providerHealth fails unless the provider answers. The image has no shell,
