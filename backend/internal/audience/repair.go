@@ -22,6 +22,8 @@ func overreach(first, second answer, faults []Fault) string {
 	namedConditions, namedPhrases := map[string]bool{}, map[int]bool{}
 	newConditions, newPhrases := 0, 0
 	mayGo := false
+	misread := map[int]bool{}       // phrases that a mistake names by themselves
+	several := map[int]bool{}       // phrases for everyone, when there are more than one
 	optional := map[string]bool{}   // conditions that may go, and may not change
 	impossible := map[string]bool{} // conditions the rule language refuses
 	before, after := contents(first.Rule), contents(second.Rule)
@@ -30,7 +32,7 @@ func overreach(first, second answer, faults []Fault) string {
 			namedConditions[f.Condition] = true
 		}
 		if f.Phrase >= 0 {
-			namedPhrases[f.Phrase] = true
+			namedPhrases[f.Phrase], misread[f.Phrase] = true, true
 		}
 		switch f.Code {
 		case needlessID:
@@ -48,13 +50,12 @@ func overreach(first, second answer, faults []Fault) string {
 		case everyonePhrases:
 			// Of several phrases for everyone one stays, and the mistake
 			// does not say which. Without any there is room for one.
-			several := false
 			for i, p := range first.Criteria {
 				if slices.Contains(p.ConditionIDs, EveryoneID) {
-					namedPhrases[i], several = true, true
+					namedPhrases[i], several[i] = true, true
 				}
 			}
-			if !several {
+			if len(several) == 0 {
 				newPhrases++
 			}
 		case badRule:
@@ -125,11 +126,27 @@ func overreach(first, second answer, faults []Fault) string {
 	}
 	rest := slices.Clone(second.Criteria)
 	became := map[int]Phrase{}
-	kept := map[string]bool{} // conditions that a phrase still asks for
+	asked := map[string]bool{} // conditions that a phrase asked for
+	kept := map[string]bool{}  // and those that one still asks for
+	room := newPhrases
 	for i, p := range first.Criteria {
+		for _, id := range p.ConditionIDs {
+			asked[id] = true
+		}
 		if namedPhrases[i] {
 			for _, id := range p.ConditionIDs {
 				kept[id] = true
+			}
+			if misread[i] || !several[i] {
+				room++
+				continue
+			}
+			// One of several for everyone, and quoted right: it is here
+			// with the same words, whatever it is now, or it is gone.
+			at := slices.IndexFunc(rest, func(q Phrase) bool { return slices.Equal(spell(q.Text).letters, spell(p.Text).letters) })
+			if at >= 0 {
+				became[i] = rest[at]
+				rest = slices.Delete(rest, at, at+1)
 			}
 			continue
 		}
@@ -158,14 +175,14 @@ func overreach(first, second answer, faults []Fault) string {
 	// A condition whose phrases were all given up is gone, and nothing may
 	// come in its place that no phrase asked for.
 	for _, c := range before {
-		if impossible[c.id] && !kept[c.id] {
+		if impossible[c.id] && asked[c.id] && !kept[c.id] {
 			named--
 		}
 	}
 	if room := named + newConditions; len(left) > room {
 		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(left), room)
 	}
-	if room := len(namedPhrases) + newPhrases; len(rest) > room {
+	if len(rest) > room {
 		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(rest), room)
 	}
 
@@ -210,8 +227,9 @@ func undecided(a answer, p Phrase) bool {
 // phrase of the first answer: the one with the most words in common. A
 // phrase that was misquoted comes back with other letters, and still with
 // its words. A phrase of one word may have none left, and then it is the one
-// with the longest stretch of letters in common, if that is at least half of
-// it. It is -1 when there is none.
+// with the fewest letters changed, if that is one letter or one in four. The
+// endings of Turkish make many words half alike, so no more than that will
+// do. It is -1 when there is none.
 func closest(p Phrase, among []Phrase) int {
 	best, most := -1, 0
 	for i, q := range among {
@@ -230,32 +248,35 @@ func closest(p Phrase, among []Phrase) int {
 		return best
 	}
 	letters := spell(strings.ToLower(p.Text)).letters
+	fewest := max(1, len(letters)/4) + 1
 	for i, q := range among {
-		if n := stretch(letters, spell(strings.ToLower(q.Text)).letters); n > most {
-			best, most = i, n
+		if n := distance(letters, spell(strings.ToLower(q.Text)).letters); n < fewest {
+			best, fewest = i, n
 		}
-	}
-	if most <= 2 || 2*most < len(letters) {
-		return -1
 	}
 	return best
 }
 
-// stretch returns the length of the longest run of letters that two texts
-// have in common.
-func stretch(a, b []rune) int {
-	longest, before := 0, make([]int, len(b)+1)
-	for _, r := range a {
+// distance returns how many letters have to be changed, added or taken out
+// to make one text of another.
+func distance(a, b []rune) int {
+	before := make([]int, len(b)+1)
+	for j := range before {
+		before[j] = j
+	}
+	for i, r := range a {
 		now := make([]int, len(b)+1)
+		now[0] = i + 1
 		for j, s := range b {
-			if r == s {
-				now[j+1] = before[j] + 1
-				longest = max(longest, now[j+1])
+			change := before[j]
+			if r != s {
+				change++
 			}
+			now[j+1] = min(change, before[j+1]+1, now[j]+1)
 		}
 		before = now
 	}
-	return longest
+	return before[len(b)]
 }
 
 // content is one condition: its id, and what it says without the id.

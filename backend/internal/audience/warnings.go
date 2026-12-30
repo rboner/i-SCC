@@ -123,7 +123,8 @@ func Holds(list []string, value string) bool {
 func StandsIn(brief, value string) bool { return standsIn(brief, value, false) }
 
 // beginsIn is StandsIn for words that may have one more ending in the text:
-// "pazar günü" stands in "pazar gününe kadar".
+// "pazar günü" stands in "pazar gününe kadar". "Pazar" does not stand in
+// "pazartesi", nor "ocak 3" in "ocak 31".
 func beginsIn(brief, value string) bool { return standsIn(brief, value, true) }
 
 func standsIn(brief, value string, ending bool) bool {
@@ -132,11 +133,22 @@ func standsIn(brief, value string, ending bool) bool {
 		return i >= 0 && i < len(text.letters) && (unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i]) || text.letters[i] == '-')
 	}
 	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
-		if !inWord(i-1) && (ending || !inWord(i+len(looked.letters))) {
+		end := i + len(looked.letters)
+		if !inWord(i-1) && (!inWord(end) || ending && !anotherDay(looked.letters, text.letters[end:])) {
 			return true
 		}
 	}
 	return false
+}
+
+// anotherDay says whether what follows a value makes another day of it: one
+// more digit, or the rest of the name of the day after.
+func anotherDay(value, after []rune) bool {
+	if unicode.IsDigit(after[0]) {
+		return true
+	}
+	ends, begins := string(value), string(after)
+	return strings.HasSuffix(ends, "pazar") && strings.HasPrefix(begins, "tesi") || strings.HasSuffix(ends, "cuma") && strings.HasPrefix(begins, "rtesi")
 }
 
 // outside returns a brief without the stretches that some phrases take.

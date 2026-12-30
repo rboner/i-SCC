@@ -169,6 +169,15 @@ func TestEdited(t *testing.T) {
 	if again := Edited(first, language, phrases); !slices.Equal(ids(again), ids(first)) || slices.Contains(ids(again), "c1") {
 		t.Errorf("the same edit twice: %q and then %q", ids(first), ids(again))
 	}
+	// Also when no phrase names it: a person can have added it.
+	first = Edited(rule("c1"), language, nil)
+	if again := Edited(first, language, nil); !slices.Equal(ids(again), ids(first)) {
+		t.Errorf("the same edit twice, without a phrase: %q and then %q", ids(first), ids(again))
+	}
+	// Another id is another condition, however alike the two are.
+	if got := ids(Edited(rule("c1'"), rule("c2"), nil)); !slices.Equal(got, []string{"c2"}) {
+		t.Errorf("a new condition in the place of one like it: %q", got)
+	}
 	// Not an id that another condition of the new rule has, or a phrase.
 	two := rule("c1", "c1'")
 	two.Rule.Conditions[0].Field, two.Rule.Conditions[1].Field = "language", "language"

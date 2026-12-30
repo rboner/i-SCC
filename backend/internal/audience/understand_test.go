@@ -393,6 +393,31 @@ func TestTwoPhrasesForEveryone(t *testing.T) {
 	if result, _, _, err := understand(t, more, text(t, first), text(t, third)); err != nil || result.Outcome != Unusable {
 		t.Errorf("one more phrase: %s, %v; want the correction refused", result.Outcome, err)
 	}
+	// Nor for another one in the place of one of the two.
+	swapped := written(t, "everyone", "null", p("Herkese", EveryoneID), Phrase{Text: "pazartesi sabahı", Role: RoleTone})
+	if result, _, _, err := understand(t, more, text(t, first), text(t, swapped)); err != nil || result.Outcome != Unusable {
+		t.Errorf("another phrase: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	// A phrase that is misquoted as well may come back with other letters.
+	misquoted := written(t, "everyone", "null", p("Herkese", EveryoneID), p("bütün müşterilerre", EveryoneID))
+	if result, _, _, err := understand(t, about, text(t, misquoted), text(t, written(t, "everyone", "null", p("Herkese", EveryoneID), other))); err != nil || result.Outcome != Ready {
+		t.Errorf("two mistakes: %s, %q, %v", result.Outcome, result.Problems, err)
+	}
+}
+
+// A condition that the rule language refuses, and that no phrase asked for:
+// two mistakes, and a correction that answers both is taken.
+func TestARefusedConditionWithoutAPhrase(t *testing.T) {
+	const about = "son 20 günde en az 3 kez alanlara"
+	never := strings.Replace(bought, `"min_count":3`, `"min_count":0`, 1)
+	if never == bought {
+		t.Fatal("the condition has another form")
+	}
+	first := written(t, "filtered", all(never), Phrase{Text: "alanlara", Role: RoleOther})
+	second := written(t, "filtered", all(bought), Phrase{Text: "alanlara", Role: RoleOther}, p("son 20 günde en az 3 kez", "c3"))
+	if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != Ready {
+		t.Errorf("%s, %q, %v; want the correction taken", result.Outcome, result.Problems, err)
+	}
 }
 
 // An open phrase of one word, misquoted by a letter: the correction has no
@@ -409,12 +434,20 @@ func TestAnOpenPhraseOfOneWord(t *testing.T) {
 	if result, _, _, err := understand(t, about, text(t, open("VIP'lerr")), text(t, open("yazalım"))); err != nil || result.Outcome != Unusable {
 		t.Errorf("another word: %s, %v; want the correction refused", result.Outcome, err)
 	}
+	// Also one with the same ending.
+	const both = "VIP'lere ve üyelere yazalım."
+	if result, _, _, err := understand(t, both, text(t, open("VIB'lere")), text(t, open("üyelere"))); err != nil || result.Outcome != Unusable {
+		t.Errorf("another word with the same ending: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	if result, _, _, err := understand(t, both, text(t, open("VIB'lere")), text(t, open("VIP'lere"))); err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("one wrong letter: %s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
+	}
 	for _, c := range []struct {
 		a, b string
 		want int
-	}{{"", "abc", 0}, {"abcd", "xbcy", 2}, {"abab", "babab", 4}, {"abc", "def", 0}} {
-		if got := stretch([]rune(c.a), []rune(c.b)); got != c.want {
-			t.Errorf("%q and %q have %d letters in a row in common, want %d", c.a, c.b, got, c.want)
+	}{{"", "abc", 3}, {"abc", "", 3}, {"abc", "abc", 0}, {"abc", "axc", 1}, {"abc", "ac", 1}, {"ac", "abc", 1}, {"abcd", "bcde", 2}, {"kadinlara", "kizlara", 3}} {
+		if got := distance([]rune(c.a), []rune(c.b)); got != c.want {
+			t.Errorf("%q becomes %q with %d changes, want %d", c.a, c.b, got, c.want)
 		}
 	}
 }
