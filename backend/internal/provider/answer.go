@@ -19,7 +19,7 @@ const MaxRetryAfter = 60 * time.Second
 // then takes the time an answer takes, and then answers.
 func (s *Server) answer(ctx context.Context, w http.ResponseWriter, req request, v verdict) {
 	if err := writeDown(ctx, s.pool, req, v, false); err != nil {
-		databaseFailed(w)
+		s.databaseFailed(w, err)
 		return
 	}
 	// A provider that is closed says so at once.
