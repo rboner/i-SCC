@@ -68,6 +68,10 @@ func (s spelled) find(phrase spelled, from int) int {
 	return -1
 }
 
+// Contains says whether a part stands in a text, in the spelling in which a
+// phrase is looked for in a brief.
+func Contains(text, part string) bool { return spell(text).find(spell(part), 0) >= 0 }
+
 // cover returns, for each letter of a brief, whether one of the phrases
 // takes it. A phrase that stands in the brief twice takes the first place
 // that is not taken yet, so two phrases with the same words take both.
