@@ -32,8 +32,8 @@ var (
 	bundle = regexp.MustCompile(`(?i)` + number + `(?: \p{L}+ | ?)al(?:ana|[ıiİ]n|[ıiİ]p)?,? (?:- )?` + number + `\.?(?: \p{L}+)? (öde|bedava|[üu]crets[iİ]z|bedels[iİ]z|hed[iİ]ye)\p{L}*`)
 
 	// ownGift is a gift that is no promise beyond the offer: the discount
-	// itself ("250 TL indirim hediye ediyoruz", where WithoutDays has put a #
-	// in the place of the amount), or one that the reader is to choose.
+	// itself ("250 TL indirim hediye ediyoruz", where WithoutAmounts has put a
+	// # in the place of the amount), or one that the reader is to choose.
 	ownGift = regexp.MustCompile(`(?i)# *(?:'?l[ıiİ]k)?(?: ?[iİ]nd[iİ]r[iİ]m\p{L}*)? ?hed[iİ]ye\p{L}*(?: çek\p{L}*)?|(?:^|[^\p{L}])en \p{L}+ hed[iİ]ye\p{L}*|hed[iİ]yen[iİ]z[iİ] seç\p{L}*`)
 
 	// A subject and a text end a sentence without a full stop.
@@ -71,16 +71,13 @@ func bundlesIn(text string) (kinds []string, words map[string]string, rest strin
 // about too: the number alone would pass. The code of the offer is no promise,
 // whatever it is called.
 func promised(text string, offer audience.Offer) []Warning {
-	if offer.Code != "" {
-		text = strings.ReplaceAll(text, offer.Code, "#")
-	}
 	var out []Warning
 	extra := func(value string) {
 		out = append(out, Warning{NotOffered, value, fmt.Sprintf("Metinde var ama teklifte yok: %s", value)})
 	}
 	sameHalf := halfIsFifty(text, offer)
-	said, saidWords, text := bundlesIn(audience.WithoutDays(text))
-	offered, offeredWords, rest := bundlesIn(offer.Discount + " . " + offer.Ends)
+	said, saidWords, text := bundlesIn(inWords(withoutTheCode(text, offer.Code)))
+	offered, offeredWords, rest := bundlesIn(inWords(offer.Discount + " . " + offer.Ends))
 	for _, kind := range said {
 		if offeredWords[kind] == "" {
 			extra(saidWords[kind])
@@ -92,13 +89,6 @@ func promised(text string, offer audience.Offer) []Warning {
 		}
 	}
 
-	text = ownGift.ReplaceAllStringFunc(text, func(found string) string {
-		if strings.Contains(strings.ToLower(found), " çek") {
-			return found // a voucher is something else than the discount
-		}
-		return "#"
-	})
-	text = giftAtTheEnd.ReplaceAllString(text, "${1}. ")
 	compare := func(in, meant string) {
 		switch {
 		case in != "" && meant == "":
@@ -124,11 +114,39 @@ func promised(text string, offer audience.Offer) []Warning {
 	return out
 }
 
-// hasNumbers says whether a discount has a number or a bundle to look for. One
-// without is looked for in its own words, as a whole.
+// inWords prepares a text for the words of this file, and the offer in the
+// same way: what is the same in both has to look the same. Neither has its
+// amounts and days any more, nor a gift that is only the discount.
+func inWords(text string) string {
+	text = ownGift.ReplaceAllStringFunc(audience.WithoutAmounts(text), func(found string) string {
+		if strings.Contains(strings.ToLower(found), " çek") {
+			return found // a voucher is something else than the discount
+		}
+		return "#"
+	})
+	return giftAtTheEnd.ReplaceAllString(audience.WithoutDays(text), "${1}. ")
+}
+
+// withoutTheCode returns a text without the code of the offer. A code can be a
+// word of a promise, "KARGO BEDAVA! Kod: BEDAVA": where the text says of one of
+// them that it is the code, the others are words.
+func withoutTheCode(text, code string) string {
+	if code == "" {
+		return text
+	}
+	quoted := regexp.QuoteMeta(code)
+	called := regexp.MustCompile(`(?i:kod\p{L}*[:"“ ]*` + quoted + `)|` + quoted + `["”]? (?i:kod)`)
+	if called.MatchString(text) {
+		return called.ReplaceAllString(text, ",")
+	}
+	return strings.ReplaceAll(text, code, ",")
+}
+
+// hasNumbers says whether a discount has a number, a bundle or a half to look
+// for. One without is looked for in its own words, as a whole.
 func hasNumbers(discount string) bool {
-	kinds, _, _ := bundlesIn(discount)
-	return len(kinds) > 0 || len(audience.OfferValues(audience.Offer{Discount: discount})) > 0
+	kinds, _, _ := bundlesIn(inWords(discount))
+	return len(kinds) > 0 || oneOf(discount, half) != "" || len(audience.OfferValues(audience.Offer{Discount: discount})) > 0
 }
 
 // halfIsFifty says whether the text and the offer say the same half, one as

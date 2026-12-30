@@ -307,7 +307,7 @@ func Compare(t Text, offer audience.Offer) []Warning {
 	if offer.Ends != "" && len(audience.Days(offer.Ends)) == 0 && !audience.Mentioned(text, offer.Ends) {
 		out = append(out, left(offer.Ends))
 	}
-	if offer.Discount != "" && !hasNumbers(offer.Discount) && !sameHalf && !audience.Mentioned(text, offer.Discount) {
+	if offer.Discount != "" && !hasNumbers(offer.Discount) && !audience.Mentioned(text, offer.Discount) {
 		out = append(out, left(offer.Discount))
 	}
 	// What stands in a text twice is told once.

@@ -240,9 +240,15 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Yarı fiyatına", audience.Offer{Discount: "%50 indirim"}, nil},
 		{"%20 indirim, ikinci ürüne %50", audience.Offer{Discount: "%20 indirim, ikinci ürün yarı fiyatına"}, nil},
 		{"%50 indirim", audience.Offer{Discount: "yarı fiyat"}, nil},
+		{"%50 indirim", audience.Offer{Discount: "yarı fiyat ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz"}},
+		{"Kapınıza gelir", audience.Offer{Discount: "yarı fiyat ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz", OfferLeft + " yarı fiyat"}},
 		{"%60 indirim", audience.Offer{Discount: "yarı fiyat"}, []string{NotOffered + " %60", OfferLeft + " yarı fiyat"}},
 		{"Kodunuz: BEDAVA-20", audience.Offer{Code: "BEDAVA-20"}, nil},
 		{"Kodunuz: BEDAVA. Montaj da bedava.", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"%10 indirim. Kodunuz: ucretsizkargo.", audience.Offer{Discount: "%10 ve ücretsiz kargo", Code: "UCRETSIZKARGO"}, []string{OfferLeft + " ücretsiz"}},
+		{"KARGO BEDAVA! Kod: BEDAVA", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"KARGO BEDAVA! BEDAVA koduyla", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"BEDAVA ile alın", audience.Offer{Code: "BEDAVA"}, nil},
 		{"%10 indirim. Kodunuz: UCRETSIZKARGO.", audience.Offer{Discount: "%10 ve ücretsiz kargo", Code: "UCRETSIZKARGO"}, []string{OfferLeft + " ücretsiz"}},
 		// A gift that is the discount, and one that comes on top of it.
 		{"250 TL indirim hediye ediyoruz", audience.Offer{Discount: "250 TL"}, nil},
@@ -251,6 +257,9 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"%20 indirim, kupa hediyemiz de var", audience.Offer{Discount: "%20"}, []string{NotOffered + " hediyemiz"}},
 		{"100 TL hediye çeki", audience.Offer{Discount: "100 TL"}, []string{NotOffered + " hediye çeki"}},
 		{"%20 indirim", audience.Offer{Discount: "%20 indirim ve kahve hediye"}, []string{OfferLeft + " hediye"}},
+		{"14 Şubat hediyemiz sizi bekliyor", audience.Offer{Ends: "14 Şubat"}, []string{NotOffered + " hediyemiz"}},
+		{"KIS20 hediyemiz sizi bekliyor", audience.Offer{Code: "KIS20"}, []string{NotOffered + " hediyemiz"}},
+		{"%20 indirim", audience.Offer{Discount: "%20 indirim ve hediye kahve"}, []string{OfferLeft + " hediye"}},
 		{"%20 indirim, kahve hediye", audience.Offer{Discount: "%20 indirim ve kahve hediye"}, nil},
 		{"Kahve hediye.", audience.Offer{Discount: "hediye kahve"}, []string{OfferLeft + " hediye kahve"}},
 		{"3 al 2 öde", audience.Offer{}, []string{NotOffered + " 3 al 2 öde"}},
@@ -283,6 +292,19 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%q: %q, want %q", c.text, got, c.want)
 		}
+	}
+}
+
+// A text that says the offer word for word leaves nothing out and adds
+// nothing, whatever the offer is, and in whichever form its letters came.
+func TestATextThatIsTheOffer(t *testing.T) {
+	for _, offer := range []string{"250 TL hediye", "%20 indirim hediyemiz", "2 ürün alana 100 TL hediye çeki", "100 TL'lik hediye çeki", "3 al 2 öde", "3 al 2 o\u0308de", "2 alana 1 bedava ve ücretsiz kargo", "kahve hediye", "%20 indirim ve kahve hediye", "yarı fiyatına", "ikinci ürün %50 indirimli", "300 TL üzeri kargo bizden", "10 Ocak'a kadar hediye paketi bedava"} {
+		if got := Compare(sms(offer), audience.Offer{Discount: offer}); len(got) != 0 {
+			t.Errorf("%q: %+v, want no warning", offer, got)
+		}
+	}
+	if got := Compare(sms("3 alın 2 ödeyin"), audience.Offer{Discount: "3 al 2 o\u0308de"}); len(got) != 0 {
+		t.Errorf("a letter in two characters: %+v", got)
 	}
 }
 
