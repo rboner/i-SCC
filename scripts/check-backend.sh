@@ -8,6 +8,9 @@
 # the host. The linter has its own image. The caches live in three Docker
 # volumes, harness-go-mod, harness-go-build and harness-golangci, so a second
 # run is fast.
+#
+# The tests talk to a real RabbitMQ. The script starts one for them, from the
+# service in compose.yaml, and removes it with its data when it exits.
 set -eu
 
 IMAGE='golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a'
@@ -55,14 +58,17 @@ if [ -n "$nested" ]; then
   exit 1
 fi
 
+# in_go <shell command> [options for docker run...]
 # Runs a shell command in the Go image, in backend/.
 # The source is mounted read-only: a check must not change what it checks.
 # The image sets GOTOOLCHAIN=local, so Go does not fetch another toolchain.
 in_go() {
-  docker run --rm \
+  script=$1
+  shift
+  docker run --rm "$@" \
     -v "$dir:/src:ro" -w /src \
     -v harness-go-mod:/go/pkg/mod -v harness-go-build:/root/.cache/go-build \
-    "$IMAGE" sh -c "$1"
+    "$IMAGE" sh -c "$script"
 }
 
 rc=0
@@ -76,6 +82,47 @@ if [ "$mode" = audit ]; then
   fi
   echo "audit: ok (govulncheck found no known vulnerability that the code calls)"
   exit 0
+fi
+
+# The RabbitMQ for the tests is the service from compose.yaml, so the tests
+# meet the image and the settings that `docker compose up` runs.
+# compose.test.yaml takes the host port away.
+#
+# Every run has a compose project of its own, named after the process id of
+# this script. Two runs share no container, network or data, so they can go
+# at the same time, and neither can remove what belongs to the other. The same
+# holds for a development stack that is up. The name is unique among the
+# processes of one machine, not across machines or containers that share one
+# Docker daemon. -p and -f are given here, so COMPOSE_PROJECT_NAME and
+# COMPOSE_FILE from the caller's shell do not apply.
+project=scc-test-$$
+compose() {
+  docker compose -p "$project" -f "$top/compose.yaml" -f "$top/compose.test.yaml" "$@"
+}
+# Removes the test broker of this run, its network and its data.
+stop_broker() {
+  compose down --volumes --remove-orphans >/dev/null 2>&1 ||
+    echo "backend: could not remove the test broker. Remove it with: docker compose -p $project down --volumes" >&2
+}
+# A run that is killed cannot clean up, and its broker keeps running. This run
+# names such brokers and leaves them alone: it cannot tell them from the
+# broker of a run that is going. If the list cannot be read, the start of the
+# broker below fails for the same reason and says so.
+others=$(docker compose ls --all --quiet 2>/dev/null | grep '^scc-test-' | grep -v -x "$project" | tr '\n' ' ' || true)
+if [ -n "$others" ]; then
+  echo "backend: note: other test brokers exist: $others" >&2
+  echo "backend: note: each belongs to a run that is going, or was left by a run that was killed. To remove one that no run uses: docker compose -p <name> down --volumes" >&2
+fi
+trap stop_broker EXIT
+trap 'exit 130' INT TERM
+# Process ids are used again. This removes what a killed run with the same id
+# may have left, so that the broker below starts empty.
+stop_broker
+# --wait returns when the service's healthcheck passes, and fails when it does not.
+if ! compose up --detach --wait rabbitmq; then
+  compose logs --tail 20 rabbitmq >&2 || true
+  echo "backend: FAIL: the RabbitMQ for the tests did not start or did not become healthy. Its last log lines are above. Check that Docker is running." >&2
+  exit 1
 fi
 
 in_go '
@@ -96,7 +143,7 @@ in_go '
   fi
   # -count=1 runs the tests every time instead of replaying a stored result.
   go test -race -count=1 ./...
-' || rc=$?
+' --network "${project}_default" -e TEST_AMQP_URL=amqp://guest:guest@rabbitmq:5672/ || rc=$?
 if [ "$rc" -ne 0 ]; then
   echo "backend: FAIL: the Go checks failed (exit $rc). If nothing above names gofmt, vet or a test, check that Docker is running." >&2
   exit 1

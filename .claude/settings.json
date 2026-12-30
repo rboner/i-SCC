@@ -14,7 +14,6 @@
       "Edit(secrets/**)",
       "Edit(*.pem)",
       "Edit(*.key)",
-      "Bash(git push *)",
       "Bash(git commit *--no-verify*)",
       "Bash(git reset --hard *)",
       "Bash(git clean *)",

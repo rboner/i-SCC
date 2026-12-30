@@ -9,11 +9,12 @@ Working rules for agents in this repository. `docs/harness.md` explains the part
 - `make hooks`: installs the commit hook, which runs `make precommit` (hygiene, secret scan of staged changes). Needed once per clone; `make check` fails until it is done.
 - `make audit`: known vulnerabilities in the Go modules of `backend/`. Run it after adding or updating a Go module. It needs the network, so it is not part of `make check`.
 
-The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is React with Material UI, an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
+The backend is Go and lives in `backend/`. `make backend` runs `gofmt`, `go vet`, the tests with the race detector and `golangci-lint` from pinned Docker images, so Go is not installed on the host. For the tests every run starts a RabbitMQ of its own from `compose.yaml` and `compose.test.yaml`, in a compose project named `scc-test-<pid>`, and removes it on exit, so runs can go at the same time. A killed run leaves its broker running: later runs name it and do not remove it, and neither should an agent whose run it was not. A broker test fails without `TEST_AMQP_URL`, it does not skip. It fails if `backend/` has no `go.mod`, a second `go.mod`, or no test that Go can find. The frontend is React with Material UI, an npm project in `frontend/`. `make frontend` runs `npm ci` and then its npm scripts `format:check`, `lint`, `typecheck` and `test` from a pinned Node image. It fails if `package.json`, `package-lock.json` or one of those four scripts is missing.
 
 ## Architecture
 
-Not written yet: there is no product code. The first change that adds product code writes this section.
+- `compose.yaml` runs PostgreSQL and RabbitMQ and needs no `.env`. There is no API, worker, mock provider or frontend yet, and nothing uses PostgreSQL.
+- `backend/` is one Go module. `internal/broker` is the only place that names exchanges, queues and their arguments: `Declare` creates the exchanges `notifications` and `notifications.dlx` and, for each of the channels `sms` and `email`, the quorum queues `send`, `retry` and `dlq`. The arguments of an existing queue cannot be changed, so changing one means deleting the queue. A delivery time is built by `DeliverAt` and is an `int64`: the client cuts a Go `int` in a table to 32 bits without an error.
 
 ## Working rules
 
@@ -34,7 +35,7 @@ Only things an agent got wrong in this project, each with an entry under "Agent 
 ## Never
 
 - Read, print or edit `.env`, `.env.*`, `secrets/`, `*.pem` or `*.key`. Variable names go in `.env.example`, without values.
-- Run `git push`, `git commit --no-verify`, `git reset --hard`, `git clean` or `rm -rf`.
+- Run `git commit --no-verify`, `git reset --hard`, `git clean` or `rm -rf`. Push anything the developer did not ask you to push in this session, or push with `--force`: the settings of this repository have no rule for `git push` any more, so this line is what stops a wrong push.
 - Call the real Claude API from a test. Model calls go through an interface with a fake implementation; `make` removes `ANTHROPIC_API_KEY` from the environment of every check.
 - Add an allowlist entry to `.gitleaks.toml` or weaken a check without a `DECISIONS.md` entry in the same commit.
 - Pin a Docker image, CI action or tool without its line in `docs/dependencies.md` (`make check` fails then), or add a package without confirming the five points in that file and committing the lockfile.

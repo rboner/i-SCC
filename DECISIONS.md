@@ -11,7 +11,7 @@ The working rules and check tools were prepared on 2026-12-23, before the case s
 - Backend checks: `gofmt`, `go vet`, the tests with the race detector, golangci-lint. `make audit` runs govulncheck.
 - Frontend checks: `npm ci`, then the project's own `format:check`, `lint`, `typecheck` and `test` scripts, on Node 22.
 - Review: three read-only reviewer agents and one contract.
-- Deny list for agents: env and key files, `git push`, `--no-verify`, `reset --hard`, `clean`, `rm -rf`.
+- Deny list for agents: env and key files, `--no-verify`, `reset --hard`, `clean`, `rm -rf`. `git push` was on it until 2026-12-29; the entry below says what changed.
 - Commit hook through `core.hooksPath`, installed by `make hooks`.
 
 ## Decisions
@@ -39,13 +39,15 @@ The review of the cut reported one blocking and four advisory findings. The deve
 
 ### 2026-12-29 The frontend is React with Material UI
 
-The developer decided to build the frontend with React and Material UI. The case brief, read again on that day, says "Frontend Vue.js" and names neither. The agent pointed this out, and the developer confirmed the choice. Alternative: Vue.js, as the brief says.
+The developer decided to build the frontend with React and Material UI. The case brief, read again on that day, says "Frontend Vue.js" and names neither. The agent pointed this out, and the developer confirmed the choice. Alternative: Vue.js, which the brief names.
+
+Added later on that day: the official case mail allows React and leaves the choice of frontend to the candidate, and where the mail and the case page differ, the mail counts. So React does not depart from what was asked. This is recorded from the developer's word and from section 21 of `docs/design-plan.md`; the mail is not in the repository, and the agent that wrote this paragraph has not read it.
 
 The Vue reviewer is replaced by a React reviewer, `.claude/agents/react-reviewer.md`. Its list was written from the documentation of that day: React 19.3.1 and Material UI 9.6.0, the newest versions in the npm registry, with react.dev and mui.com for the rules and for what version 9 removed. The frontend check needs no change: it runs the project's own four npm scripts, whatever the framework.
 
 ### 2026-12-29 An AI review job in CI
 
-The developer chose an API key as the credential. It is the repository secret `ANTHROPIC_API_KEY`, which the developer adds. Alternatives: an OAuth token of a Claude subscription, or workload identity federation, which stores no key.
+The developer chose an API key as the credential. It is the repository secret `ANTHROPIC_API_KEY`, which the developer adds. Alternatives: an OAuth token of a Claude subscription, or workload identity federation, which stores no key. On 2026-12-30 the developer replaced the key by workload identity and the action by one API request; the end of this entry says where the job stands.
 
 The developer named no spending limit, so the agent chose the rest. Each line is open to change:
 
@@ -61,7 +63,51 @@ The developer named no spending limit, so the agent chose the rest. Each line is
 
 The review of this job reported one blocking and four advisory findings. The developer accepted all five, and they were fixed on the same branch.
 
-Not run yet: there is no pushed repository and no pull request to try it on.
+The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a second after the session started, and the log hid why. What followed was done by the developer with the session that wrote the plan, in pull requests #5, #7 and #8, and their descriptions give the reasons. This entry only says where the job stands now, so that it does not contradict the workflow:
+
+- #5 installed bubblewrap and socat, which the scrub setting needs, printed the reason of a failed session, and replaced the stored key by workload identity: the job shows the Claude API GitHub's identity token for the run and gets a short-lived access token for a service account. The four ids it needs are repository variables, not secrets. The reason then printed was the API's answer 400, "Credit balance is too low".
+- #7 replaced Claude Code by one request to the Messages API without tools. By its description the monthly API credit of the plan pays for such a request and not for Claude Code. The reviewer gets the review contract, the title and description of the pull request, and the diff, cut off at 600,000 bytes; it cannot open a file, run a command or post, and the job posts its reply as one comment. So the lines above about turns, the permission mode, the tool list and the scrub setting no longer apply, the job does have the `id-token` permission now, which the line on the workflow token says it does not need, and the installation of #5 is gone again. The price: the reviewer no longer reads the code around the diff.
+- The job ran to the end for the first time on #7, where it reviewed its own pull request.
+- #8 added a step to `docs/triage.md`: the comment of a finding is marked as resolved when its fix is pushed.
+
+For a few minutes `step-1` had a step of its own for the installation (`3d67e41`), written at the same time as #5 and replaced by a merge of #5. The agent of this session also recorded a cause for the failures before a run had shown one; that is under "Agent mistakes".
+
+### 2026-12-29 The services, the queues and three proofs
+
+The first product step. The developer had decided on Go, PostgreSQL, RabbitMQ 4.4.2 with three queues per channel, and the client `amqp091-go`. The agent chose the rest, and each line is open to change:
+
+- PostgreSQL 18.7. Docker Hub also has 19.0, the first release of its line and without a patch release yet; nothing planned needs it. Alternative: 19.0.
+- The PostgreSQL password and RabbitMQ's `guest` user stand in `compose.yaml` as plain text, because the stack has to start without a `.env`. They protect nothing: PostgreSQL publishes no port, RabbitMQ only its management UI on 127.0.0.1. Alternatives: no password at all (`trust`), which the image's documentation advises against and which would make a second database user meaningless; or values in `.env`.
+- `make test` starts a RabbitMQ of its own from the service in `compose.yaml`, under a compose project name of its own and without a host port, and removes it with its data. So the image is pinned in one place, the tests meet the settings that `docker compose up` runs, and a running development stack is not touched. Alternatives: `docker run` in the script with a second pin; a container library inside the tests, which needs the Docker socket there; the tests against the development stack, whose queues they would purge.
+- A broker test fails without a broker. It does not skip: a skipped test looks like a passed one.
+- The hygiene check also reads the images of compose files. Without that, the two new pins would be the only ones that need no line in `docs/dependencies.md`.
+- Numbers in a queue's arguments are `int32` and the delivery time is `int64`, never a Go `int`: the client writes an `int` as a 32-bit field and cuts a larger value without an error (`write.go` of v1.17.0).
+- The Go module is named after the repository, `github.com/rboner/i-SCC/backend`. Alternative: a short local name.
+
+What the three proofs showed on RabbitMQ 4.4.2, in `backend/internal/broker/broker_test.go`:
+
+1. A message published with a delivery time three seconds ahead, to a quorum queue with a single active consumer, arrived after that time. Fifteen messages delayed by 500 ms arrived between 5 and 12 ms after their time, none before it. So the waiting can stay in the broker, and the fallback, in which the relay holds the outbox row until it is due, is not needed.
+2. A message that a consumer rejected reached the dead-letter queue of its channel.
+3. The delivery time arrived at the consumer as an `int64`. Written as a Go `int` it arrived as a negative `int32`, at once.
+
+Broken on purpose, each once: without the dead-letter exchange proof 2 fails; with an `int` delivery time proofs 1 and 3 fail; without `TEST_AMQP_URL` all four tests fail; a classic queue is refused by the broker, because the other arguments only exist for quorum queues. At first no test caught a queue without `x-single-active-consumer`, without `x-max-length`, without `x-delivery-limit` (either kind of queue), or without `x-dead-letter-strategy` and `x-overflow`.
+
+The review reported two blocking findings, and a run confirmed both. The developer accepted both, and they were fixed on the same branch:
+
+- The untested arguments, reported by both reviewers. A test now declares every exchange and queue again with the designed arguments written out in the test, and the broker refuses a declaration that differs in one of them. Each of the arguments above was removed or changed once more, and the test failed each time, as it did for an exchange that was not durable. It shows that an argument is set, not what it does. Alternative, from the other reviewer: compare the Go tables with literals, without the broker.
+- Two overlapping `make test` runs removed each other's broker. It took three decisions, and the two mistakes on the way are under "Agent mistakes" below. First the script stopped when a test broker existed already. The review of that fix found that the check does not hold while the image is being pulled. The agent recommended a pull before the check, and the developer accepted it; the agent then showed by a run that it cannot work. The developer chose a compose project per run, named `scc-test-<pid>`: runs share no broker, network or broker data and can go at the same time. They still share the cache volumes of the Go tools. Cost: a killed run leaves its broker running, and later runs only name it. Alternatives: a lock held as a container name, which Docker gives out once, with one run at a time; or the limit written down and no change.
+
+### 2026-12-29 `git push` moves from denied to asked, and then to no rule
+
+The developer moved `Bash(git push *)` in `.claude/settings.json` from `deny` to `ask`, so the app asks the developer before a push that an agent starts with a command beginning `git push`. The rule came from the practice repository, which had no remote; the log of the preparation gives that as its reason and says that the rule has to move to `ask` once there is a remote (`git show 51016e0:DECISIONS.md`, "Deny list"). This repository has one, and the first pull request needs three pushes. The developer made the edit: an agent may not loosen its own permissions, also when asked to. Cost: an agent can now start a push, and what stops a wrong one is the developer reading the prompt. `CLAUDE.md` says what an agent may push. Alternative: keep the rule and push by hand.
+
+Later on that day, after the three pushes, the developer said that the app had asked before each of them and that it should not ask any more, and removed the `ask` list from the file. The settings of this repository now have no rule for `git push`: the app decides by its own defaults and by the permission mode of the session. No rule is not permission. By the app's documentation a shell command that no rule covers still needs approval in a session in the default mode, and only an `allow` rule takes that prompt away. So the app may ask again; the developer has not added an `allow` rule. What stops a wrong push is the line in `CLAUDE.md`, and it stops an agent that reads it, nothing else. A push with `--force` is not denied by a setting either; the plan and `CLAUDE.md` forbid it. Alternatives: keep `ask`; an `allow` rule; a `deny` rule for `--force`; branch protection on GitHub, which holds for people too, and which GitHub offers for this repository only once it is public.
+
+### 2026-12-29 Every document stays in English
+
+The plan had `README.md` and this file in Turkish, because the brief is Turkish. Asked on that day, the developer first chose a mix and then English for everything. Alternative: those two files in Turkish.
+
+One file is in Turkish: the design plan, `docs/design-plan.md`. The developer decided that it goes into the repository as it was written, with a note above it that says where it comes from and that it is not kept up to date. The agent had recommended that, because the sessions refer to the plan by section and a reader of their records could not follow them without it. Alternatives: leave it outside the repository, or translate it.
 
 ## Agent mistakes
 
@@ -75,6 +121,22 @@ To take git out of `make test`, the agent replaced `git rev-parse --show-topleve
 
 The agent wrote the job with the allow rules `Bash(gh pr view:*)` and `Bash(gh pr comment:*)`, with the API key in the environment of every command, and with the comments of the pull request in reach. On a public repository a stranger's comment could then have asked the session to post its environment. The agent had thought only about text written by the author of the pull request. The reviewer found it by reading the action's files; no run was possible. Fix: the comments are not read, the key is removed from the environment of commands, and `docs/harness.md` names what is left of the risk. Rule: an allow rule that ends in `:*` allows every argument, so for a session that holds a secret, ask what any argument could send out.
 
+### 2026-12-29 A second test run removed the broker of the first
+
+The agent gave the test broker a fixed compose project name, `scc-test`, and let every run begin by removing whatever carried that name, so that a killed run could not block the next. It did not record the alternative, a name per run. It broke the change on purpose in several ways (a broker that never becomes healthy, an interrupt in the middle of a run, tests without the broker's address), and none of them was a second run at the same time. The reviewer found the fault by reading. A run confirmed it: the first of two overlapping runs failed on correct code, with a message that blamed Docker. It then happened unplanned, when a `make test` that the agent had not started ran at the same time as its own. First fix: the script looked for a test broker, stopped with a message when one existed and removed nothing. It did not hold, as the next entry says. Fix: every run has a compose project of its own, so there is no shared name left. Rule: when a check creates something under a fixed name, run it twice at once before calling it done.
+
+### 2026-12-29 The agent recommended a fix that could not work
+
+The review of the first fix found that a second run passes the check while the first is still pulling the RabbitMQ image, because Compose creates the container only after the pull. It suggested a pull before the check. The agent passed that on as its recommendation without following two runs through it, and the developer accepted it. Before writing it, the agent saw that a second run would wait for the same download and reach the check together with the first. A run confirmed the part that could be tried: two runs started at the same instant both passed the check and both failed on correct code, one with a container name conflict and one without its broker. The scenario with a missing image could not be run, because a container the agent had not started was using the image. The agent wrote nothing and went back to the developer, who chose a project per run. Rule: before recommending a fix for a race, walk two runs through the fixed code, and try the finding's own scenario against it where that is possible.
+
 ### 2026-12-29 A spending limit per API key was stated from memory
 
 The same change said in `docs/harness.md` that a monthly limit is set for the API key. The documentation says it is set for an organisation or a workspace. The reviewer listed the sentence as not checked, and the agent then read the documentation. Fix: the sentence is corrected. Rule: a statement about a product is checked in its documentation before it is written down.
+
+### 2026-12-30 The agent recorded a cause of the AI review failure that no run had shown
+
+The AI review job failed a tenth of a second after its session started, and its log hid the reason. The agent of this session first told the developer that the cause was probably the key or the credit of its workspace. Then the session that wrote the plan reported that Claude Code does not start without bubblewrap. The agent added the installation and wrote into this file that the cause was found and that its own first guess had been the mistake. It wrote that before the run with the installation had finished. That run failed as well. The step of pull request #5 that prints the reason showed why: the API answers 400, "Credit balance is too low". And the runner had bubblewrap already. So the credit is in the way, as first guessed, and whether the installation was needed is not known. Rule: record a cause when a run has shown it, not when the fix for it is written. And when a log hides the reason, make the job print the reason before guessing.
+
+### 2026-12-30 The agent wrote a comment on a pull request that was not its own
+
+The agent expected its next pull request to get the number 5. It named a file after that number and passed 5 to `gh pr comment` in the same command that created the pull request. Another session had opened #5 a few minutes earlier, so the new one became #6, and the replies of the reviewers went onto #5. The agent deleted that comment and posted the replies on #6. The description of #4 named #5 as the place of the fixes until it was corrected. Rule: the number of a pull request is read from the output of `gh pr create`, in a command of its own, before anything uses it. `CLAUDE.md` says the same of hashes and versions.
