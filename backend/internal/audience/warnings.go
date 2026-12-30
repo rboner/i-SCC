@@ -41,8 +41,17 @@ func warnings(r Reading, brief string) []Warning {
 			out = append(out, Warning{Kind: OfferMissing, Value: value, Text: fmt.Sprintf("Brief'te geçiyor ama teklifte yok: %s", value)})
 		}
 	}
-	inBrief := offers(brief)
-	for _, value := range offered {
+	// The last day, and a discount without a number such as free shipping,
+	// have no value to compare. They are copied from the brief, so they
+	// stand in it.
+	inBrief, added := offers(brief), slices.Clone(offered)
+	if r.Offer.Ends != "" {
+		added = append(added, r.Offer.Ends)
+	}
+	if r.Offer.Discount != "" && len(OfferValues(Offer{Discount: r.Offer.Discount})) == 0 {
+		added = append(added, r.Offer.Discount)
+	}
+	for _, value := range added {
 		if !Holds(inBrief, value) && !StandsIn(brief, value) {
 			out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
 		}

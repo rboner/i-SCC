@@ -246,10 +246,14 @@ func check(a answer, brief string) (Reading, []Fault) {
 		r.Segment = without(r.Segment, func(id string) bool { return unknown[id] != "" })
 		for i := range r.Phrases {
 			p := &r.Phrases[i]
+			var missing []string
 			for _, id := range p.ConditionIDs {
 				if unknown[id] != "" {
-					p.Verdict, p.Note = Unclear, "Katalogda böyle bir değer yok: "+strings.Join(values(a.Rule, id), ", ")+"."
+					missing = append(missing, values(a.Rule, id)...)
 				}
+			}
+			if missing != nil {
+				p.Verdict, p.Note = Unclear, "Katalogda böyle bir değer yok: "+strings.Join(missing, ", ")+"."
 			}
 			p.ConditionIDs = slices.DeleteFunc(p.ConditionIDs, func(id string) bool { return unknown[id] != "" })
 		}

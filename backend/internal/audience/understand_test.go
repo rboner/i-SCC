@@ -323,8 +323,116 @@ func TestAMadeUpValueDoesNotComeBackAsARealOne(t *testing.T) {
 		t.Errorf("the value stayed: %s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
 	}
 	result, _, _, err = understand(t, about, first, text(t, written(t, "filtered", "null", Phrase{Text: about, Verdict: Unsupported})))
-	if err != nil || result.Outcome != Unusable && result.Outcome != NeedsDecision {
-		t.Errorf("the phrase is unsupported now: %s, %v", result.Outcome, err)
+	if err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("the phrase is unsupported now: %s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
+	}
+}
+
+// A window that the rule language does not have. The prompt says that a longer
+// one is unsupported, so a correction that says so is a right one. One that
+// gives the phrase of another condition up is not.
+func TestAConditionThatCannotBeWritten(t *testing.T) {
+	const about = "Konya'daki, son 2 yılda alışveriş yapanlara"
+	long := `{"id":"c3","type":"event","event":"purchase","operator":"happened","within_days":730,"min_count":null,"category":null}`
+	open := func(text string, ids ...string) Phrase {
+		return Phrase{Text: text, Role: RoleAudience, Verdict: Unsupported, ConditionIDs: ids}
+	}
+	first := written(t, "filtered", all(konya, long), p("Konya'daki", "c1"), p("son 2 yılda alışveriş yapanlara", "c3"))
+	result, _, _, err := understand(t, about, text(t, first), text(t, written(t, "filtered", all(konya), p("Konya'daki", "c1"), open("son 2 yılda alışveriş yapanlara"))))
+	if err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("the phrase is unsupported: %s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
+	}
+	for what, second := range map[string]answer{
+		"the phrase of the other condition is given up": written(t, "filtered", all(strings.Replace(long, "730", "365", 1)), open("Konya'daki"), p("son 2 yılda alışveriş yapanlara", "c3")),
+		"the phrase says something else now":            written(t, "filtered", all(konya), p("Konya'daki", "c1"), open("alışveriş yapanlara")),
+		"the phrase is not about the audience now":      written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "son 2 yılda alışveriş yapanlara", Role: RoleOther, Verdict: Unsupported}),
+	} {
+		if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != Unusable {
+			t.Errorf("%s: %s, %v; want the correction refused", what, result.Outcome, err)
+		}
+	}
+}
+
+// The room that one mistake makes is for its own phrase: another one, whose
+// condition is in order, may not be given up with it.
+func TestAPhraseThatHasItsConditionIsNotGivenUp(t *testing.T) {
+	const about = "Konya'daki, oradaki, son 2 yılda alışveriş yapanlara"
+	long := `{"id":"c3","type":"event","event":"purchase","operator":"happened","within_days":730,"min_count":null,"category":null}`
+	buyers := p("son 2 yılda alışveriş yapanlara", "c3")
+	first := written(t, "filtered", all(konya, long), p("Konya'daki", "c1"), p("oradaki", "c1"), buyers)
+	second := written(t, "filtered", all(konya, strings.Replace(long, "730", "365", 1)), p("Konya'daki", "c1"), Phrase{Text: "oradaki", Role: RoleAudience, Verdict: Unclear}, buyers)
+	if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != Unusable {
+		t.Errorf("%s, %v; want the correction refused", result.Outcome, err)
+	}
+}
+
+// Two phrases ask for everyone, and the mistake does not say which one is to
+// go. A correction that keeps one of them is a right one, and one that keeps
+// both is not.
+func TestTwoPhrasesForEveryone(t *testing.T) {
+	const about = "Herkese, bütün müşterilere duyuralım."
+	first := written(t, "everyone", "null", p("Herkese", EveryoneID), p("bütün müşterilere", EveryoneID))
+	other := Phrase{Text: "bütün müşterilere", Role: RoleOther}
+	for what, second := range map[string]answer{
+		"one of them is something else": written(t, "everyone", "null", p("Herkese", EveryoneID), other),
+		"one of them is gone":           written(t, "everyone", "null", p("bütün müşterilere", EveryoneID)),
+	} {
+		if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != Ready {
+			t.Errorf("%s: %s, %q, %v", what, result.Outcome, result.Problems, err)
+		}
+	}
+	if result, _, _, err := understand(t, about, text(t, first), text(t, first)); err != nil || result.Outcome != Unusable {
+		t.Errorf("both are still there: %s, %v", result.Outcome, err)
+	}
+}
+
+// An open phrase of one word, misquoted by a letter: the correction has no
+// word in common with it, and it is the same phrase.
+func TestAnOpenPhraseOfOneWord(t *testing.T) {
+	const about = "VIP'lere yazalım."
+	open := func(text string) answer {
+		return written(t, "filtered", "null", Phrase{Text: text, Role: RoleAudience, Verdict: Unclear})
+	}
+	if result, _, _, err := understand(t, about, text(t, open("VIP'lerr")), text(t, open("VIP'lere"))); err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("%s, %q, %v; want a decision of a person", result.Outcome, result.Problems, err)
+	}
+	// Another word of the brief is another phrase.
+	if result, _, _, err := understand(t, about, text(t, open("VIP'lerr")), text(t, open("yazalım"))); err != nil || result.Outcome != Unusable {
+		t.Errorf("another word: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{{"", "abc", 0}, {"abcd", "xbcy", 2}, {"abab", "babab", 4}, {"abc", "def", 0}} {
+		if got := stretch([]rune(c.a), []rune(c.b)); got != c.want {
+			t.Errorf("%q and %q have %d letters in a row in common, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// Two conditions of one phrase have values that the catalogue does not have.
+// Whoever decides about the phrase is told both.
+func TestTwoValuesTheCatalogueDoesNotHave(t *testing.T) {
+	const about = "Gotham'daki elmas üyelere"
+	result, _, _, err := understand(t, about, text(t, written(t, "filtered", all(strings.Replace(konya, "Konya", "Gotham", 1), strings.Replace(silver, "silver", "elmas", 1)), p(about, "c1", "c2"))))
+	if err != nil || result.Outcome != NeedsDecision || !strings.Contains(result.Reading.Phrases[0].Note, "Gotham, elmas") {
+		t.Errorf("%s, %+v, %v", result.Outcome, result.Reading.Phrases, err)
+	}
+}
+
+// Somebody who has gone does not keep the repeat waiting.
+func TestTheWaitEndsWithItsCaller(t *testing.T) {
+	server := httptest.NewServer(mockclaude.Handler(func(mockclaude.Request) mockclaude.Reply { return mockclaude.Reply{Status: 429, RetryAfter: 15} }))
+	defer server.Close()
+	claude, err := llm.New("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	if _, err := Understand(ctx, claude, DefaultConfig(), examples(t)[0][0], func(Call) {}); err == nil || time.Since(began) > 5*time.Second {
+		t.Errorf("%v after %v", err, time.Since(began))
 	}
 }
 

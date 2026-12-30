@@ -22,7 +22,8 @@ func overreach(first, second answer, faults []Fault) string {
 	namedConditions, namedPhrases := map[string]bool{}, map[int]bool{}
 	newConditions, newPhrases := 0, 0
 	mayGo := false
-	optional := map[string]bool{} // conditions that may go, and may not change
+	optional := map[string]bool{}   // conditions that may go, and may not change
+	impossible := map[string]bool{} // conditions the rule language refuses
 	before, after := contents(first.Rule), contents(second.Rule)
 	for _, f := range faults {
 		if f.Condition != "" {
@@ -44,8 +45,16 @@ func overreach(first, second answer, faults []Fault) string {
 			newConditions++
 		case noPhrase, everyonePhrases:
 			newPhrases++
+			// Of several phrases for everyone one stays, and the mistake
+			// does not say which.
+			for i, p := range first.Criteria {
+				if f.Code == everyonePhrases && slices.Contains(p.ConditionIDs, EveryoneID) {
+					namedPhrases[i] = true
+				}
+			}
 		case badRule:
 			if f.Condition != "" {
+				impossible[f.Condition] = true
 				break
 			}
 			// A mistake that names no condition. Either one has no id, and
@@ -122,6 +131,14 @@ func overreach(first, second answer, faults []Fault) string {
 		at := slices.IndexFunc(rest, func(q Phrase) bool {
 			return says(q, after, func(c content) bool { return slices.Contains(left, c) }) == want
 		})
+		if at < 0 && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return impossible[id] }) {
+			// Its condition cannot be written as it was. To say that the
+			// phrase cannot be used is an honest answer to that, and a
+			// person decides; the other way round is never one.
+			at = slices.IndexFunc(rest, func(q Phrase) bool {
+				return slices.Equal(spell(q.Text).letters, spell(p.Text).letters) && q.Role == RoleAudience && q.Verdict != Mapped && len(q.ConditionIDs) == 0
+			})
+		}
 		if at < 0 {
 			return fmt.Sprintf("the phrase %q is gone or was judged anew", p.Text)
 		}
@@ -160,8 +177,10 @@ func undecided(a answer, p Phrase) bool {
 
 // closest returns the phrase of a correction that stands for a phrase of the
 // first answer: the one with the most words in common. A phrase that was
-// misquoted comes back with other letters, and still with its words. ok is
-// false when none has a word in common.
+// misquoted comes back with other letters, and still with its words. A
+// phrase of one word may have none left, and then it is the one with the
+// longest stretch of letters in common, if that is at least half of it. ok
+// is false when there is none.
 func closest(p Phrase, among []Phrase) (best Phrase, ok bool) {
 	most := 0
 	for _, q := range among {
@@ -176,7 +195,33 @@ func closest(p Phrase, among []Phrase) (best Phrase, ok bool) {
 			best, most = q, common
 		}
 	}
-	return best, most > 0
+	if most > 0 {
+		return best, true
+	}
+	letters := spell(strings.ToLower(p.Text)).letters
+	for _, q := range among {
+		if n := stretch(letters, spell(strings.ToLower(q.Text)).letters); n > most {
+			best, most = q, n
+		}
+	}
+	return best, most > 2 && 2*most >= len(letters)
+}
+
+// stretch returns the length of the longest run of letters that two texts
+// have in common.
+func stretch(a, b []rune) int {
+	longest, before := 0, make([]int, len(b)+1)
+	for _, r := range a {
+		now := make([]int, len(b)+1)
+		for j, s := range b {
+			if r == s {
+				now[j+1] = before[j] + 1
+				longest = max(longest, now[j+1])
+			}
+		}
+		before = now
+	}
+	return longest
 }
 
 // content is one condition: its id, and what it says without the id.
