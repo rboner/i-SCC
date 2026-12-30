@@ -54,7 +54,7 @@ type group struct{ field, value string }
 
 // nameOf returns the group that a word names.
 func nameOf(word string) (group, bool) {
-	word, _, _ = strings.Cut(strings.Trim(word, "'"), "'")
+	word, _, _ = strings.Cut(word, "'")
 	if tier, ok := catalog.Resolve(catalog.LoyaltyTier, word); ok {
 		return group{catalog.LoyaltyTier, tier}, true
 	}
@@ -66,23 +66,27 @@ func nameOf(word string) (group, bool) {
 
 // inWords returns the words of a phrase, with a comma in the place of
 // everything that parts them: a mark, a day, an amount or a percentage. A
-// quotation mark parts nothing: "“VIP” üyelere".
+// quotation mark parts nothing, and stands for an apostrophe: "“VIP”lere".
 func inWords(phrase string) []string {
 	var text strings.Builder
 	for _, r := range plain(WithoutDays(phrase)) {
 		switch {
 		case partOfWord(r) || r == ' ':
 			text.WriteRune(r)
-		case r != '"':
+		case r == '"':
+			text.WriteRune('\'')
+		default:
 			text.WriteString(" , ")
 		}
 	}
-	return strings.Fields(text.String())
+	words := strings.Fields(text.String())
+	for i, w := range words {
+		words[i] = strings.Trim(w, "'")
+	}
+	return words
 }
 
-// named returns the groups that a phrase names for certain. A phrase that is
-// nothing but names is about people too: the model took "VIP" and left
-// "üyelere" out.
+// named returns the groups that a phrase names for certain.
 func named(words []string) []group {
 	var out []group
 	// before collects the names in front of a place. What follows a comma is
@@ -106,12 +110,6 @@ func named(words []string) []group {
 			out = append(out, g)
 			before(i, found)
 		}
-	}
-	if len(out) == 0 && !slices.ContainsFunc(words, func(w string) bool {
-		_, ok := nameOf(w)
-		return !ok && !joins[w]
-	}) {
-		before(len(words), 0)
 	}
 	return out
 }
@@ -178,10 +176,9 @@ const (
 )
 
 // peopleIn looks at one phrase. One that the model could not map is asked
-// about already, one of no known role is told, and one that is the code of the
-// offer is no group, whatever it is called.
+// about already, and one of no known role is told.
 func peopleIn(r Reading, p Phrase) elsewhere {
-	if p.Role == RoleAudience || p.Role == RoleOther || notMapped(p) || Holds([]string{r.Offer.Code}, p.Text) {
+	if p.Role == RoleAudience || p.Role == RoleOther || notMapped(p) {
 		return nobody
 	}
 	words := inWords(p.Text)

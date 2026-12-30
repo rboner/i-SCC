@@ -476,12 +476,13 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		want       string
 	}{
 		{RoleOffer, "VIP üyelere %20 indirim", stops},
-		{RoleOffer, "VIP", stops},
 		{RoleTone, "VIP ÜYELERİMİZE samimi bir dille", stops},
 		{RoleOffer, "VIP’lere kahve", stops},
 		{RoleOffer, "VIP'leri davet edelim", stops},
 		{RoleOffer, "“VIP” üyelere %20", stops},
 		{RoleOffer, "'VIP' üyelere %20", stops},
+		{RoleOffer, "“VIP”lere %20", stops},
+		{RoleOffer, "gold üyelere %20, kod GOLD", stops},
 		{RoleOffer, "gold üyelere %20", stops},
 		{RoleOffer, "gold uyelere %20", stops},
 		{RoleOffer, "altın üyelerimize %20", stops},
@@ -505,6 +506,7 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{RoleOffer, "Konya'dakilere özel açılış indirimi", ""},
 		{RoleOffer, "sadece Konyadaki üyelere özel %20", ""},
 		{RoleOffer, "tüm Konyalı müşterilerimize %20", ""},
+		{RoleOffer, "tüm Konyalılara %20", ""},
 		{RoleOffer, "Konya'daki herkese %20", ""},
 		{RoleOffer, "Konya'daki tüm müşterilere %20", ""},
 		{RoleOffer, "üyelere özel %20 indirim", ""},
@@ -513,6 +515,7 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{RoleOffer, "değerli müşterilerimize %20", ""},
 		{RoleOffer, "müşterilerimize kargo bedava, üyelerimize %10", ""},
 		{RoleTone, "Sayın müşterilerimiz diye başlasın", ""},
+		{RoleTone, "“Değerli müşterilerimiz” diye başlasın", ""},
 		{RoleTone, "Esprili, müşterilerimizi gülümseten bir dil", ""},
 		{RoleTone, "Samimi ve eğlenceli, üyelerimize değer verdiğimizi hissettiren", ""},
 		{RoleChannel, "SMS ile müşterilerimize", ""},
@@ -542,6 +545,9 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		{RoleOffer, "yeni mağazamız Bursa'da, üyelerimize kahve", told},
 		{RoleOffer, "yeni mağazamız Bursa'da", told},
 		{RoleOffer, "Konyalı üyelere %10, Bursa'da, üyelerimize kahve", told},
+		{RoleOffer, "VIP", told},
+		{RoleOffer, "“GOLD” koduyla %20", told}, // a code of that name, too
+		{RoleOffer, "kod: GOLD, üyelere özel", told},
 		{RoleOffer, "gold üyeye özel %20", told},
 		{RoleOffer, "VIP'e özel %20", told},
 		{RoleOffer, "Bursa'da oturanlara kargo bedava", told},
@@ -564,13 +570,6 @@ func TestPeopleCalledSomethingElse(t *testing.T) {
 		}
 		if got := map[elsewhere]string{certainly: stops, perhaps: told}[peopleIn(r, r.Phrases[1])]; got != c.want {
 			t.Errorf("%q: %q, want %q", c.text, got, c.want)
-		}
-	}
-	// A code can have the name of a tier, and is no group.
-	r := Reading{Offer: Offer{Code: "GOLD"}, Segment: segment.Segment{Scope: segment.Filtered}}
-	for text, want := range map[string]elsewhere{"GOLD": nobody, "kod: GOLD, üyelere özel": perhaps, "gold üyelere %20, kod GOLD": certainly} {
-		if got := peopleIn(r, Phrase{Text: text, Role: RoleOffer}); got != want {
-			t.Errorf("%q with the code GOLD: %d, want %d", text, got, want)
 		}
 	}
 }
