@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
 
+	"github.com/rboner/i-SCC/backend/internal/api"
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/mockclaude"
@@ -782,13 +784,24 @@ func TestFromTheAPIToTheProvider(t *testing.T) {
 	for _, step := range []struct{ method, path, body string }{
 		{"POST", "/api/campaigns", `{"brief": "Bütün müşterilerimize %20 indirim, kod BAHAR20."}`},
 		{"POST", "/api/campaigns/1/audience", `{}`},
-		{"PUT", "/api/campaigns/1/content/sms", `{"body": "Merhaba {{first_name}}"}`},
 		{"PUT", "/api/campaigns/1/content/email", `{"subject": "Size özel", "body": "Merhaba {{first_name}}"}`},
-		{"POST", "/api/campaigns/1/approve", `{"everyone": true}`},
 	} {
 		if status, answer := ask(t, step.method, api+step.path, step.body); status != http.StatusOK && status != http.StatusCreated {
 			t.Fatalf("%s %s: status %d, %v", step.method, step.path, status, answer)
 		}
+	}
+	// The SMS is written by the model, the e-mail above by a person.
+	stream, err := http.Post(api+"/api/campaigns/1/content/sms/generate", "application/json", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := io.ReadAll(stream.Body)
+	_ = stream.Body.Close()
+	if err != nil || !strings.Contains(string(written), "event: final") || !strings.Contains(string(written), "BAHAR20") {
+		t.Fatalf("the SMS: %s, %v", written, err)
+	}
+	if status, answer := ask(t, "POST", api+"/api/campaigns/1/approve", `{"everyone": true}`); status != http.StatusOK {
+		t.Fatalf("the approval: status %d, %v", status, answer)
 	}
 	var campaign map[string]any
 	sent := func(channel string) float64 {
@@ -1100,10 +1113,32 @@ func TestTheAPIAnswersUnderTheNamesItIsGiven(t *testing.T) {
 	}
 }
 
-// Who reads a brief is said by LLM_MODE and by nothing else. A key alone does
+// A text that was being written when the API was killed will not come. The
+// next API says so when it starts, and not two minutes later.
+func TestTheAPIGivesUpTextsOfAProcessBeforeIt(t *testing.T) {
+	s := newStage(t)
+	ctx := context.Background()
+	db := testdb.Connect(t, s.env["DATABASE_URL"])
+	var id int64
+	if err := db.QueryRow(ctx, "insert into campaigns (brief) values ('x') returning id").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `with v as (insert into segment_versions (campaign_id, brief_hash, rule, channels, criteria, offer, origin, schema_version, catalog_version)
+		values ($1, 'x', null, '{sms}', '[]', '{}', 'human', '1', '1') returning id)
+		insert into content_versions (campaign_id, segment_version_id, channel, status, origin) select $1, id, 'sms', 'generating', 'model' from v`, id); err != nil {
+		t.Fatal(err)
+	}
+	s.serve()
+	var state string
+	if err := db.QueryRow(ctx, "select status from content_versions").Scan(&state); err != nil || state != "failed" {
+		t.Errorf("the text of the process before is %q, %v", state, err)
+	}
+}
+
+// Who answers is said by LLM_MODE and by nothing else. A key alone does
 // not spend money, a real mode without a key does not become the mock, and
 // the real key never goes to the mock. No request is made here.
-func TestWhoReadsABrief(t *testing.T) {
+func TestWhoAnswers(t *testing.T) {
 	const mock = "http://127.0.0.1:1"
 	for what, c := range map[string]struct {
 		env              map[string]string
@@ -1124,13 +1159,17 @@ func TestWhoReadsABrief(t *testing.T) {
 			t.Errorf("%s: key %q, address %q, name %q, %v", what, key, address, as, err)
 		}
 	}
-	ask, err := asker(env(map[string]string{"LLM_MOCK_URL": mock}), nil)
-	if err != nil || ask.As != "mock" || ask.Mode() != "mock" || ask.Model == nil || ask.Config.Model != "claude-opus-5-6" {
-		t.Errorf("the mock: %+v, %v", ask, err)
+	by, err := models(env(map[string]string{"LLM_MOCK_URL": mock}), nil)
+	if err != nil || by.Reader.As != "mock" || by.Author.As != "mock" || by.Mode != (api.Mode{LLM: "mock"}) || by.Reader.Model == nil || by.Author.Model == nil {
+		t.Errorf("the mock: %+v, %v", by, err)
 	}
-	ask, err = asker(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high"}), nil)
-	if err != nil || ask.As != "another-model" || ask.Mode() != "real" || ask.Config.Model != "another-model" || ask.Config.Effort != "high" {
-		t.Errorf("another model: %+v, %v", ask, err)
+	by, err = models(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key"}), nil)
+	if err != nil || by.Reader.As != "claude-opus-5-6" || by.Reader.Config.Effort != "medium" || by.Author.As != "claude-sonnet-5-6" || by.Author.Config.Effort != "medium" || by.Mode != (api.Mode{LLM: "real", KeySet: true}) {
+		t.Errorf("Claude: %+v, %v", by, err)
+	}
+	by, err = models(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high", "CLAUDE_TEXT_MODEL": "a-third", "CLAUDE_TEXT_EFFORT": "low"}), nil)
+	if err != nil || by.Reader.As != "another-model" || by.Reader.Config.Model != "another-model" || by.Reader.Config.Effort != "high" || by.Author.As != "a-third" || by.Author.Config.Model != "a-third" || by.Author.Config.Effort != "low" {
+		t.Errorf("other models: %+v, %v", by, err)
 	}
 }
 
@@ -1150,11 +1189,11 @@ func TestTheMockOfClaudeServes(t *testing.T) {
 			address = strings.TrimPrefix(line, "llm-mock: listening on ")
 		}
 	}
-	ask, err := asker(env(map[string]string{"LLM_MOCK_URL": "http://" + address}), nil)
+	by, err := models(env(map[string]string{"LLM_MOCK_URL": "http://" + address}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := audience.Understand(ctx, ask.Model, ask.Config, "Bursa'daki gold üyelerimize yazalım.", func(audience.Call) {})
+	result, err := audience.Understand(ctx, by.Reader.Model, by.Reader.Config, "Bursa'daki gold üyelerimize yazalım.", func(audience.Call) {})
 	if err != nil || result.Outcome != audience.Ready {
 		t.Errorf("a brief read by the mock at %q: %+v, %v", address, result, err)
 	}

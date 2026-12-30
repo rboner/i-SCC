@@ -1,0 +1,85 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/rboner/i-SCC/backend/internal/campaign"
+	"github.com/rboner/i-SCC/backend/internal/writer"
+)
+
+// generate has a text written and sends it while it is written, as
+// server-sent events:
+//
+//	delta   {"field": "body", "text": "..."}      letters that were added
+//	repair  {"reasons": ["..."]}                  what was sent is void, and it is written again
+//	final   the text as it was stored             always the last one
+//
+// It is a POST, because it begins something: a GET would get past the guard
+// against other sites, and a browser repeats one by itself.
+//
+// The text is written to its end also when nobody listens any more. Whoever
+// loads the page again finds it in the campaign, as being written or as done.
+func (s *Server) generate(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	writing, err := campaign.StartWriting(r.Context(), s.db, id, r.PathValue("channel"), s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	// Every event is taken below, also when nobody listens any more, so the
+	// writing never waits for longer than one write to a page takes.
+	events := make(chan writer.Event, 64)
+	type end struct {
+		written campaign.Written
+		err     error
+	}
+	ended := make(chan end, 1)
+	go func() {
+		written, err := writing.Finish(context.WithoutCancel(r.Context()), s.db, s.by.Author, func(e writer.Event) { events <- e })
+		close(events)
+		ended <- end{written, err}
+	}()
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no") // a proxy in between must not collect it
+	w.WriteHeader(http.StatusOK)
+	flush := http.NewResponseController(w)
+	gone := false
+	send := func(event string, data any) {
+		if gone {
+			return
+		}
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			s.log.Error("an event cannot be sent", "event", event, "error", err)
+			return
+		}
+		// A page that does not read is given five seconds, and is gone then.
+		_ = flush.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, encoded)
+		gone = err != nil || flush.Flush() != nil
+	}
+	_ = flush.Flush() // the headers, before the first letter is there
+	for e := range events {
+		send(e.Kind, e)
+	}
+	last := <-ended
+	if last.err != nil {
+		// The answer has begun and has a status already, so the error is
+		// told in the last event, in words that say nothing about the inside.
+		s.log.Error("a text was not written", "path", r.URL.Path, "error", last.err)
+		if last.written.Reason == "" {
+			last.written.Reason = "the text could not be written; the log of the server says why"
+		}
+	}
+	send("final", last.written)
+}
