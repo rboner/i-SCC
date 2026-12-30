@@ -44,7 +44,7 @@ Only things an agent got wrong in this project, each with an entry under "Agent 
 
 - Every change gets one independent review before it goes into `main`. Use the `review-change` skill. For a change with Go files it also starts the `go-reviewer`, and for one with React files (`.tsx`, `.jsx`) the `react-reviewer`.
 - What counts as a finding is defined in `docs/review-contract.md` and nowhere else.
-- Show every reviewer reply to the developer unchanged. The developer decides on each blocking finding, as `docs/triage.md` says. Do not change code for a finding before that.
+- Show every reviewer reply to the developer unchanged. The session that wrote the change verifies each finding, decides about it in writing and fixes it, as `docs/triage.md` says. The developer looks at these decisions when they merge, and can change one.
 - A reviewer's reply does not replace the developer reading the diff. Say what changed and where, so that they can.
 
 ## Stop and ask when

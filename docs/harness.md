@@ -10,7 +10,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 2. The work is done. A pinned image or tool needs a line in `docs/dependencies.md`, and a new or updated Go module a run of `make audit`.
 3. `make check` runs hygiene, the secret scan and `make test`.
 4. The `review-change` skill writes the diff to `.review/` and starts the `reviewer` agent, plus the `go-reviewer` or `react-reviewer` when such files changed. They have no session history, can only read, and reply in the format of `docs/review-contract.md`.
-5. The developer reads the replies and decides on each blocking finding, as `docs/triage.md` says. Only then is code changed.
+5. The session that wrote the change verifies each blocking finding, decides about it in writing and fixes it, as `docs/triage.md` says. The developer looks at the decisions when they merge.
 6. `git commit` runs the hook, which runs `make precommit`: hygiene and a secret scan of the staged changes.
 7. CI runs `make check` and `make audit`. For a pull request from a branch of this repository, a second workflow asks Claude for a review by the same contract and posts it as comments.
 8. A choice that had an alternative, or a mistake an agent made, gets an entry in `docs/decision-log.md`.
@@ -29,7 +29,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 | `.claude/agents/` | Three reviewers whose only tools are Read, Grep and Glob. |
 | `.claude/skills/review-change/` | How the working session hands a change to the reviewers. |
 | `docs/review-contract.md` | The one definition of severity, of a finding and of the reply format. |
-| `docs/triage.md` | How the developer decides on a finding. |
+| `docs/triage.md` | Who decides on a finding, and how. |
 | `docs/dependencies.md` | The rule for adding a dependency, and one line per pinned image or tool. |
 | `.github/workflows/` | `check.yml` runs `make check` and `make audit`. `ai-review.yml` is the AI review of a pull request. |
 
