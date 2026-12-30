@@ -39,9 +39,12 @@ var (
 	ErrApproved = errors.New("the campaign is approved, and nothing of it can be changed")
 	// ErrEmpty: nobody would get a message.
 	ErrEmpty = errors.New("nobody would get a message: a campaign without a recipient cannot be approved")
-	// ErrEveryone: the audience is every customer, and the request for the
-	// review did not say so.
-	ErrEveryone = errors.New("the audience is every customer: the request for the review has to say that this is meant, with \"everyone\": true")
+	// ErrEveryone: the audience is every customer or nearly, and the request
+	// for the review did not say so.
+	ErrEveryone = errors.New("the audience is every customer, or at least nine in ten: the request for the review has to say that this is meant, with \"everyone\": true")
+	// ErrApprovedOther: the campaign was approved, and from another review
+	// than the one that is named.
+	ErrApprovedOther = errors.New("the campaign was approved from another review than the one named: what was sent may not be what that one showed")
 )
 
 // Invalid is a request that cannot be taken as it is, with what is wrong
@@ -274,9 +277,9 @@ func (c Counts) MarshalJSON() ([]byte, error) {
 
 // Approval is what an approval did.
 type Approval struct {
-	// Already says that the campaign had been approved before: a second
-	// click changes nothing, and is told how many messages each channel of
-	// the campaign has.
+	// Already says that the campaign had been approved before, from this very
+	// review: a second click changes nothing, and is told how many messages
+	// each channel of the campaign has.
 	Already  bool              `json:"already"`
 	Channels map[string]Counts `json:"channels"`
 }

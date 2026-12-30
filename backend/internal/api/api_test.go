@@ -186,13 +186,15 @@ func TestFromABriefToAnApprovedCampaign(t *testing.T) {
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
 	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
 
-	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
+	click := b.reviewed(`{}`)
+	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", click, http.StatusOK)
 	channels, _ := approval["channels"].(map[string]any)
 	sms, _ := channels["sms"].(map[string]any)
 	if approval["already"] != false || sms["matched"] != float64(2) || sms["sending"] != float64(2) {
 		t.Errorf("the approval: %v", approval)
 	}
-	again := b.expect("the second click", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	b.code(b.expect("a click on another review", "POST", "/api/campaigns/1/approve", `{}`, http.StatusConflict), "approved_other")
+	again := b.expect("the second click", "POST", "/api/campaigns/1/approve", click, http.StatusOK)
 	// It is told how many messages there are, and no number that nobody kept.
 	channels, _ = again["channels"].(map[string]any)
 	sms, _ = channels["sms"].(map[string]any)
@@ -753,8 +755,12 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	for _, channel := range []string{"sms", "email"} {
 		b.expect("the text", "PUT", "/api/campaigns/1/content/"+channel, map[string]string{"sms": smsText, "email": mailText}[channel], http.StatusOK)
 	}
+	var customers float64
+	if err := b.db.QueryRow(context.Background(), "select count(*) from customers").Scan(&customers); err != nil {
+		t.Fatal(err)
+	}
 	reach := b.expect("the reach", "GET", "/api/campaigns/1/reach", "", http.StatusOK)
-	if conditions, _ := reach["conditions"].(map[string]any); reach["matched"] != float64(2) || len(conditions) != 1 {
+	if conditions, _ := reach["conditions"].(map[string]any); reach["matched"] != float64(2) || reach["customers"] != customers || len(conditions) != 1 {
 		t.Errorf("the reach: %v", reach)
 	}
 	r := b.expect("the review", "POST", "/api/campaigns/1/review", `{}`, http.StatusCreated)
@@ -763,7 +769,7 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	sms, _ := channels["sms"].(map[string]any)
 	counts, _ := sms["counts"].(map[string]any)
 	longest, _ := sms["longest"].(map[string]any)
-	if len(list) != 4 || counts["sending"] != float64(2) || !strings.Contains(fmt.Sprint(longest["body"]), "Merhaba") || r["expires_at"] == nil {
+	if len(list) != 4 || counts["sending"] != float64(2) || sms["most_parts"] != float64(1) || !strings.Contains(fmt.Sprint(longest["body"]), "Merhaba") || r["expires_at"] == nil {
 		t.Errorf("the review: %v", r)
 	}
 	approve := func(accepted bool) string { return fmt.Sprintf(`{"review": %v, "accepted": %v}`, r["id"], accepted) }
@@ -800,10 +806,19 @@ func TestAReviewAndItsApproval(t *testing.T) {
 		}
 	}
 	differs("somebody has come", do("update channel_consents set allowed = true"), "0 left, 1 joined, 1 by name, 0 texts, edited false")
-	differs("a name", do("update customers set first_name = 'Derya' where id = 1"), "0 left, 0 joined, 0 by name, 2 texts, edited false")
+	differs("a name", do("update customers set first_name = 'Derya' where id = 1"), "0 left, 0 joined, 0 by name, 1 texts, edited false")
 	differs("the offer", func() {
 		b.expect("another offer", "PUT", "/api/campaigns/1/segment", strings.TrimSuffix(rule, "}")+`, "offer": {"discount": "%5", "code": "", "ends": ""}}`, http.StatusOK)
 	}, "0 left, 0 joined, 0 by name, 0 texts, edited true")
+	b.code(b.expect("a review of the audience before that", "POST", "/api/campaigns/1/review", `{"version": 1}`, http.StatusConflict), "moved")
+	// Everybody moves to İstanbul, and back.
+	body := b.reviewed(`{}`)
+	do("create table lived as select id, city from customers; update customers set city = 'İstanbul'")()
+	refused = b.expect("everybody has come", "POST", "/api/campaigns/1/approve", body, http.StatusConflict)
+	if changed, _ := refused["changed"].(map[string]any); changed["everyone"] != true || changed["everyone_now"] != true {
+		t.Errorf("everybody has come: %v", refused)
+	}
+	do("update customers c set city = l.city from lived l where l.id = c.id")()
 	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	settings := b.expect("the catalogue", "GET", "/api/catalog", "", http.StatusOK)
 	values, _ := settings["values"].(map[string]any)

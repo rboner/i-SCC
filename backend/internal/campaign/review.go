@@ -37,22 +37,41 @@ var (
 // Changed says that what would be sent now is not what the review showed.
 // Nothing is sent then.
 type Changed struct {
-	// Left are people who were in the review and would get no message now,
-	// and Joined those who would get one and were not. Each list has the
-	// first twenty, and the number says how many there are.
+	// Left are the messages that were in the review and would not go out
+	// now, and Joined those that would and were not, each by who gets it: a
+	// customer with two channels can be there twice. Each list has the first
+	// twenty, and the number says how many there are.
 	Left, Joined           []Person
 	LeftCount, JoinedCount int
-	// Texts is how many people would get another text.
+	// Texts is how many people would get another text, on one channel or both.
 	Texts int
-	// Edited says that somebody changed the audience, the offer or a text.
+	// Edited says that somebody saved the brief, the audience, the offer or a
+	// text once more.
 	Edited bool
-	// Everyone says that the audience is every customer now and was not, or
-	// was and is not any more.
-	Everyone bool
+	// Everyone says that the audience is every customer or nearly now and was
+	// not, or was and is not any more. EveryoneNow says which of the two.
+	Everyone, EveryoneNow bool
 }
 
+// Error says what there is to say, and leaves out what stayed the same.
 func (e *Changed) Error() string {
-	return fmt.Sprintf("the campaign is not what the review showed: %d messages less, %d more, %d with another text", e.LeftCount, e.JoinedCount, e.Texts)
+	var what []string
+	add := func(is bool, text string) {
+		if is {
+			what = append(what, text)
+		}
+	}
+	add(e.Edited, "its brief, audience, offer or a text was saved again")
+	add(e.Everyone && e.EveryoneNow, "the audience is every customer now, or nearly")
+	add(e.Everyone && !e.EveryoneNow, "the audience is not nearly every customer any more")
+	add(e.LeftCount > 0, fmt.Sprintf("%d messages less", e.LeftCount))
+	add(e.JoinedCount > 0, fmt.Sprintf("%d messages more", e.JoinedCount))
+	add(e.Texts > 0, fmt.Sprintf("another text for %d people", e.Texts))
+	said := "the campaign is not what the review showed"
+	if len(what) > 0 {
+		said += ": " + strings.Join(what, ", ")
+	}
+	return said
 }
 
 // Person is somebody who gets a message, as a marketer sees them.
@@ -98,6 +117,9 @@ type ChannelReview struct {
 	// Typical is a message of middle length, and Longest the longest one.
 	Typical *Sample `json:"typical"`
 	Longest *Sample `json:"longest"`
+	// MostParts is the highest number of messages that an SMS to anybody here
+	// is charged as. It need not be the longest: one ş makes 71 letters two.
+	MostParts int `json:"most_parts,omitempty"`
 }
 
 // Review is a campaign as it is to be approved: who gets which message, at
@@ -106,6 +128,8 @@ type Review struct {
 	ID        int64     `json:"id"`
 	AsOf      time.Time `json:"as_of"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Customers is how many there are, next to those who match.
+	Customers int `json:"customers"`
 	// Audience has the rule with the dates of that moment, and the phrases
 	// of the brief with what became of each.
 	Audience View                     `json:"audience"`
@@ -116,9 +140,11 @@ type Review struct {
 
 // OpenReview works out what the campaign would send at this moment, and keeps
 // it for ReviewLasts. It does not begin while a text is being written: what
-// it would show is about to be another one. everyone has to be set when the audience is every
-// customer: no sentence of a brief stands in for that word.
-func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Review, error) {
+// it would show is about to be another one. everyone has to be set when the
+// audience is every customer or nearly: no sentence of a brief stands in for
+// that word. version is the audience that the word was given for, and a
+// campaign that has another one by now gets no review; 0 asks for none.
+func OpenReview(ctx context.Context, db DB, id, version int64, everyone bool, now time.Time) (Review, error) {
 	// PostgreSQL keeps a moment to the microsecond, and the approval works
 	// with the moment that it reads back.
 	r := Review{AsOf: now.Truncate(time.Microsecond), ExpiresAt: now.Add(ReviewLasts).Truncate(time.Microsecond)}
@@ -129,6 +155,9 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 		}
 		if c.status != "draft" {
 			return ErrApproved
+		}
+		if version != 0 && (c.segment == nil || *c.segment != version) {
+			return ErrMoved
 		}
 		var writing bool
 		if err := tx.QueryRow(ctx,
@@ -147,7 +176,7 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 		if p.everyone && !everyone {
 			return ErrEveryone
 		}
-		r.Audience, r.ToAccept, r.Channels = view(p.reading, r.AsOf), p.items, map[string]ChannelReview{}
+		r.Audience, r.ToAccept, r.Channels, r.Customers = view(p.reading, r.AsOf), p.items, map[string]ChannelReview{}, p.customers
 		counts := map[string]Counts{}
 		for _, channel := range p.reading.Channels {
 			counts[channel] = p.counts[channel]
@@ -187,7 +216,9 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 // What customers did after the review was opened is not looked at. Consent is
 // read once more when a worker claims a row.
 //
-// A second approval changes nothing, and is told what the first one did.
+// A second approval of the same review changes nothing, and is told what the
+// first one did. One of another review is told so: what went out is not what
+// whoever asks has seen.
 func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now time.Time) (Approval, error) {
 	approval := Approval{Channels: map[string]Counts{}}
 	err := within(ctx, db, func(tx pgx.Tx) error {
@@ -196,6 +227,18 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 			return err
 		}
 		if c.status != "draft" {
+			// In a question of its own, now that the campaign is locked: the
+			// one that waited for the lock still sees the reviews as they were
+			// before the approval it waited for. A campaign from before there
+			// were reviews has none.
+			var approved int64
+			err := tx.QueryRow(ctx, "select id from reviews where campaign_id = $1 and approved_at is not null", id).Scan(&approved)
+			switch {
+			case err != nil && !errors.Is(err, pgx.ErrNoRows):
+				return fmt.Errorf("read which review of campaign %d was approved: %w", id, err)
+			case err == nil && approved != review:
+				return ErrApprovedOther
+			}
 			approval.Already = true
 			return written(ctx, tx, id, approval.Channels)
 		}
@@ -239,14 +282,18 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 		// Nobody is left, or a text has become too long for somebody. That is
 		// a difference like any other one, and is told like one.
 		if err != nil || p.fingerprint(c) != fingerprint || p.everyone != wasEveryone {
-			return changed(ctx, tx, before, p.who(), edited, p.everyone != wasEveryone)
+			return changed(ctx, tx, before, p.who(), Changed{Edited: edited, Everyone: p.everyone != wasEveryone, EveryoneNow: p.everyone})
 		}
 
 		for _, channel := range p.reading.Channels {
 			approval.Channels[channel] = p.counts[channel]
 		}
 		if p.everyone {
-			toAccept = append([]Item{{Kind: "everyone", Text: "Kampanya bütün müşterilere gider."}}, toAccept...)
+			said := "Kampanya bütün müşterilere gider."
+			if p.matched < p.customers {
+				said = fmt.Sprintf("Kampanya neredeyse herkese gider: %d müşteriden %d müşteri.", p.customers, p.matched)
+			}
+			toAccept = append([]Item{{Kind: "everyone", Text: said}}, toAccept...)
 		}
 		acknowledged, err := json.Marshal(toAccept)
 		if err != nil {
@@ -307,9 +354,11 @@ type prepared struct {
 	counts     map[string]Counts
 	recipients []delivery.Recipient
 	names      []string // of the recipients, to greet with
-	// everyone is set when the audience is every customer there is: by its
-	// scope, or by a rule that leaves nobody out.
+	// everyone is set when the audience is every customer there is, or
+	// nearly: by its scope, or by a rule that leaves hardly anybody out.
 	everyone bool
+	// matched is how many customers the rule selects, of all customers.
+	matched, customers int
 	// complete is set when the recipients are all there. An error next to it
 	// is about them: there is nobody, or a text does not fit one of them.
 	complete bool
@@ -396,9 +445,11 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 	if err != nil {
 		return p, fmt.Errorf("work out the audience of campaign %d: %w", c.id, err)
 	}
-	if p.everyone, err = everybody(ctx, tx, reading.Segment, ids); err != nil {
+	if p.customers, err = customers(ctx, tx); err != nil {
 		return p, err
 	}
+	p.matched = len(ids)
+	p.everyone = nearlyEveryone(reading.Segment.Scope, p.matched, p.customers)
 	var unfit error
 	for _, channel := range reading.Channels {
 		counts, chosen, err := reach(ctx, tx, channel, ids)
@@ -426,19 +477,23 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 	return p, unfit
 }
 
-// everybody says whether an audience is every customer. A rule can say that
-// in many ways that do not look like it, "language is tr or en" for one, and
-// a brief can talk a model into any of them. So the people are counted, and
-// the rule is not asked.
-func everybody(ctx context.Context, tx pgx.Tx, s segment.Segment, ids []int64) (bool, error) {
-	if s.Scope == segment.Everyone {
-		return true, nil
+// customers counts all customers there are.
+func customers(ctx context.Context, tx pgx.Tx) (n int, err error) {
+	if err := tx.QueryRow(ctx, "select count(*) from customers").Scan(&n); err != nil {
+		return 0, fmt.Errorf("count the customers: %w", err)
 	}
-	var customers int
-	if err := tx.QueryRow(ctx, "select count(*) from customers").Scan(&customers); err != nil {
-		return false, fmt.Errorf("count the customers: %w", err)
-	}
-	return len(ids) > 0 && len(ids) == customers, nil
+	return n, nil
+}
+
+// nearlyEveryone says whether an audience is so large that somebody has to say
+// that it is meant: every customer, or at least nine in ten. A rule can say
+// "everybody" in many ways that do not look like it, "language is tr or en"
+// for one, and "in Konya or not in Konya" leaves out only those without a
+// city; a brief can talk a model into any of them. So the people are counted,
+// and the rule is not asked. Those who match are counted and not those who
+// can be reached: it is about what the rule means.
+func nearlyEveryone(scope segment.Scope, matched, all int) bool {
+	return scope == segment.Everyone || matched > 0 && 10*matched >= 9*all
 }
 
 func channelName(channel string) string {
@@ -494,6 +549,7 @@ func (p prepared) show(channel string) ChannelReview {
 		s := Sample{Name: p.names[i], Subject: r.Subject, Body: r.Body, Letters: utf8.RuneCountInString(r.Subject)}
 		if channel == broker.SMS {
 			s.Letters, s.Parts = utf8.RuneCountInString(r.Body), content.Parts(r.Body)
+			out.MostParts = max(out.MostParts, s.Parts)
 		}
 		all = append(all, s)
 	}
@@ -509,12 +565,13 @@ func (p prepared) show(channel string) ChannelReview {
 	return out
 }
 
-// namesInAnError is how many people an error names.
+// namesInAnError is how many messages an error names, by who gets them.
 const namesInAnError = 20
 
 // changed says how two lists of recipients differ.
-func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited, everyone bool) error {
-	out := &Changed{Edited: edited, Everyone: everyone}
+func changed(ctx context.Context, tx pgx.Tx, before, now []who, known Changed) error {
+	out := &known
+	texts := map[int64]bool{}
 	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
 	was, is := map[string]who{}, map[string]who{}
 	for _, w := range before {
@@ -523,9 +580,10 @@ func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited, everyone
 	for _, w := range now {
 		is[key(w)] = w
 		if old, there := was[key(w)]; there && old.Text != w.Text {
-			out.Texts++
+			texts[w.Customer] = true
 		}
 	}
+	out.Texts = len(texts)
 	missing := func(from []who, in map[string]who) (some []Person, n int, err error) {
 		some = []Person{}
 		for _, w := range from {

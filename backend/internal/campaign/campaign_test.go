@@ -103,17 +103,26 @@ func ready(t *testing.T, conn *pgx.Conn) int64 {
 // approve opens a review and approves it, with everything it lists: the two
 // clicks of a marketer.
 func approve(ctx context.Context, db campaign.DB, id int64, everyone bool, at time.Time) (campaign.Approval, error) {
-	r, err := campaign.OpenReview(ctx, db, id, everyone, at)
-	if err != nil && !errors.Is(err, campaign.ErrApproved) {
+	r, err := campaign.OpenReview(ctx, db, id, 0, everyone, at)
+	if err != nil {
 		return campaign.Approval{}, err
 	}
 	return campaign.Approve(ctx, db, id, r.ID, true, at)
 }
 
+// approved is the review that a campaign was approved from.
+func approved(t *testing.T, conn *pgx.Conn, id int64) (review int64) {
+	t.Helper()
+	if err := conn.QueryRow(context.Background(), "select id from reviews where campaign_id = $1 and approved_at is not null", id).Scan(&review); err != nil {
+		t.Fatal(err)
+	}
+	return review
+}
+
 // review opens a review that a test looks at.
 func review(t *testing.T, db campaign.DB, id int64) campaign.Review {
 	t.Helper()
-	r, err := campaign.OpenReview(context.Background(), db, id, false, now)
+	r, err := campaign.OpenReview(context.Background(), db, id, 0, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,8 +232,9 @@ func TestAnApprovalWritesWhoGetsWhat(t *testing.T) {
 	}
 }
 
-// A second approval changes nothing. It is told how many messages each
-// channel has, and nothing about the numbers nobody kept.
+// A second approval of the same review changes nothing, also when its time is
+// over. It is told how many messages each channel has, and nothing about the
+// numbers nobody kept.
 func TestASecondApprovalChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
@@ -232,7 +242,7 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if _, err := approve(ctx, conn, id, false, now); err != nil {
 		t.Fatal(err)
 	}
-	again, err := approve(ctx, conn, id, false, now.Add(time.Hour))
+	again, err := campaign.Approve(ctx, conn, id, approved(t, conn, id), true, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +280,7 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if err != nil || first.Channels[broker.Email] != (campaign.Counts{Matched: 2, NoConsent: 2}) || first.Channels[broker.SMS].Sending != 2 {
 		t.Fatalf("an approval that writes to one channel of two: %+v, %v", first, err)
 	}
-	again, err = approve(ctx, conn, quiet, false, now)
+	again, err = campaign.Approve(ctx, conn, quiet, approved(t, conn, quiet), true, now)
 	if err != nil || len(again.Channels) != 2 || again.Channels[broker.Email] != (campaign.Counts{SendingOnly: true}) || again.Channels[broker.SMS] != (campaign.Counts{Sending: 2, SendingOnly: true}) {
 		t.Errorf("the second approval of it: %+v, %v, want two messages by SMS and none by e-mail", again, err)
 	}
