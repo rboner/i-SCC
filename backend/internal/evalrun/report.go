@@ -152,7 +152,7 @@ func yes(b bool) string {
 // toRead lists what a person has to look at: every reading that was not
 // right, and the right people found by a rule that nobody expected.
 func (r *Report) toRead(p printer) {
-	var wrong, other, channels []found
+	var wrong, other, channels, more []found
 	for _, c := range r.Cases {
 		for i, s := range c.Scores {
 			rule := ""
@@ -172,6 +172,13 @@ func (r *Report) toRead(p printer) {
 				}
 				wrong = add(wrong, c.Brief.Name, i+1, what+"."+rule)
 			}
+			if s.Class == RightMark && len(s.Marked) > 1 {
+				what := []string{}
+				for _, m := range s.Marked {
+					what = append(what, fmt.Sprintf("%q as %s", oneLine(m.Text), m.Verdict))
+				}
+				more = add(more, c.Brief.Name, i+1, strings.Join(what, ", "))
+			}
 			if s.Channels != nil {
 				channels = add(channels, c.Brief.Name, i+1, fmt.Sprintf("%s in the place of %s", strings.Join(s.Channels, " and "), strings.Join(c.Brief.Channels, " and ")))
 			}
@@ -182,6 +189,9 @@ func (r *Report) toRead(p printer) {
 	}
 	p("## Readings that were not right\n")
 	list(p, lines(wrong))
+	p("## Right marks with others next to them\n")
+	p("The words that had to be marked are, and more than those. It counts as right: the campaign stops at the right place, and somebody is asked more than they had to be.\n")
+	list(p, lines(more))
 	p("## Readings with other channels\n")
 	p("The brief names its channels, or none and then both are meant. A reading with others is not counted as wrong: the tables are about the people.\n")
 	list(p, lines(channels))

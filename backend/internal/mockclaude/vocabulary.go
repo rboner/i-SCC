@@ -156,11 +156,16 @@ func everyName(field string) []string {
 func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)(?:['’]\p{L}+)?`
-	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + `(?: hariç| dışında\p{L}*)?`),
+	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + `` + excluded + `?`),
 		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
 }
 
+// excluded is how a list of names says that it means everybody else. "(?i)"
+// knows the capitals of ASCII only, and İ and ı are none.
+const excluded = `(?: har[iıİI]ç| d[iıİI]ş[iıİI]nda\p{L}*)`
+
 var (
+	excludes            = regexp.MustCompile(`(?i)` + excluded + `$`)
 	cityWords, cityName = names(catalog.City)
 	tierWords, tierName = names(catalog.LoyaltyTier)
 )
@@ -232,7 +237,7 @@ func readBrief(brief string) string {
 	list := func(field string, name *regexp.Regexp) func(m []string) (found, bool) {
 		return func(m []string) (found, bool) {
 			c := segment.Condition{Type: segment.Attribute, Field: field, Operator: segment.In}
-			if words := strings.ToLower(m[0]); strings.HasSuffix(words, "hariç") || strings.Contains(words, " dışında") {
+			if excludes.MatchString(m[0]) {
 				c.Operator = segment.NotIn
 			}
 			for _, n := range name.FindAllString(m[0], -1) {
