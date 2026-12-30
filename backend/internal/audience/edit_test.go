@@ -157,15 +157,29 @@ func TestEdited(t *testing.T) {
 	// is not what the phrase asked for, whatever they write.
 	phrases := []Phrase{{Text: "Oradaki", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1"}}}
 	for what, before := range map[string]segment.Segment{"it was taken out": rule("c2"), "it was replaced before": rule("c1'"), "the scope was everyone": {Scope: segment.Everyone}} {
-		if got := ids(Edited(before, rule("c1"), phrases)); slices.Contains(got, "c1") || slices.ContainsFunc(ids(before), func(id string) bool { return slices.Contains(got, id) }) {
+		if got := ids(Edited(before, rule("c1"), phrases)); slices.Contains(got, "c1") {
 			t.Errorf("%s: a new condition has the id %q", what, got)
 		}
 	}
 	if got := ids(Edited(rule("c1"), rule("c1", "c5"), phrases)); !slices.Equal(got, []string{"c1", "c5"}) {
 		t.Errorf("one more condition: %q", got)
 	}
+	// Sent again, the condition keeps the id it got.
+	first := Edited(rule("c1"), language, phrases)
+	if again := Edited(first, language, phrases); !slices.Equal(ids(again), ids(first)) || slices.Contains(ids(again), "c1") {
+		t.Errorf("the same edit twice: %q and then %q", ids(first), ids(again))
+	}
+	// Not an id that another condition of the new rule has, or a phrase.
+	two := rule("c1", "c1'")
+	two.Rule.Conditions[0].Field, two.Rule.Conditions[1].Field = "language", "language"
+	if got := ids(Edited(first, two, phrases)); !slices.Equal(got, []string{"c1''", "c1'"}) {
+		t.Errorf("two conditions alike: %q", got)
+	}
+	if got := ids(Edited(first, language, append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
+		t.Errorf("an id of another phrase: %q", got)
+	}
 	// The new id is not one that another phrase has lost.
-	if got := ids(Edited(rule("c2"), rule("c1"), append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
+	if got := ids(Edited(segment.Segment{Scope: segment.Everyone}, rule("c1"), append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
 		t.Errorf("two phrases without their conditions: %q", got)
 	}
 }

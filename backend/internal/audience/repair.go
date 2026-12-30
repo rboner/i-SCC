@@ -43,14 +43,19 @@ func overreach(first, second answer, faults []Fault) string {
 			}
 		case noCondition, unknownID:
 			newConditions++
-		case noPhrase, everyonePhrases:
+		case noPhrase:
 			newPhrases++
+		case everyonePhrases:
 			// Of several phrases for everyone one stays, and the mistake
-			// does not say which.
+			// does not say which. Without any there is room for one.
+			several := false
 			for i, p := range first.Criteria {
-				if f.Code == everyonePhrases && slices.Contains(p.ConditionIDs, EveryoneID) {
-					namedPhrases[i] = true
+				if slices.Contains(p.ConditionIDs, EveryoneID) {
+					namedPhrases[i], several = true, true
 				}
+			}
+			if !several {
+				newPhrases++
 			}
 		case badRule:
 			if f.Condition != "" {
@@ -106,10 +111,6 @@ func overreach(first, second answer, faults []Fault) string {
 		}
 		left = slices.Delete(left, at, at+1)
 	}
-	if room := named + newConditions; len(left) > room {
-		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(left), room)
-	}
-
 	// The phrases nobody named are all still there, with the same role, the
 	// same verdict and the same conditions, apart from the ones above.
 	says := func(p Phrase, all []content, skip func(c content) bool) string {
@@ -123,8 +124,13 @@ func overreach(first, second answer, faults []Fault) string {
 		return strings.Join([]string{string(spell(p.Text).letters), p.Role, p.Verdict, strings.Join(points, ",")}, "|")
 	}
 	rest := slices.Clone(second.Criteria)
+	became := map[int]Phrase{}
+	kept := map[string]bool{} // conditions that a phrase still asks for
 	for i, p := range first.Criteria {
 		if namedPhrases[i] {
+			for _, id := range p.ConditionIDs {
+				kept[id] = true
+			}
 			continue
 		}
 		want := says(p, before, func(c content) bool { return namedConditions[c.id] || gone[c.id] })
@@ -138,11 +144,26 @@ func overreach(first, second answer, faults []Fault) string {
 			at = slices.IndexFunc(rest, func(q Phrase) bool {
 				return slices.Equal(spell(q.Text).letters, spell(p.Text).letters) && q.Role == RoleAudience && q.Verdict != Mapped && len(q.ConditionIDs) == 0
 			})
+		} else {
+			for _, id := range p.ConditionIDs {
+				kept[id] = true
+			}
 		}
 		if at < 0 {
 			return fmt.Sprintf("the phrase %q is gone or was judged anew", p.Text)
 		}
+		became[i] = rest[at]
 		rest = slices.Delete(rest, at, at+1)
+	}
+	// A condition whose phrases were all given up is gone, and nothing may
+	// come in its place that no phrase asked for.
+	for _, c := range before {
+		if impossible[c.id] && !kept[c.id] {
+			named--
+		}
+	}
+	if room := named + newConditions; len(left) > room {
+		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(left), room)
 	}
 	if room := len(namedPhrases) + newPhrases; len(rest) > room {
 		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(rest), room)
@@ -153,12 +174,22 @@ func overreach(first, second answer, faults []Fault) string {
 	// its window. Both are for a person to decide about, and still are
 	// afterwards, each by itself: a phrase that was open must not be settled
 	// because another one is open now, and a made-up value must not come
-	// back as a real one.
-	for _, p := range first.Criteria {
+	// back as a real one. So a phrase of the correction stands for one
+	// phrase only, and one that a mistake named is looked for among those
+	// that no other phrase took.
+	for i, p := range first.Criteria {
 		if !undecided(first, p) {
 			continue
 		}
-		if q, ok := closest(p, second.Criteria); !ok || !undecided(second, q) {
+		q, ok := became[i]
+		if !ok {
+			at := closest(p, rest)
+			if at >= 0 {
+				q, ok = rest[at], true
+				rest = slices.Delete(rest, at, at+1)
+			}
+		}
+		if !ok || !undecided(second, q) {
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
 		}
 	}
@@ -175,15 +206,15 @@ func undecided(a answer, p Phrase) bool {
 	return p.Verdict != Mapped || a.Rule != nil && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return len(values(a.Rule, id)) > 0 })
 }
 
-// closest returns the phrase of a correction that stands for a phrase of the
-// first answer: the one with the most words in common. A phrase that was
-// misquoted comes back with other letters, and still with its words. A
-// phrase of one word may have none left, and then it is the one with the
-// longest stretch of letters in common, if that is at least half of it. ok
-// is false when there is none.
-func closest(p Phrase, among []Phrase) (best Phrase, ok bool) {
-	most := 0
-	for _, q := range among {
+// closest returns the place of the phrase of a correction that stands for a
+// phrase of the first answer: the one with the most words in common. A
+// phrase that was misquoted comes back with other letters, and still with
+// its words. A phrase of one word may have none left, and then it is the one
+// with the longest stretch of letters in common, if that is at least half of
+// it. It is -1 when there is none.
+func closest(p Phrase, among []Phrase) int {
+	best, most := -1, 0
+	for i, q := range among {
 		common := 0
 		others := strings.Fields(plain(q.Text))
 		for _, w := range strings.Fields(plain(p.Text)) {
@@ -192,19 +223,22 @@ func closest(p Phrase, among []Phrase) (best Phrase, ok bool) {
 			}
 		}
 		if common > most {
-			best, most = q, common
+			best, most = i, common
 		}
 	}
-	if most > 0 {
-		return best, true
+	if best >= 0 {
+		return best
 	}
 	letters := spell(strings.ToLower(p.Text)).letters
-	for _, q := range among {
+	for i, q := range among {
 		if n := stretch(letters, spell(strings.ToLower(q.Text)).letters); n > most {
-			best, most = q, n
+			best, most = i, n
 		}
 	}
-	return best, most > 2 && 2*most >= len(letters)
+	if most <= 2 || 2*most < len(letters) {
+		return -1
+	}
+	return best
 }
 
 // stretch returns the length of the longest run of letters that two texts

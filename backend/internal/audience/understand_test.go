@@ -345,7 +345,9 @@ func TestAConditionThatCannotBeWritten(t *testing.T) {
 	for what, second := range map[string]answer{
 		"the phrase of the other condition is given up": written(t, "filtered", all(strings.Replace(long, "730", "365", 1)), open("Konya'daki"), p("son 2 yılda alışveriş yapanlara", "c3")),
 		"the phrase says something else now":            written(t, "filtered", all(konya), p("Konya'daki", "c1"), open("alışveriş yapanlara")),
-		"the phrase is not about the audience now":      written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "son 2 yılda alışveriş yapanlara", Role: RoleOther, Verdict: Unsupported}),
+		// It would filter by something that the brief never says.
+		"another condition comes in its place":     written(t, "filtered", all(konya, silver), p("Konya'daki", "c1", "c2"), open("son 2 yılda alışveriş yapanlara")),
+		"the phrase is not about the audience now": written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "son 2 yılda alışveriş yapanlara", Role: RoleOther, Verdict: Unsupported}),
 	} {
 		if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != Unusable {
 			t.Errorf("%s: %s, %v; want the correction refused", what, result.Outcome, err)
@@ -384,6 +386,13 @@ func TestTwoPhrasesForEveryone(t *testing.T) {
 	if result, _, _, err := understand(t, about, text(t, first), text(t, first)); err != nil || result.Outcome != Unusable {
 		t.Errorf("both are still there: %s, %v", result.Outcome, err)
 	}
+	// There is no room for a third one, which would hide that a part of the
+	// brief was not used.
+	const more = "Herkese, bütün müşterilere pazartesi sabahı duyuralım."
+	third := written(t, "everyone", "null", p("Herkese", EveryoneID), other, Phrase{Text: "pazartesi sabahı", Role: RoleTone})
+	if result, _, _, err := understand(t, more, text(t, first), text(t, third)); err != nil || result.Outcome != Unusable {
+		t.Errorf("one more phrase: %s, %v; want the correction refused", result.Outcome, err)
+	}
 }
 
 // An open phrase of one word, misquoted by a letter: the correction has no
@@ -407,6 +416,59 @@ func TestAnOpenPhraseOfOneWord(t *testing.T) {
 		if got := stretch([]rune(c.a), []rune(c.b)); got != c.want {
 			t.Errorf("%q and %q have %d letters in a row in common, want %d", c.a, c.b, got, c.want)
 		}
+	}
+}
+
+// One phrase of a correction stands for one phrase of the first answer. An
+// open one is not settled, and is not gone, because another one like it is
+// still open. The test is the Go reviewer's.
+func TestAnOpenPhraseIsSettledOnlyByItsOwn(t *testing.T) {
+	open := func(text string) Phrase { return Phrase{Text: text, Role: RoleAudience, Verdict: Unclear} }
+	about := "Konya'daki üniversite öğrencilerine ve öğrencilere yazalım."
+	first := written(t, "filtered", all(konya), p("Konya'daki", "c1"), open("üniversite öğrencilerine"), open("öğrencilerr"))
+	for what, c := range map[string]struct {
+		last Phrase
+		want Outcome
+	}{"it became a condition": {p("öğrencilere", "c1"), Unusable}, "it is quoted right": {open("öğrencilere"), NeedsDecision}} {
+		second := written(t, "filtered", all(konya), p("Konya'daki", "c1"), open("üniversite öğrencilerine"), c.last)
+		if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != c.want {
+			t.Errorf("%s: %s, %q, %v; want %s", what, result.Outcome, result.Problems, err, c.want)
+		}
+	}
+	// The endings of Turkish are alike: "lere" is in all three.
+	about = "podcast dinleyenlere, silver üyelere ve VIP'lere yazalım."
+	podcast, members := Phrase{Text: "podcast dinleyenlere", Role: RoleAudience, Verdict: Unsupported}, p("silver üyelere", "c2")
+	for what, c := range map[string]struct {
+		before []Phrase
+		last   Phrase
+		want   Outcome
+	}{
+		"it became a condition, next to an open one": {[]Phrase{podcast, members}, p("VIP'lere", "c2"), Unusable},
+		"it is quoted right, next to an open one":    {[]Phrase{podcast, members}, open("VIP'lere"), NeedsDecision},
+		"it is quoted right, next to a mapped one":   {[]Phrase{members}, open("VIP'lere"), NeedsDecision},
+	} {
+		first := written(t, "filtered", all(silver), append(slices.Clone(c.before), open("VIPlere"))...)
+		second := written(t, "filtered", all(silver), append(slices.Clone(c.before), c.last)...)
+		if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != c.want {
+			t.Errorf("%s: %s, %q, %v; want %s", what, result.Outcome, result.Problems, err, c.want)
+		}
+	}
+	about = "VIP'lere ve gençlere yazalım."
+	first = written(t, "filtered", "null", open("VIPlere"), open("gençlere"))
+	second := written(t, "filtered", "null", open("gençlere"))
+	if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != Unusable {
+		t.Errorf("an open phrase is gone: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	// Both were misquoted, and each finds its own.
+	first = written(t, "filtered", "null", open("VIPlere"), open("genclere"))
+	second = written(t, "filtered", "null", open("gençlere"), open("VIP'lere"))
+	if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("two misquoted phrases: %s, %q, %v", result.Outcome, result.Problems, err)
+	}
+	// One of them is gone, and the other does not stand for both.
+	second = written(t, "filtered", "null", open("gençlere"))
+	if result, _, _, err := understand(t, about, text(t, first), text(t, second)); err != nil || result.Outcome != Unusable {
+		t.Errorf("one of two misquoted phrases is gone: %s, %v; want the correction refused", result.Outcome, err)
 	}
 }
 

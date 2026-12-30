@@ -14,7 +14,9 @@ func OutcomeOf(r Reading) Outcome { return outcome(r) }
 // about another field or event or with another operator, or one that is gone
 // and that a phrase of the brief still names. Such a phrase has lost its
 // condition, and must not get another one that happens to have the same id.
-// With another value the condition is the same one, corrected.
+// With another value the condition is the same one, corrected. The same edit
+// sent again gives the same ids: with others the rule would be another one,
+// and its texts would be gone.
 func Edited(before, after segment.Segment, phrases []Phrase) segment.Segment {
 	if after.Rule == nil {
 		return after
@@ -34,18 +36,32 @@ func Edited(before, after segment.Segment, phrases []Phrase) segment.Segment {
 		taken[c.ID] = true
 	}
 	out := segment.Rule{Match: after.Rule.Match, Conditions: slices.Clone(after.Rule.Conditions)}
+	// Two types have never the same field, event and operator.
+	same := func(a, b segment.Condition) bool {
+		return a.Field == b.Field && a.Event == b.Event && a.Operator == b.Operator
+	}
+	used := map[string]bool{} // by the rule that is written
+	for _, c := range after.Rule.Conditions {
+		used[c.ID] = true
+	}
 	for i, c := range out.Conditions {
 		was, known := old[c.ID]
-		// Two types have never the same field, event and operator.
-		same := known && was.Field == c.Field && was.Event == c.Event && was.Operator == c.Operator
-		if same || !known && !named[c.ID] {
+		if known && same(was, c) || !known && !named[c.ID] {
 			continue
 		}
 		id := c.ID
+		if before.Rule != nil {
+			// The id this condition got the last time it was sent.
+			at := slices.IndexFunc(before.Rule.Conditions, func(b segment.Condition) bool { return same(b, c) && !used[b.ID] && !named[b.ID] })
+			if at >= 0 {
+				id = before.Rule.Conditions[at].ID
+				taken[id] = false
+			}
+		}
 		for taken[id] {
 			id += "'"
 		}
-		taken[id] = true
+		taken[id], used[id] = true, true
 		out.Conditions[i].ID = id
 	}
 	return segment.Segment{Scope: after.Scope, Rule: &out}

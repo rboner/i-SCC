@@ -625,3 +625,30 @@ func openPool(t *testing.T) (*pgx.Conn, *pgxpool.Pool) {
 	t.Cleanup(pool.Close)
 	return conn, pool
 }
+
+// The same edit is sent again and again, with an id that a phrase names, and
+// at last with one channel less. The rule is the same each time, so the
+// texts stay. The test is the Go reviewer's.
+func TestTheSameEditKeepsTheTexts(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief)
+	readBrief(t, conn, halfKnown(t), id)
+	age := int64(30)
+	edit := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+		{ID: "c1", Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age},
+	}}}
+	put := func(channels []string) {
+		t.Helper()
+		if _, _, err := campaign.SetSegment(ctx, conn, id, edit, channels, nil, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(both)
+	put(both)
+	texts(t, conn, id)
+	put([]string{broker.SMS})
+	if n := count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is not null", id); n != 1 {
+		t.Error("only a channel changed, and the SMS text is no longer the campaign's")
+	}
+}

@@ -44,17 +44,20 @@ func warnings(r Reading, brief string) []Warning {
 	// The last day, and a discount without a number such as free shipping,
 	// have no value to compare. They are copied from the brief, so they
 	// stand in it.
-	inBrief, added := offers(brief), slices.Clone(offered)
-	if r.Offer.Ends != "" {
-		added = append(added, r.Offer.Ends)
+	inBrief := offers(brief)
+	invented := func(value string) {
+		out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
 	}
-	if r.Offer.Discount != "" && len(OfferValues(Offer{Discount: r.Offer.Discount})) == 0 {
-		added = append(added, r.Offer.Discount)
-	}
-	for _, value := range added {
+	for _, value := range offered {
 		if !Holds(inBrief, value) && !StandsIn(brief, value) {
-			out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
+			invented(value)
 		}
+	}
+	if ends := r.Offer.Ends; ends != "" && !beginsIn(brief, ends) {
+		invented(ends)
+	}
+	if discount := r.Offer.Discount; discount != "" && len(OfferValues(Offer{Discount: discount})) == 0 && !beginsIn(brief, discount) {
+		invented(discount)
 	}
 
 	if r.Segment.Rule == nil {
@@ -117,13 +120,19 @@ func Holds(list []string, value string) bool {
 }
 
 // StandsIn says whether a value stands in a text as words of their own.
-func StandsIn(brief, value string) bool {
+func StandsIn(brief, value string) bool { return standsIn(brief, value, false) }
+
+// beginsIn is StandsIn for words that may have one more ending in the text:
+// "pazar günü" stands in "pazar gününe kadar".
+func beginsIn(brief, value string) bool { return standsIn(brief, value, true) }
+
+func standsIn(brief, value string, ending bool) bool {
 	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
 	inWord := func(i int) bool {
 		return i >= 0 && i < len(text.letters) && (unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i]) || text.letters[i] == '-')
 	}
 	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
-		if !inWord(i-1) && !inWord(i+len(looked.letters)) {
+		if !inWord(i-1) && (ending || !inWord(i+len(looked.letters))) {
 			return true
 		}
 	}
