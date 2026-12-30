@@ -341,6 +341,7 @@ The rate limit:
 - The first caller of a consumer waits one second, and the others behind it: the hold of the plan for a consumer that may just have taken a queue over.
 - A caller that gives up loses its turn. Handing it on would need a queue of callers for something that happens when the worker stops.
 - The limit is exact for the turns and not for the calls. With the real clock and twenty callers a second once held 202 calls at a limit of 200: a call that is late after its turn comes closer to the ones behind it. The test of the measurement allows a tenth; the room between the 85 calls a second of a channel and the 100 the provider takes is for this, and for the calls that come out together after the database held them up, which the plan names.
+- (2026-12-31) The test of a queue's rate allows its sixteen calls to lie 100 ms closer than their turns, and allowed 30 ms before. A run on GitHub failed with 37 ms: the first call came late after its turn. The turns take 300 ms, and 150 ms at twice the rate, which still fails.
 
 The consumers:
 
