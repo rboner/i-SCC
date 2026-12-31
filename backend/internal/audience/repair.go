@@ -22,13 +22,14 @@ func overreach(first, second answer, faults []Fault) string {
 	c := correction{
 		first: first, second: second,
 		before: contents(first.Rule), after: contents(second.Rule),
-		conditions: map[string]bool{}, phrases: map[int]bool{},
-		optional: map[string]bool{}, gone: map[string]bool{},
+		conditions: map[string]bool{}, misread: map[int]bool{}, several: map[int]bool{},
+		optional: map[string]bool{}, impossible: map[string]bool{},
+		gone: map[string]bool{}, became: map[int]Phrase{}, gaveUp: map[int]bool{},
 	}
 	for _, f := range faults {
 		c.allow(f)
 	}
-	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theUndecided} {
+	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theRoom, c.theUndecided} {
 		if changed := look(); changed != "" {
 			return changed
 		}
@@ -42,16 +43,24 @@ type correction struct {
 	before, after []content // the conditions of the two
 
 	// What the mistakes allow.
-	conditions                map[string]bool // named by a mistake
-	phrases                   map[int]bool
+	conditions                map[string]bool // conditions that a mistake names
+	misread                   map[int]bool    // phrases that a mistake names
+	several                   map[int]bool    // phrases for everyone, when a mistake is about how many there are
 	optional                  map[string]bool // conditions that may go, and may not change
+	impossible                map[string]bool // conditions the rule language refuses
 	mayGo                     bool            // any condition may go
 	newConditions, newPhrases int
 
-	// What became of the conditions nobody named: those that went, and those
-	// of the second answer that are not one of them.
-	gone map[string]bool
-	left []content
+	// What became of the conditions: how many a mistake names, which of the
+	// others went, and what the second answer has that is not one of them.
+	named int
+	gone  map[string]bool
+	left  []content
+	// What became of the phrases: those that are still there, those that the
+	// correction gave up, and what the second answer has besides.
+	became map[int]Phrase
+	gaveUp map[int]bool
+	rest   []Phrase
 }
 
 // allow notes what a mistake lets the correction change.
@@ -60,7 +69,7 @@ func (c *correction) allow(f Fault) {
 		c.conditions[f.Condition] = true
 	}
 	if f.Phrase >= 0 {
-		c.phrases[f.Phrase] = true
+		c.misread[f.Phrase] = true
 	}
 	switch f.Code {
 	case needlessID:
@@ -73,10 +82,22 @@ func (c *correction) allow(f Fault) {
 		}
 	case noCondition, unknownID:
 		c.newConditions++
-	case noPhrase, everyonePhrases:
+	case noPhrase:
 		c.newPhrases++
+	case everyonePhrases:
+		// Of several phrases for everyone one stays, and the mistake
+		// does not say which. Without any there is room for one.
+		for i, p := range c.first.Criteria {
+			if slices.Contains(p.ConditionIDs, EveryoneID) {
+				c.several[i] = true
+			}
+		}
+		if len(c.several) == 0 {
+			c.newPhrases++
+		}
 	case badRule:
 		if f.Condition != "" {
+			c.impossible[f.Condition] = true
 			break
 		}
 		// A mistake that names no condition. Either one has no id, and
@@ -106,16 +127,13 @@ func (c *correction) outside() string {
 	return ""
 }
 
-// theConditions: the ones nobody named are all still there. What is left in the
-// second rule is new, and there may be one for each that was named and one for
-// each phrase that had none. Two conditions can say the same: the one that kept
-// its id is taken before another one.
+// theConditions: the ones nobody named are all still there. Two conditions can
+// say the same: the one that kept its id is taken before another one.
 func (c *correction) theConditions() string {
 	c.left = slices.Clone(c.after)
-	named := 0
 	for _, b := range c.before {
 		if c.conditions[b.id] {
-			named++
+			c.named++
 			continue
 		}
 		at := slices.Index(c.left, b)
@@ -131,9 +149,6 @@ func (c *correction) theConditions() string {
 		}
 		c.left = slices.Delete(c.left, at, at+1)
 	}
-	if room := named + c.newConditions; len(c.left) > room {
-		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(c.left), room)
-	}
 	return ""
 }
 
@@ -141,24 +156,95 @@ func (c *correction) theConditions() string {
 // same verdict and the same conditions, apart from the conditions that a
 // mistake names, that went, or that are new.
 func (c *correction) thePhrases() string {
-	rest := slices.Clone(c.second.Criteria)
+	c.rest = slices.Clone(c.second.Criteria)
 	for i, p := range c.first.Criteria {
-		if c.phrases[i] {
+		if c.misread[i] {
 			continue
 		}
-		want := p.says(c.before, func(b content) bool { return c.conditions[b.id] || c.gone[b.id] })
-		at := slices.IndexFunc(rest, func(q Phrase) bool {
-			return q.says(c.after, func(b content) bool { return slices.Contains(c.left, b) }) == want
-		})
-		if at < 0 {
-			return fmt.Sprintf("the phrase %q is gone or was judged anew", p.Text)
+		var at int
+		if c.several[i] {
+			// One of several for everyone, and quoted right: it is here
+			// with the same words, whatever it is now, or it is gone.
+			if at = slices.IndexFunc(c.rest, p.sameWords); at < 0 {
+				continue
+			}
+		} else {
+			at = c.unchanged(p)
+			if at < 0 && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.impossible[id] }) {
+				// Its condition cannot be written as it was. To say that the
+				// phrase cannot be used is an honest answer to that, and a
+				// person decides; the other way round is never one.
+				at, c.gaveUp[i] = c.unusable(p), true
+			}
+			if at < 0 {
+				return fmt.Sprintf("the phrase %q is gone or was judged anew", p.Text)
+			}
 		}
-		rest = slices.Delete(rest, at, at+1)
-	}
-	if room := len(c.phrases) + c.newPhrases; len(rest) > room {
-		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(rest), room)
+		c.became[i] = c.rest[at]
+		c.rest = slices.Delete(c.rest, at, at+1)
 	}
 	return ""
+}
+
+// unchanged finds a phrase in the second answer as it was.
+func (c *correction) unchanged(p Phrase) int {
+	want := p.says(c.before, func(b content) bool { return c.conditions[b.id] || c.gone[b.id] })
+	return slices.IndexFunc(c.rest, func(q Phrase) bool {
+		return q.says(c.after, func(b content) bool { return slices.Contains(c.left, b) }) == want
+	})
+}
+
+// unusable finds a phrase that the second answer says cannot be used.
+func (c *correction) unusable(p Phrase) int {
+	return slices.IndexFunc(c.rest, func(q Phrase) bool {
+		return p.sameWords(q) && q.Role == RoleAudience && q.Verdict != Mapped && len(q.ConditionIDs) == 0
+	})
+}
+
+func (p Phrase) sameWords(q Phrase) bool {
+	return slices.Equal(spell(p.Text).letters, spell(q.Text).letters)
+}
+
+// theRoom: a new condition needs one that a mistake named or a phrase that had
+// none, and a new phrase the same.
+func (c *correction) theRoom() string {
+	room := c.named + c.newConditions
+	for _, b := range c.before {
+		// A condition whose phrases were all given up is gone, and nothing may
+		// come in its place that no phrase asked for.
+		if c.impossible[b.id] && c.allGaveUp(b.id) {
+			room--
+		}
+	}
+	if len(c.left) > room {
+		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(c.left), room)
+	}
+	if room := len(c.misread) + c.newPhrases; len(c.rest) > room {
+		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(c.rest), room)
+	}
+	return ""
+}
+
+// allGaveUp says whether phrases asked for a condition and none does any more.
+func (c *correction) allGaveUp(id string) bool {
+	asked := false
+	for i, p := range c.first.Criteria {
+		if !slices.Contains(p.ConditionIDs, id) {
+			continue
+		}
+		if !c.gaveUp[i] && (!c.misread[i] || !c.leftOpen(p)) {
+			return false
+		}
+		asked = true
+	}
+	return asked
+}
+
+// leftOpen says whether a phrase that was misquoted, and so is not found by its
+// words, has no condition in the second answer: it is open there, or gone.
+func (c *correction) leftOpen(p Phrase) bool {
+	at := closest(p, c.rest)
+	return at < 0 || c.rest[at].Verdict != Mapped && len(c.rest[at].ConditionIDs) == 0
 }
 
 // says is a phrase in one line, to be compared with another: its letters, how
@@ -178,13 +264,22 @@ func (p Phrase) says(all []content, skip func(c content) bool) string {
 // in it, or a condition with a value that the catalogue does not have, for its
 // window. Both are for a person to decide about, and still are afterwards, each
 // by itself: a phrase that was open must not be settled because another one is
-// open now, and a made-up value must not come back as a real one.
+// open now, and a made-up value must not come back as a real one. So a phrase of
+// the correction stands for one phrase only, and one that a mistake named is
+// looked for among those that no other phrase took.
 func (c *correction) theUndecided() string {
-	for _, p := range c.first.Criteria {
+	for i, p := range c.first.Criteria {
 		if !undecided(c.first, p) {
 			continue
 		}
-		if q, ok := closest(p, c.second.Criteria); !ok || !undecided(c.second, q) {
+		q, ok := c.became[i]
+		if !ok {
+			if at := closest(p, c.rest); at >= 0 {
+				q, ok = c.rest[at], true
+				c.rest = slices.Delete(c.rest, at, at+1)
+			}
+		}
+		if !ok || !undecided(c.second, q) {
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
 		}
 	}
@@ -201,13 +296,16 @@ func undecided(a answer, p Phrase) bool {
 	return p.Verdict != Mapped || a.Rule != nil && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return len(values(a.Rule, id)) > 0 })
 }
 
-// closest returns the phrase of a correction that stands for a phrase of the
-// first answer: the one with the most words in common. A phrase that was
-// misquoted comes back with other letters, and still with its words. ok is
-// false when none has a word in common.
-func closest(p Phrase, among []Phrase) (best Phrase, ok bool) {
-	most := 0
-	for _, q := range among {
+// closest returns the place of the phrase of a correction that stands for a
+// phrase of the first answer: the one with the most words in common. A
+// phrase that was misquoted comes back with other letters, and still with
+// its words. A phrase of one word may have none left, and then it is the one
+// with the fewest letters changed, if that is one letter or one in four. The
+// endings of Turkish make many words half alike, so no more than that will
+// do. It is -1 when there is none.
+func closest(p Phrase, among []Phrase) int {
+	best, most := -1, 0
+	for i, q := range among {
 		common := 0
 		others := strings.Fields(plain(q.Text))
 		for _, w := range strings.Fields(plain(p.Text)) {
@@ -216,10 +314,20 @@ func closest(p Phrase, among []Phrase) (best Phrase, ok bool) {
 			}
 		}
 		if common > most {
-			best, most = q, common
+			best, most = i, common
 		}
 	}
-	return best, most > 0
+	if best >= 0 {
+		return best
+	}
+	letters := spell(strings.ToLower(p.Text)).letters
+	fewest := max(1, len(letters)/4) + 1
+	for i, q := range among {
+		if n := distance(letters, spell(strings.ToLower(q.Text)).letters); n < fewest {
+			best, fewest = i, n
+		}
+	}
+	return best
 }
 
 // content is one condition: its id, and what it says without the id.
@@ -242,4 +350,26 @@ func contents(r *segment.Rule) []content {
 		out[i] = content{id, string(encoded)}
 	}
 	return out
+}
+
+// distance returns how many letters have to be changed, added or taken out
+// to make one text of another.
+func distance(a, b []rune) int {
+	before := make([]int, len(b)+1)
+	for j := range before {
+		before[j] = j
+	}
+	for i, r := range a {
+		now := make([]int, len(b)+1)
+		now[0] = i + 1
+		for j, s := range b {
+			change := before[j]
+			if r != s {
+				change++
+			}
+			now[j+1] = min(change, before[j+1]+1, now[j]+1)
+		}
+		before = now
+	}
+	return before[len(b)]
 }
