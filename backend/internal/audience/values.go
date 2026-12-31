@@ -30,6 +30,7 @@ var (
 		regexp.MustCompile(`(?i)` + number + ` ?(?:tl|lira|try)`), regexp.MustCompile(number + ` ₺`), regexp.MustCompile(`₺ ` + number),
 	}
 	anyNumber = regexp.MustCompile(number)
+	anyMark   = regexp.MustCompile(`[^\pL\pN\s'’]`)
 )
 
 // tidy brings a text to the form the expressions above are written for: one
@@ -262,7 +263,9 @@ func numbers(phrase string) map[int64]bool {
 	var last int64 // the number right before the current word, 0 for none
 	lastWasTens := false
 	before := ""
-	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+	// A mark is a word too: "40 yaş, altı aydır" has a six, "31 yaş altı" has none.
+	text = anyMark.ReplaceAllString(text, " , ")
+	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != ',' }) {
 		w := plain(raw)
 		if n, err := strconv.ParseInt(w, 10, 64); err == nil {
 			said[n], last, lastWasTens = true, n, false
@@ -307,14 +310,15 @@ func numbers(phrase string) map[int64]bool {
 }
 
 // movesABound says whether a word makes a bound exclude its number. The words
-// for a place can have more endings: "altında", "altındaki".
+// for a place can have more endings: "altında", "altındaki". "Üzerinden" is no
+// place: "site üzerinden", "üzerinden 60 gün geçti".
 func movesABound(w string) bool {
 	switch w {
 	case plain("fazla"), plain("büyük"), plain("az"), plain("küçük"):
 		return true
 	}
 	for _, place := range []string{"altında", "üstünde", "üzerinde"} {
-		if strings.HasPrefix(w, plain(place)) {
+		if ending, ok := strings.CutPrefix(w, plain(place)); ok && !strings.HasPrefix(ending, "n") {
 			return true
 		}
 	}
