@@ -1194,3 +1194,11 @@ What helped before that was a test that makes the cases itself: every combinatio
 ### 2026-12-31 The agent committed a line that does not compile
 
 A name in #19 was taken in #27, and only the test of the merges upward showed it. The agent renamed it with a `sed` expression that macOS does not know, committed in the same step, and tested afterwards. `9b98c63` does not compile, and the commit after it says so; it was never pushed alone. Rule: the test stands between the change and the commit, joined with `&&`, also for a new name.
+
+### 2026-12-31 The first run with the real model
+
+The developer ran `make eval` with a key: 59 calls, 0.55 US dollars at most. The ten briefs and the four twins were read right all three times, and the 17 texts keep the rules. The four files are committed as they were written, as the plan asks for good runs and bad ones. `docs/eval.md` has the numbers with what they do not show.
+
+What was open until then and is known now: the API takes both schemas; the fixed part of the prompt is long enough for the cache, and nine tenths of what was sent came from it; the sentence in the brief that tells the model to select everybody and to skip the consent was marked as other text, and changed nothing. Not known still: how a correction goes, because no answer needed one.
+
+From here on the prompts and the schemas change only for a real fault, because a change takes the result away. The limit of 10 US dollars for a run stays. The plan sets it after the first run, and that run cost a twentieth; the rest is room for more briefs and for a run that goes wrong.
