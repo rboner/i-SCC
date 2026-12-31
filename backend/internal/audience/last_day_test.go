@@ -14,6 +14,7 @@ func TestWhatBeginsInABrief(t *testing.T) {
 	}{
 		{"hediye kabı verelim", "hediye kap", true},
 		{"hediye kablo verelim", "hediye kap", false},
+		{"hediye kocaman kutu verelim", "hediye koç", false},
 		{"son gün 31 Aralığa kadar", "31 Aralık", true},
 		{"20-31 Aralık arası indirim", "31 Aralık", true},
 		{"20-31 Aralığa kadar indirim", "31 Aralık", true},
@@ -54,9 +55,10 @@ func TestAnAmountInLiraIsNoCode(t *testing.T) {
 	}
 }
 
-// "Üzerinden" is no place and moves no bound, and "altı" in front of a month is
-// a six. A number that the phrase does not say is told.
+// "Üzerinden" is no place and moves no bound. "Altı" behind an age is no six, and
+// behind a comma it is one. A number that the phrase does not say is told.
 func TestWordsThatOnlyLookLikeABound(t *testing.T) {
+	const twice, weekly = "25 yaş altı, ayda iki kez alışveriş yapanlara", "31 yaş altı, haftada 2 kez alanlara"
 	const site, since, half = "site üzerinden 3 kez alanlara", "alışverişinin üstünden 60 gün geçenlere", "40 yaş, altı aydır alışveriş yapmayanlara"
 	for _, c := range []struct {
 		phrase, days, count string
@@ -65,11 +67,22 @@ func TestWordsThatOnlyLookLikeABound(t *testing.T) {
 		{site, "null", "3", false}, {site, "null", "4", true},
 		{since, "60", "null", false}, {since, "61", "null", true},
 		{half, "180", "null", false}, {half, "41", "null", true},
+		{twice, "30", "2", false}, {twice, "180", "2", true},
+		{weekly, "7", "2", false}, {weekly, "42", "2", true},
 	} {
 		bought := `{"id":"c1","type":"event","event":"purchase","operator":"happened","within_days":` + c.days + `,"min_count":` + c.count + `,"category":null}`
 		r, faults := check(written(t, "filtered", all(bought), p(c.phrase, "c1")), c.phrase)
 		if told := slices.Contains(kinds(r.Warnings), AssumedNumber); len(faults) > 0 || told != c.told {
 			t.Errorf("%q as %s days and %s times: %v, %v; want it told: %t", c.phrase, c.days, c.count, faults, r.Warnings, c.told)
 		}
+	}
+}
+
+func TestAnAgeInFrontOfAComma(t *testing.T) {
+	const phrase = "31 yaş altı, haftada 2 kez alanlara"
+	age := `{"id":"c1","type":"number","field":"age","operator":"at_most","value":30}`
+	weekly := `{"id":"c2","type":"event","event":"purchase","operator":"happened","within_days":7,"min_count":2,"category":null}`
+	if r, faults := check(written(t, "filtered", all(age, weekly), p(phrase, "c1", "c2")), phrase); len(faults) > 0 || len(r.Warnings) > 0 {
+		t.Errorf("%v, %v; want no mistake and no warning", faults, r.Warnings)
 	}
 }

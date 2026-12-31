@@ -183,8 +183,9 @@ func numbers(phrase string) map[int64]bool {
 	var last int64 // the number right before the current word, 0 for none
 	lastWasTens := false
 	before := ""
-	texts := strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	for i, raw := range texts {
+	// A mark is a word too: "40 yaş, altı aydır" has a six, "31 yaş altı" has none.
+	text = strings.NewReplacer(",", " , ", ";", " , ", ".", " , ").Replace(text)
+	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != ',' }) {
 		w := plain(raw)
 		if n, err := strconv.ParseInt(w, 10, 64); err == nil {
 			said[n], last, lastWasTens = true, n, false
@@ -196,9 +197,8 @@ func numbers(phrase string) map[int64]bool {
 			before = w
 			continue
 		}
-		// "31 yaş altı" is under 31, and no six. "40 yaş, altı aydır" has one.
-		if w == plain("altı") && (before == plain("yaş") || before == plain("yaşın")) && !spanAt(texts, i+1) {
-			moved, last, lastWasTens, before = true, 0, false, w
+		if w == plain("altı") && (before == plain("yaş") || before == plain("yaşın")) {
+			moved, last, lastWasTens, before = true, 0, false, w // "31 yaş altı" is under 31, and no six
 			continue
 		}
 		if n, ok := lookup(units, w); ok {
@@ -265,13 +265,4 @@ func span(word string) (int64, bool) {
 		}
 	}
 	return 0, false
-}
-
-// spanAt says whether a word of a phrase is a length of time.
-func spanAt(texts []string, i int) bool {
-	if i >= len(texts) {
-		return false
-	}
-	_, ok := span(plain(texts[i]))
-	return ok
 }
