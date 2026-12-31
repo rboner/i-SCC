@@ -45,12 +45,16 @@ func TestTwoMisquotedPhrasesWithOneWord(t *testing.T) {
 	const brief = "Konya'daki müşterilere ve sadık müşterilere duyuralım."
 	open := func(text string) Phrase { return Phrase{Text: text, Verdict: Unclear} }
 	first := written(t, "filtered", all(konya), p("Konya'dakii müşterilere", "c1"), open("sadk müşterilere"))
-	for want, second := range map[Outcome]answer{
-		NeedsDecision: written(t, "filtered", all(konya), p("Konya'daki müşterilere", "c1"), open("sadık müşterilere")),
-		Unusable:      written(t, "filtered", all(konya), open("Konya'daki müşterilere"), p("sadık müşterilere", "c1")),
+	for what, c := range map[string]struct {
+		second answer
+		want   Outcome
+	}{
+		"right":         {written(t, "filtered", all(konya), p("Konya'daki müşterilere", "c1"), open("sadık müşterilere")), NeedsDecision},
+		"right, turned": {written(t, "filtered", all(konya), open("sadık müşterilere"), p("Konya'daki müşterilere", "c1")), NeedsDecision},
+		"swapped":       {written(t, "filtered", all(konya), open("Konya'daki müşterilere"), p("sadık müşterilere", "c1")), Unusable},
 	} {
-		if result, _, _, err := understand(t, brief, text(t, first), text(t, second)); err != nil || result.Outcome != want {
-			t.Errorf("%s, %q, %v; want %s", result.Outcome, result.Problems, err, want)
+		if result, _, _, err := understand(t, brief, text(t, first), text(t, c.second)); err != nil || result.Outcome != c.want {
+			t.Errorf("%s: %s, %q, %v; want %s", what, result.Outcome, result.Problems, err, c.want)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package audience
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -25,13 +26,13 @@ func overreach(first, second answer, faults []Fault) string {
 		first: first, second: second,
 		before: contents(first.Rule), after: contents(second.Rule),
 		conditions: map[string]bool{}, misread: map[int]bool{}, several: map[int]bool{},
-		optional: map[string]bool{}, impossible: map[string]bool{},
-		gone: map[string]bool{}, became: map[int]Phrase{}, gaveUp: map[int]bool{},
+		optional: map[string]bool{}, impossible: map[string]bool{}, shared: map[string]bool{},
+		gone: map[string]bool{}, became: map[int]Phrase{},
 	}
 	for _, f := range faults {
 		c.allow(f)
 	}
-	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theImpossible, c.theRoom, c.theUndecided, c.theMadeUp} {
+	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theDemands, c.nobodys, c.theUndecided, c.theMadeUp} {
 		if changed := look(); changed != "" {
 			return changed
 		}
@@ -45,28 +46,33 @@ type correction struct {
 	before, after []content // the conditions of the two
 
 	// What the mistakes allow.
-	conditions                map[string]bool // conditions that a mistake names
-	misread                   map[int]bool    // phrases that a mistake names
-	several                   map[int]bool    // phrases for everyone, when a mistake is about how many there are
-	optional                  map[string]bool // conditions that may go, and may not change
-	impossible                map[string]bool // conditions the rule language refuses
-	mayGo                     bool            // any condition may go
-	newConditions, newPhrases int
+	conditions map[string]bool // conditions that a mistake names
+	misread    map[int]bool    // phrases that a mistake names
+	several    map[int]bool    // phrases for everyone, when a mistake is about how many there are
+	optional   map[string]bool // conditions that may go, and may not change
+	impossible map[string]bool // conditions the rule language refuses
+	shared     map[string]bool // ids that several conditions have
+	mayGo      bool            // any condition may go
+	newPhrases int
 
-	// What became of the conditions: how many a mistake names, which of the
-	// others went, and what the second answer has that is not one of them.
-	named int
-	gone  map[string]bool
-	left  []content
-	// What became of the phrases: those that are still there, those that the
-	// correction gave up, and what the second answer has besides.
+	// What became of the conditions that no mistake names: which of them went,
+	// and what the second answer has that is not one of them.
+	gone map[string]bool
+	left []content
+	// What became of the phrases: the one of the second answer that stands for
+	// each, and what the second answer has besides. One phrase stands for one.
 	became map[int]Phrase
-	gaveUp map[int]bool
 	rest   []Phrase
 }
 
 // allow notes what a mistake lets the correction change.
 func (c *correction) allow(f Fault) {
+	if f.Code == badRule && c.isShared(f.Condition) {
+		// Several conditions have one id. They get their own, and say
+		// what they said.
+		c.shared[f.Condition] = true
+		return
+	}
 	if f.Condition != "" {
 		c.conditions[f.Condition] = true
 	}
@@ -82,8 +88,6 @@ func (c *correction) allow(f Fault) {
 				return p.Role == RoleAudience && p.Verdict == Mapped && slices.Contains(p.ConditionIDs, id)
 			})
 		}
-	case noCondition, unknownID:
-		c.newConditions++
 	case noPhrase:
 		c.newPhrases++
 	case everyonePhrases:
@@ -113,6 +117,17 @@ func (c *correction) allow(f Fault) {
 	}
 }
 
+// isShared says whether several conditions of the first answer have one id.
+func (c *correction) isShared(id string) bool {
+	n := 0
+	for _, b := range c.before {
+		if b.id == id {
+			n++
+		}
+	}
+	return n > 1
+}
+
 // outside looks at what is not a condition and not a phrase.
 func (c *correction) outside() string {
 	first, second := c.first, c.second
@@ -132,12 +147,11 @@ func (c *correction) outside() string {
 // theConditions: the ones nobody named are all still there. Two conditions can
 // say the same: the one that kept its id is taken before another one. When the
 // rule language refuses a condition, another one may be gone with the phrase
-// that asked for both, and theImpossible looks at that.
+// that asked for both, and theDemands looks at that.
 func (c *correction) theConditions() string {
 	c.left = slices.Clone(c.after)
 	for _, b := range c.before {
 		if c.conditions[b.id] {
-			c.named++
 			continue
 		}
 		at := slices.Index(c.left, b)
@@ -156,52 +170,68 @@ func (c *correction) theConditions() string {
 	return ""
 }
 
-// thePhrases: the ones nobody named are all still there, with the same role, the
-// same verdict and the same conditions, apart from the conditions that a
-// mistake names, that went, or that are new.
+// thePhrases finds the phrase that stands for each one of the first answer. The
+// ones nobody named are all still there, with the same role, the same verdict and
+// the same conditions, apart from the conditions that a mistake names, that went,
+// or that are new. The named ones are looked for among what is left then.
 func (c *correction) thePhrases() string {
 	c.rest = slices.Clone(c.second.Criteria)
+	stands := func(i, at int) {
+		c.became[i] = c.rest[at]
+		c.rest = slices.Delete(c.rest, at, at+1)
+	}
 	for i, p := range c.first.Criteria {
 		if c.misread[i] {
 			continue
 		}
-		var at int
-		if c.several[i] {
-			// One of several for everyone, and quoted right: it is here
-			// with the same words, whatever it is now, or it is gone.
-			if at = slices.IndexFunc(c.rest, p.sameWords); at < 0 {
+		at := c.unchanged(p)
+		if at < 0 && (c.several[i] || slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.impossible[id] })) {
+			// One of several for everyone, or one whose condition cannot be
+			// written as it was. It is here with the same words, and what it
+			// may be now is looked at later.
+			at = slices.IndexFunc(c.rest, p.sameWords)
+		}
+		if at < 0 && c.several[i] {
+			continue
+		}
+		if at < 0 {
+			return fmt.Sprintf("the phrase %q is gone or was judged anew", p.Text)
+		}
+		stands(i, at)
+	}
+	for _, find := range []func(p Phrase) int{func(p Phrase) int { return closest(p, c.rest) }, c.inOtherWords} {
+		for i, p := range c.first.Criteria {
+			if _, found := c.became[i]; found || !c.misread[i] {
 				continue
 			}
-		} else {
-			at = c.unchanged(p)
-			if at < 0 && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.impossible[id] }) {
-				// Its condition cannot be written as it was. To say that the
-				// phrase cannot be used is an honest answer to that, and a
-				// person decides; the other way round is never one.
-				at, c.gaveUp[i] = c.unusable(p), true
-			}
-			if at < 0 {
-				return fmt.Sprintf("the phrase %q is gone or was judged anew", p.Text)
+			if at := find(p); at >= 0 {
+				stands(i, at)
 			}
 		}
-		c.became[i] = c.rest[at]
-		c.rest = slices.Delete(c.rest, at, at+1)
 	}
 	return ""
 }
 
 // unchanged finds a phrase in the second answer as it was.
 func (c *correction) unchanged(p Phrase) int {
-	want := p.says(c.before, func(b content) bool { return c.conditions[b.id] || c.gone[b.id] })
+	want := p.says(c.before, func(b content) bool { return c.conditions[b.id] || c.gone[b.id] || c.shared[b.id] })
 	return slices.IndexFunc(c.rest, func(q Phrase) bool {
-		return q.says(c.after, func(b content) bool { return slices.Contains(c.left, b) }) == want
+		return q.says(c.after, func(a content) bool {
+			return slices.Contains(c.left, a) || slices.ContainsFunc(p.asks(c.before), func(b content) bool { return c.shared[b.id] && b.says == a.says })
+		}) == want
 	})
 }
 
-// unusable finds a phrase that the second answer says cannot be used.
-func (c *correction) unusable(p Phrase) int {
+// inOtherWords finds a phrase that was misquoted and has no word left of what it
+// was: one that asks for the same. In the place of a condition that the rule
+// language refuses it asks for the same kind of thing, or it is open.
+func (c *correction) inOtherWords(p Phrase) int {
 	return slices.IndexFunc(c.rest, func(q Phrase) bool {
-		return p.sameWords(q) && q.Role == RoleAudience && q.Verdict != Mapped && len(q.ConditionIDs) == 0
+		return slices.ContainsFunc(p.asks(c.before), func(b content) bool {
+			return c.impossible[b.id] && q.asksNothing() || slices.ContainsFunc(q.asks(c.after), func(a content) bool {
+				return a.says == b.says || c.impossible[b.id] && a.kind == b.kind
+			})
+		})
 	})
 }
 
@@ -209,80 +239,148 @@ func (p Phrase) sameWords(q Phrase) bool {
 	return slices.Equal(spell(p.Text).letters, spell(q.Text).letters)
 }
 
-// theImpossible: a phrase that asked for a condition the rule language refuses,
-// and for others, is given up as a whole or not at all. The others go only with
-// it, and while it asks for something it has a new condition for the refused one.
-func (c *correction) theImpossible() string {
-	for i, p := range c.first.Criteria {
-		if c.gaveUp[i] || !slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.impossible[id] }) {
-			continue
-		}
-		q, ok := c.became[i]
-		if at := closest(p, c.rest); !ok && at >= 0 {
-			q = c.rest[at]
-		}
-		if len(q.ConditionIDs) > 0 && !c.asksForNew(q) {
-			return fmt.Sprintf("the phrase %q lost a condition, and nothing says so", p.Text)
+// asksNothing says whether a phrase is about the audience and open, and so asks
+// for no condition. A person decides about it.
+func (p Phrase) asksNothing() bool {
+	return p.Role == RoleAudience && p.Verdict != Mapped && len(p.ConditionIDs) == 0
+}
+
+// asks returns the conditions that a phrase points to.
+func (p Phrase) asks(all []content) []content {
+	return slices.DeleteFunc(slices.Clone(all), func(b content) bool { return !slices.Contains(p.ConditionIDs, b.id) })
+}
+
+// theDemands: no phrase asks for less than it did without a person being told,
+// and none for more. In the place of a condition that a mistake names there may be
+// a new one, and one for a phrase that had none. A phrase whose condition the rule
+// language refuses has a new one for it, or it is open now. Then what it asked for
+// besides may go with it. A refused condition that no phrase asked for may be put
+// right as well, for whichever phrase asks for it now.
+func (c *correction) theDemands() string {
+	missing := 0 // misquoted phrases that nothing stands for
+	beyond := 0  // new conditions that the mistake about a phrase does not explain
+	for _, b := range c.before {
+		if c.impossible[b.id] && !c.askedFor(b.id) {
+			beyond--
 		}
 	}
+	for i, p := range c.first.Criteria {
+		q, found := c.became[i]
+		if !found && c.misread[i] {
+			missing++
+		}
+		if p.Role == RoleAudience && c.lost(p, q) && !q.asksNothing() {
+			return fmt.Sprintf("the phrase %q lost a condition, and nothing says so", p.Text)
+		}
+		beyond += max(0, len(c.added(q))-c.mayAdd(p, q))
+	}
+	for _, q := range c.rest {
+		beyond += len(c.added(q))
+	}
+	if beyond > 0 {
+		return fmt.Sprintf("the mistakes leave no room for %d of the new conditions", beyond)
+	}
+	if room := missing + c.newPhrases; len(c.rest) > room {
+		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(c.rest), room)
+	}
 	for _, b := range c.before {
-		if c.gone[b.id] && !c.mayGo && !c.optional[b.id] && !c.allGaveUp(b.id) {
+		if c.gone[b.id] && !c.mayGo && !c.optional[b.id] && !c.allOpen(b.id) {
 			return fmt.Sprintf("the condition %s is gone", b.says)
 		}
 	}
 	return ""
 }
 
-// asksForNew says whether a phrase of the second answer points to a condition
-// that the first one did not have, or that a mistake named.
-func (c *correction) asksForNew(q Phrase) bool {
-	return slices.ContainsFunc(c.left, func(n content) bool { return slices.Contains(q.ConditionIDs, n.id) })
+// added returns the conditions a phrase of the second answer asks for that say
+// something the first rule did not.
+func (c *correction) added(q Phrase) []content {
+	return slices.DeleteFunc(q.asks(c.after), func(a content) bool {
+		return slices.ContainsFunc(c.before, func(b content) bool { return b.says == a.says })
+	})
 }
 
-// theRoom: a new condition needs one that a mistake named or a phrase that had
-// none, and a new phrase the same.
-func (c *correction) theRoom() string {
-	room := c.named + c.newConditions
-	for _, b := range c.before {
-		// A condition whose phrases were all given up is gone, and nothing may
-		// come in its place that no phrase asked for.
-		if c.impossible[b.id] && c.allGaveUp(b.id) {
-			room--
+// lost says whether a phrase asked for a refused condition and has none in its
+// place. What is in its place is new and about the same.
+func (c *correction) lost(p, q Phrase) bool {
+	added := c.added(q)
+	for _, id := range p.ConditionIDs {
+		if !c.impossible[id] {
+			continue
+		}
+		at := slices.IndexFunc(added, func(a content) bool {
+			return slices.ContainsFunc(c.before, func(b content) bool { return b.id == id && b.kind == a.kind })
+		})
+		if at < 0 {
+			return true
+		}
+		added = slices.Delete(added, at, at+1)
+	}
+	return false
+}
+
+// mayAdd is how many new conditions the mistakes allow a phrase to have: one for
+// each that a mistake names or that is missing, less those of the first answer
+// that it asks for only now.
+func (c *correction) mayAdd(p, q Phrase) int {
+	if p.Role != RoleAudience {
+		return 0
+	}
+	n := 0
+	if len(p.ConditionIDs) == 0 && p.Verdict == Mapped {
+		n = 1
+	}
+	for _, id := range p.ConditionIDs {
+		if c.conditions[id] || !slices.ContainsFunc(c.before, func(b content) bool { return b.id == id }) {
+			n++
 		}
 	}
-	if len(c.left) > room {
-		return fmt.Sprintf("%d conditions are new, and the mistakes leave room for %d", len(c.left), room)
+	had := p.asks(c.before)
+	found := slices.DeleteFunc(q.asks(c.after), func(a content) bool {
+		same := func(b content) bool { return b.says == a.says }
+		return slices.ContainsFunc(had, same) || !slices.ContainsFunc(c.before, same)
+	})
+	return max(0, n-len(found))
+}
+
+// nobodys looks at the conditions that no phrase about the audience asked for. One
+// may go, and nobody misses it. But a phrase that had no condition, or that asks
+// for one only now, most likely belongs to it: with one of those it is still
+// there, or the phrase is open.
+func (c *correction) nobodys() string {
+	asks := func(p Phrase) bool { return p.Role == RoleAudience && p.Verdict == Mapped }
+	looking := slices.ContainsFunc(c.rest, asks)
+	for i, p := range c.first.Criteria {
+		q := c.became[i]
+		looking = looking || asks(p) && len(p.asks(c.before)) == 0 && !q.asksNothing() || p.Role != RoleAudience && asks(q)
 	}
-	if room := len(c.misread) + c.newPhrases; len(c.rest) > room {
-		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(c.rest), room)
+	for _, b := range c.before {
+		if looking && !c.askedFor(b.id) && !slices.ContainsFunc(c.after, func(a content) bool {
+			return a.says == b.says || c.impossible[b.id] && a.kind == b.kind
+		}) {
+			return fmt.Sprintf("the condition %s is gone, and a phrase asks for something else", b.says)
+		}
 	}
 	return ""
 }
 
-// allGaveUp says whether phrases asked for a condition and none does any more.
-func (c *correction) allGaveUp(id string) bool {
-	asked := false
-	for i, p := range c.first.Criteria {
-		if !slices.Contains(p.ConditionIDs, id) {
-			continue
-		}
-		if !c.gaveUp[i] && (!c.misread[i] || !c.leftOpen(p)) {
-			return false
-		}
-		asked = true
-	}
-	return asked
+// askedFor says whether a phrase about the audience pointed to a condition.
+func (c *correction) askedFor(id string) bool {
+	return slices.ContainsFunc(c.first.Criteria, func(p Phrase) bool { return p.Role == RoleAudience && slices.Contains(p.ConditionIDs, id) })
 }
 
-// leftOpen says whether a phrase that was misquoted, and so is not found by its
-// words, asks for nothing in the second answer: it is open there, it is about
-// something else, or it is gone. When nothing is like it any more, a phrase that
-// stands for no other one and asks for something new is taken for it.
-func (c *correction) leftOpen(p Phrase) bool {
-	if at := closest(p, c.rest); at >= 0 {
-		return len(c.rest[at].ConditionIDs) == 0
+// allOpen says whether the phrases that asked for a condition are open now, all
+// of them.
+func (c *correction) allOpen(id string) bool {
+	asked := false
+	for i, p := range c.first.Criteria {
+		if p.Role == RoleAudience && slices.Contains(p.ConditionIDs, id) {
+			if !c.became[i].asksNothing() {
+				return false
+			}
+			asked = true
+		}
 	}
-	return !slices.ContainsFunc(c.rest, c.asksForNew)
+	return asked
 }
 
 // says is a phrase in one line, to be compared with another: its letters, how
@@ -302,22 +400,13 @@ func (p Phrase) says(all []content, skip func(c content) bool) string {
 // in it, or a condition with a value that the catalogue does not have, for its
 // window. Both are for a person to decide about, and still are afterwards, each
 // by itself: a phrase that was open must not be settled because another one is
-// open now, and a made-up value must not come back as a real one. So a phrase of
-// the correction stands for one phrase only, and one that a mistake named is
-// looked for among those that no other phrase took.
+// open now, and a made-up value must not come back as a real one.
 func (c *correction) theUndecided() string {
 	for i, p := range c.first.Criteria {
-		if !undecided(c.first, p) {
-			continue
+		if !undecided(c.first, p) || p.Verdict == Mapped && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.shared[id] }) {
+			continue // which of the conditions with one id is its own, nobody can say
 		}
-		q, ok := c.became[i]
-		if !ok {
-			if at := closest(p, c.rest); at >= 0 {
-				q, ok = c.rest[at], true
-				c.rest = slices.Delete(c.rest, at, at+1)
-			}
-		}
-		if !ok || !undecided(c.second, q) {
+		if q, found := c.became[i]; !found || !undecided(c.second, q) {
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
 		}
 	}
@@ -325,18 +414,18 @@ func (c *correction) theUndecided() string {
 }
 
 // theMadeUp is the same for a made-up value that no phrase about the audience
-// pointed to. Either it is still in the rule, where a phrase points to it now.
+// pointed to. Either its condition is still there, and a phrase points to it now.
 // Or it is gone, and an open phrase stands in its place, one for each value.
 func (c *correction) theMadeUp() string {
 	for _, b := range c.before {
 		made := values(c.first.Rule, b.id)
-		if len(made) == 0 || slices.ContainsFunc(c.first.Criteria, func(p Phrase) bool { return p.Role == RoleAudience && slices.Contains(p.ConditionIDs, b.id) }) {
+		if len(made) == 0 || c.askedFor(b.id) {
 			continue
 		}
-		if slices.ContainsFunc(c.after, func(n content) bool { return slices.Equal(values(c.second.Rule, n.id), made) }) || c.openBefore(made) {
+		if slices.ContainsFunc(c.after, func(a content) bool { return a.says == b.says }) || c.openBefore(made) {
 			continue
 		}
-		at := slices.IndexFunc(c.rest, func(q Phrase) bool { return q.Verdict != Mapped && undecided(c.second, q) })
+		at := slices.IndexFunc(c.rest, func(q Phrase) bool { return undecided(c.second, q) })
 		if at < 0 {
 			return fmt.Sprintf("the value %q was made up, and nobody is asked about it any more", made[0])
 		}
@@ -346,13 +435,10 @@ func (c *correction) theMadeUp() string {
 }
 
 // openBefore says whether a phrase that holds the words of a made-up value was
-// open in the first answer and still is, and nothing new came into the rule.
+// there in the first answer and is open in the second.
 func (c *correction) openBefore(made []string) bool {
-	if len(c.left) > 0 {
-		return false
-	}
 	for _, q := range c.became {
-		if q.Role == RoleAudience && q.Verdict != Mapped && slices.ContainsFunc(made, func(value string) bool { return beginsIn(q.Text, value) }) {
+		if q.asksNothing() && slices.ContainsFunc(made, func(value string) bool { return beginsIn(q.Text, value) }) {
 			return true
 		}
 	}
@@ -400,8 +486,9 @@ func inCommon(a, b string) int {
 	return common
 }
 
-// content is one condition: its id, and what it says without the id.
-type content struct{ id, says string }
+// content is one condition: its id, what it is about, and all that it says without
+// the id.
+type content struct{ id, kind, says string }
 
 // contents returns the conditions of a rule in their order.
 func contents(r *segment.Rule) []content {
@@ -417,7 +504,7 @@ func contents(r *segment.Rule) []content {
 		if err != nil {
 			panic(err) // strings and numbers always encode
 		}
-		out[i] = content{id, string(encoded)}
+		out[i] = content{id, cmp.Or(c.Field, c.Event, c.Type), string(encoded)}
 	}
 	return out
 }
