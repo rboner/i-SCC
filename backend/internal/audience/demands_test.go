@@ -29,9 +29,13 @@ func TestCorrectionsOfEveryKind(t *testing.T) {
 func correctionsOfEveryKind(t *testing.T, where string) {
 	const brief = "Konya'da yaşayan silver üyelere, son 2 yılda alışveriş yapanlara ve sadık müşterilere duyuralım."
 	const city, tier, window, open = 0, 1, 2, 3
+	truth := written(t, "filtered", all(where, silver, oneYear), p("Konya'da yaşayan", "c1"), p("silver üyelere", "c2"),
+		p("son 2 yılda alışveriş yapanlara", "c3"), Phrase{Text: "sadık müşterilere", Verdict: Unclear})
 	right := func() answer {
-		return written(t, "filtered", all(where, silver, oneYear), p("Konya'da yaşayan", "c1"), p("silver üyelere", "c2"),
-			p("son 2 yılda alışveriş yapanlara", "c3"), Phrase{Text: "sadık müşterilere", Verdict: Unclear})
+		a, rule := truth, *truth.Rule
+		rule.Conditions = slices.Clone(rule.Conditions)
+		a.Rule, a.Criteria = &rule, clonePhrases(a.Criteria)
+		return a
 	}
 	drop := func(a *answer, id string) {
 		a.Rule.Conditions = slices.DeleteFunc(a.Rule.Conditions, func(c segment.Condition) bool { return c.ID == id })
@@ -111,6 +115,15 @@ func correctionsOfEveryKind(t *testing.T, where string) {
 			a.Criteria[open] = asks(a.Criteria[open].Text, "c1")
 		}},
 	}
+	corrected := map[string]answer{}
+	for _, c := range slices.Concat(taken, refused) {
+		second := right()
+		c.do(&second)
+		if _, again := check(second, brief); len(again) > 0 {
+			t.Fatalf("%s has mistakes of its own: %v", c.what, again)
+		}
+		corrected[c.what] = second
+	}
 	n := 0
 	try := func(did []change) {
 		first, names, long, nobodys := right(), []string{}, false, false
@@ -124,13 +137,8 @@ func correctionsOfEveryKind(t *testing.T, where string) {
 			t.Fatalf("%v is no mistake", names)
 		}
 		judge := func(c change, take bool) {
-			second := right()
-			c.do(&second)
-			if _, again := check(second, brief); len(again) > 0 {
-				t.Fatalf("%s has mistakes of its own: %v", c.what, again)
-			}
 			n++
-			if why := overreach(first, second, faults); (why == "") != take {
+			if why := overreach(first, corrected[c.what], faults); (why == "") != take {
 				t.Errorf("after %s: %s: %q; want it taken: %t", strings.Join(names, ", "), c.what, why, take)
 			}
 		}
@@ -166,7 +174,7 @@ func correctionsOfEveryKind(t *testing.T, where string) {
 			}
 		}
 	}
-	if n < 2000 {
+	if n < 5000 {
 		t.Errorf("only %d corrections", n)
 	}
 }
