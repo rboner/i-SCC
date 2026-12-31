@@ -2,7 +2,6 @@ package audience
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -203,37 +202,25 @@ func (s spelled) inWord(i int) bool {
 }
 
 // anotherWord says whether what follows a value makes another day or another
-// word of it: one more digit, or letters behind the name of a day or a month
-// that are no ending of it. "Pazar" is in "pazara" and "pazar'dan", and not in
-// "pazartesi" or "pazarlama".
+// word of it: one more digit, or the rest of a longer word. "Pazar" is in
+// "pazara", "pazarki" and "pazar-kaçırmayın", and not in "pazartesi" or
+// "pazarlama". The endings of a Turkish word are too many to list, and the
+// words that begin with the name of a day or a month are few.
 func anotherWord(value, after []rune) bool {
 	if unicode.IsDigit(after[0]) {
 		return true
 	}
-	words := strings.Fields(string(value))
-	if !slices.Contains(namesOfTime, plain(words[len(words)-1])) {
-		return false
-	}
-	rest := string(after)
-	if end := strings.IndexFunc(rest, func(r rune) bool { return !unicode.IsLetter(r) }); end >= 0 {
-		rest = rest[:end]
-	}
-	return !caseEnding.MatchString(plain(rest))
+	begins, goesOn := plain(string(value)), plain(string(after))
+	return slices.ContainsFunc(longerWords, func(w [2]string) bool {
+		return strings.HasSuffix(begins, plain(w[0])) && strings.HasPrefix(goesOn, plain(w[1]))
+	})
 }
 
-// The names of days and months, and the endings a name has that says when.
-var (
-	namesOfTime = inPlain("pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar",
-		"ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık")
-	caseEnding = regexp.MustCompile(`^(?:[yn]?[aeiuoöü]|[yn]?[iuü]n|n?[dt][ae](?:n|ki)?|[dt][iuü]r|s?[iuü](?:n[ae]|n[dt][ae]n?)?|y?l[ae]|l[ae]r[iae]?)$`)
-)
-
-func inPlain(names ...string) []string {
-	out := make([]string, len(names))
-	for i, name := range names {
-		out[i] = plain(name)
-	}
-	return out
+// longerWords are the words that begin with the name of a day or a month: the
+// name, and how the word goes on.
+var longerWords = [][2]string{
+	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
+	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pat"},
 }
 
 func cartPair(days int) Warning {

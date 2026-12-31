@@ -180,14 +180,20 @@ func (r *Reading) askAboutPeople() {
 		case certainly:
 			p.Verdict, p.Note = Unclear, saysWho(*p, r.Offer)
 		case perhaps:
-			r.Warnings = append(r.Warnings, Warning{Kind: PeopleElsewhere, Value: p.Text,
-				Text: fmt.Sprintf("“%s” %s sayıldı. Kime gideceğini söylüyorsa kuralda da olmalı.", p.Text, inTurkish[p.Role])})
+			r.Warnings = append(r.Warnings, mayNameSomebody(*p))
 		}
 	}
 }
 
 // inTurkish is what a phrase was called that is not about the audience.
 var inTurkish = map[string]string{RoleOffer: "teklif", RoleTone: "dil", RoleChannel: "kanal"}
+
+// mayNameSomebody is for a phrase that may say who gets the message, and that
+// was called something else.
+func mayNameSomebody(p Phrase) Warning {
+	return Warning{Kind: PeopleElsewhere, Value: p.Text,
+		Text: fmt.Sprintf("“%s” %s sayıldı. Kime gideceğini söylüyorsa kuralda da olmalı.", p.Text, inTurkish[p.Role])}
+}
 
 // saysWho is what a person is told about a phrase that was called something
 // else and says who gets the message.
