@@ -67,6 +67,9 @@ func TestWordsThatOnlyLookLikeABound(t *testing.T) {
 		{site, "null", "3", false}, {site, "null", "4", true},
 		{since, "60", "null", false}, {since, "61", "null", true},
 		{half, "180", "null", false}, {half, "41", "null", true},
+		{"40 yaş. altı aydır alışveriş yapmayanlara", "180", "null", false}, {"40 yaş; altı aydır alışveriş yapmayanlara", "180", "null", false},
+		{"40 yaş - altı aydır alışveriş yapmayanlara", "180", "null", false}, {"40 yaş (altı aydır alışveriş yapmayan)", "180", "null", false},
+		{"40 yaş: altı aydır alışveriş yapmayanlara", "180", "null", false},
 		{twice, "30", "2", false}, {twice, "180", "2", true},
 		{weekly, "7", "2", false}, {weekly, "42", "2", true},
 	} {
