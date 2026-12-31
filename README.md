@@ -2,7 +2,7 @@
 
 A marketer writes a campaign request in plain language. The system is meant to turn it into an audience and into SMS and e-mail texts with Claude, wait for a person to approve them, send the messages through a queue to a mock provider, and show the state of every message.
 
-**State on 2026-12-30.** The way from a brief to the last message works with the HTTP API: Claude, or a small stand-in for it, reads the brief and writes the texts; a person reviews and approves; two workers send through RabbitMQ to a mock provider; numbers and a comparison with the provider's own record say what became of it. A page in Turkish does all of it. The model has been measured with the stand-in only, which says nothing about Claude.
+**State on 2026-12-31.** The way from a brief to the last message works with the HTTP API: Claude, or a small stand-in for it, reads the brief and writes the texts; a person reviews and approves; two workers send through RabbitMQ to a mock provider; numbers and a comparison with the provider's own record say what became of it. A page in Turkish does all of it. Claude has been measured once, on fourteen briefs that were written for it, and read them all right ([what that shows and what it does not](docs/eval.md#the-first-run-with-claude)).
 
 ## Run
 
