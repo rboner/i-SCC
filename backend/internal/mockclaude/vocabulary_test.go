@@ -119,6 +119,9 @@ func TestTheVocabulary(t *testing.T) {
 }
 
 func TestWhatTheMockDoesNotKnow(t *testing.T) {
+	if result, _, err := read(t, "Gold üyelere %10 indirim, kod  SES10."); err != nil || result.Reading.Offer.Code != "SES10" {
+		t.Errorf("a code behind two spaces: %+v, %v", result.Reading.Offer, err)
+	}
 	// Somebody it does not know is unsupported, next to what it knows.
 	result, _, err := read(t, "İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10.")
 	open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
@@ -211,6 +214,18 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		"Bursa'daki özel müşterilere %10 indirim.":           "özel müşterilere",
 		"Mobil uygulamamızı indiren 30 yaş altı müşterilere": "Mobil uygulamamızı indiren",
 		"Herkese yazalım, çalışanlarımız hariç.":             "çalışanlarımız hariç",
+		"Adana esnafına %10 indirim.":                        "esnafına",
+		"İstanbul'un gençlerine %10 indirim.":                "gençlerine",
+		"30 yaş üstü kadınların gününü kutlayalım.":          "kadınların",
+		"Bursa'daki öğrencilerle buluşalım.":                 "öğrencilerle",
+		"Samsun'daki mevcut gold üyelere %10 indirim":        "Samsun'daki mevcut",
+		"Gold uye olan ogretmenlere %10 indirim.":            "olan ogretmenlere",
+		"Gold kullanıcı olan öğretmenlere %10 indirim.":      "olan öğretmenlere",
+		"Bursa'daki gold üyelik sahiplerine %10 indirim.":    "sahiplerine",
+		"30 yaş üstü üniversite mezunu kadın gold üyelere":   "üniversite mezunu kadın",
+		"elmas ve gold üyelere %10 indirim":                  "elmas",
+		"Samsun ya da İzmir'deki müşterilere %10 indirim":    "Samsun",
+		"Samsun ile İzmir'deki müşterilere %10 indirim":      "Samsun",
 		// The window belongs to the verb, and the verb is about shoes.
 		"Son 3 ayda ayakkabı satın alan müşterilere":  "Son 3 ayda ayakkabı",
 		"Son 7 günde sepetini terk eden gold üyelere": "Son 7 günde sepetini terk eden",
@@ -241,13 +256,14 @@ func TestTheBriefsOfOthers(t *testing.T) {
 		}
 		count++
 		goesOn, known := map[string]bool{"stop": false, "needless": false, "go": true, "missed": true}[kind]
+		brief = strings.ReplaceAll(brief, `\n`, "\n")
 		result, _, err := read(t, brief)
 		if err != nil || !known || (result.Outcome == audience.Ready) != goesOn {
 			t.Errorf("%s: %q: %s, %+v, %v", kind, brief, result.Outcome, audience.Open(result.Reading.Phrases, result.Reading.Segment), err)
 		}
 	}
-	if count != 180 {
-		t.Errorf("%d briefs were read, want 180", count)
+	if count != 300 {
+		t.Errorf("%d briefs were read, want 300", count)
 	}
 }
 
@@ -301,6 +317,24 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"30 yaş üstüne kargo bedava",
 		"30 yaş üstü kargo bedava",
 		"Hemen gold üyelere %10 indirim.",
+		"Bir kampanya hazırla ve herkese duyur.",
+		"Yeni kampanya ile gold üyelere teşekkür edelim.",
+		"Bu yıl da gold üyelere %10 indirim.",
+		"Bu Ramazan da gold üyelere %10 indirim.",
+		"yeni kampanya ile izmir'deki üyelere teşekkür edelim",
+		"Gold üyeye ürünlere özel %10 indirim.",
+		"Yılbaşı geldi, gümüş ve platin üyelere %10 indirim.",
+		"Kış indirimi başladı ve gold üyelere kargo bedava.",
+		"yılbaşı geldi, bursa ve izmir'deki üyelere %10 indirim",
+		"Gold üyelere %20 indirim, indirimli ürünler hariç.",
+		"Gold üyelere KDV hariç 500 TL indirim.",
+		"Yeni modeli gold üyelere tanıtalım.",
+		"Yeni sezonla ilgili gold üyelere bilgi verelim.",
+		"Acilen gold üyelere SMS atalım.",
+		"Kampanyanın son 3 gününde gold üyelere ek %10 indirim verelim.",
+		"Hedef: 30 yaş üstü\nKampanya: kışlıklarda %20 indirim.",
+		"Hedef kitle: 30 yaş üstü\nKampanya: %10 indirim",
+		"Gold üyelere %10 indirim\nYeni montlar geldi\nMüşterilerimize samimi bir dille yazalım",
 		"kampanyayı hazırlayalım ve izmir'deki müşterilere duyuralım.",
 		"İstanbul için yeni ürünlere %10 indirim.",
 		"Gold'a özel kampanya",

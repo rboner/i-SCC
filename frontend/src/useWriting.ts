@@ -24,13 +24,15 @@ export interface Result {
 
 /**
  * Whether the campaign, as it is loaded now, says more about a text than the
- * call did: the audience is another one, the server is writing the text, or a
- * call that lost its connection has become a text after all.
+ * call did: the audience is another one, the server is writing the text, there
+ * is a newer one, or a call that lost its connection has become a text after all.
  */
 function over({ written, error, before, audience }: Result, campaign: Campaign, last: Text | null): boolean {
   if (last?.status === 'generating') return true;
   // That a text came too late for a change is said after the change.
-  if (audience !== campaign.version) return !(written?.outcome === 'ready' && !written.current);
+  const late = written?.outcome === 'ready' && !written.current;
+  if (audience !== campaign.version) return !late;
+  if (written && !late && (last?.version ?? 0) > written.version) return true;
   const lost = error !== undefined && !(error instanceof ApiError && error.code !== 'cut_off');
   return lost && (last?.version ?? 0) > before;
 }

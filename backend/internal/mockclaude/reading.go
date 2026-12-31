@@ -222,7 +222,7 @@ func (r *reading) unknown() {
 	})
 	r.add(doingWords, func([]string) (found, bool) { return somebody, true })
 	r.add(fromThereWords, func([]string) (found, bool) { return somebody, true })
-	r.add(exceptWords, func([]string) (found, bool) { return somebody, true })
+	r.add(exceptWords, func(m []string) (found, bool) { return somebody, !goods.MatchString(m[0]) })
 	r.beside()
 }
 

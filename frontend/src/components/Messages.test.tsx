@@ -163,6 +163,19 @@ it('does not say it of a text that another page has saved since', async () => {
   expect(screen.queryByText(/yeniden yazıldı/)).not.toBeInTheDocument();
 });
 
+it('does not call a text wrong that another page has saved since', async () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  const { again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() => send('final', { version: 1, outcome: 'faulty', current: true, subject: '', body: 'uzun', problems }));
+  act(() => end());
+  again(withText(null, written({ status: 'failed', body: 'uzun', problems })));
+  expect(await screen.findByText(/bu hâliyle gönderilemez/)).toBeInTheDocument();
+  again(withText(written({ version: 2, origin: 'human', body: 'Elle yazıldı' })));
+  expect(await screen.findByText('sizin metniniz')).toBeInTheDocument();
+  expect(screen.queryByText(/bu hâliyle gönderilemez/)).not.toBeInTheDocument();
+});
+
 it('says every reason, when there was more than one', async () => {
   await rewritten('SMS çok uzun.', 'Cevap yarım kaldı.');
   expect(screen.getByText(/Nedeni: SMS çok uzun\. Cevap yarım kaldı\./)).toBeInTheDocument();
@@ -296,6 +309,17 @@ it('says that a text came too late, after the change that it was too late for', 
   );
   act(() => end());
   await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
+});
+
+it('says that a text came too late for one that was saved meanwhile', async () => {
+  const { again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() =>
+    send('final', { version: 1, outcome: 'ready', current: false, subject: '', body: 'Merhaba', problems: [] }),
+  );
+  act(() => end());
+  again(withText(written({ version: 2, origin: 'human', body: 'Elle yazıldı' })));
   expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
 });
 

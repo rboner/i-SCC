@@ -60,7 +60,7 @@ const (
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
 	folks  = `(?:müşteri|üye|kullanıcı)(?:l[ae]r\p{L}*|[mydns]\p{L}*)?` // and not "üyelik"
-	who    = `(?: ` + folks + `)?`
+	who    = `(?: (?:üyeli(?:k|ğ)\p{L}*|` + folks + `))?`               // but "gold üyelik"
 	are    = `(?: ol(?:an|mayan)\p{L}*)?` + who
 	amount = `([\d.]+(?:,\d+)?) TL`
 	spent  = `harca(?:yan|mış)\p{L}*` + who // and not "harcamayan"
@@ -88,7 +88,7 @@ var (
 	noCart        = turkish(` (?:hiç|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
 	everyoneWords = turkish(`(?:bütün|tüm) ` + folks + `|herkes\p{L}*`)
 	offerWords    = turkish(`((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
-	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
+	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):?\s*([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = turkish(`son gün (\d+ \p{L}+)`)
 	channelWords  = turkish(`(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = turkish(manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
@@ -101,6 +101,7 @@ var (
 	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`) // "Samsun'dakilere"
 	exceptWords    = turkish(`\p{L}+(?:['’]\p{L}+)? hariç`)      // "çalışanlarımız hariç"
 	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
+	goods          = turkish(`^(?:\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
 )
 
 // everyName returns the values of a field and their other names, ready to be
@@ -118,11 +119,11 @@ func everyName(field string) []string {
 }
 
 // turkish compiles a pattern that takes a brief as people type it: in capitals,
-// without the Turkish letters, with two spaces in a row. "(?i)" alone does not
+// without the Turkish letters, with two spaces in a row, and stays in one line. "(?i)" alone does not
 // know that İ is an i. None of these letters may stand inside brackets.
 func turkish(pattern string) *regexp.Regexp {
 	return regexp.MustCompile("(?i)" + strings.NewReplacer(
-		"İ", "[iıİI]", "i", "[iıİI]", "ı", "[iıİI]", "ü", "[üu]", "ö", "[öo]", "ş", "[şs]", "ç", "[çc]", "ğ", "[ğg]", " ", `\s+`,
+		"İ", "[iıİI]", "i", "[iıİI]", "ı", "[iıİI]", "ü", "[üu]", "ö", "[öo]", "ş", "[şs]", "ç", "[çc]", "ğ", "[ğg]", " ", `[^\S\n]+`,
 	).Replace(pattern))
 }
 
