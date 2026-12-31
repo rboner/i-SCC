@@ -68,9 +68,12 @@ var (
 	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
-	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)? altı\p{L}*` + who)
+	ageAbove      = regexp.MustCompile(`(?i)(\d+) yaşından büyük(?: olan\p{L}*)?` + who)
+	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:(?:ın)? altı\p{L}*|ından küçük(?: olan\p{L}*)?)` + who)
 	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*(?: olan\p{L}*)?` + who)
 	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca\p{L}+` + who)
+	spendAbove    = regexp.MustCompile(`(?i)(?:toplam )?([\d.]+) TL['’]?den fazla harca\p{L}+` + who)
+	spendBelow    = regexp.MustCompile(`(?i)(?:toplam )?([\d.]+) TL['’]?den az harca\p{L}+` + who)
 	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how a verb says that it happened
 	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:

@@ -104,7 +104,7 @@ offer: discount, code and ends in the words of the brief, each null when the bri
 # The conditions
 
 - attribute: city, language or loyalty_tier is in or not_in a list of values. "İzmir ya da Bursa" is one condition with two values. Example: "Konya'da yaşayanlar". Not this: a district, a country, or where somebody shops.
-- number: age in whole years, or lifetime_spend_try, the lira spent in all time, at_least or at_most a value. Example: "25 yaş ve üzeri". Not this: what somebody spent in a period.
+- number: age in whole years, or lifetime_spend_try, the lira spent in all time, compared with a value: at_least or at_most when the value itself counts, more_than or less_than when it does not. Example: "25 yaş ve üzeri". Not this: what somebody spent in a period.
 - event: visit, cart_add or purchase happened or not_happened within the last within_days days; min_count is the least number of times, for happened only; category narrows a cart_add or a purchase to one category. A visit has none, so a visit of a category is unsupported. Example: "son 10 günde siteye girenler". Not this: a product or a brand.
 - cart_abandoned: within the last within_days days something was put into the cart, and nothing was bought after the last time. Every phrase of the kind "put into the cart and did not buy" is this one condition, and not a cart_add with a purchase that did not happen. Example: "sepetini doldurup almayanlar". Not this: a cart with a category, which is unsupported, or a brief that names a window of its own for the buying, or says "hiç": then the two events are right.
 
@@ -116,7 +116,7 @@ The values, with other names a brief may use:
 - A week is 7 days, a month 30, a year 365. A window has at most 365 days; a longer one is unsupported.
 - When the brief names no window, within_days is null: the system then assumes one and tells the marketer. Do not fill in a number yourself. But "hiç" without a window is unclear.
 - When the brief names no number of times, min_count is null.
-- Bounds are included. "N'den fazla", "N'den büyük": at_least N+1. "N'den az", "N'den küçük": at_most N-1. "N yaş üstü" and "en az N": at_least N. "en fazla N": at_most N.
+- The value of a number is the one that stands in the brief, never the one next to it. "en az N", "N ve üzeri", "N yaş üstü": at_least N. "en fazla N": at_most N. "N'den fazla", "N'den büyük", "N'nin üzerinde": more_than N. "N'den az", "N'den küçük", "N yaş altı", "N'nin altında": less_than N. min_count has no such word and includes its number: "3'ten fazla kez" is 4.
 
 # What the rule cannot say
 

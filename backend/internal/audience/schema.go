@@ -70,7 +70,7 @@ func Schema() map[string]any {
 			field{"operator", one(segment.In, segment.NotIn)}, field{"values", list(text, 1)}),
 		object(field{"id", text}, field{"type", one(segment.Number)},
 			field{"field", one(segment.Age, segment.LifetimeSpend)},
-			field{"operator", one(segment.AtLeast, segment.AtMost)}, field{"value", map[string]any{"type": "integer"}}),
+			field{"operator", one(segment.AtLeast, segment.AtMost, segment.MoreThan, segment.LessThan)}, field{"value", map[string]any{"type": "integer"}}),
 		object(field{"id", text}, field{"type", one(segment.Event)},
 			field{"event", one(segment.Visit, segment.CartAdd, segment.Purchase)},
 			field{"operator", one(segment.Happened, segment.NotHappened)},

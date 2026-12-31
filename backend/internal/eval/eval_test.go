@@ -126,8 +126,8 @@ func TestTheCasesAreInOrder(t *testing.T) {
 	}
 	// The exact number, which the README names too: with a limit below it, a
 	// kind of step could be lost and nobody would know.
-	if checked.Neighbours != 136 || checked.Same != 0 {
-		t.Errorf("%d neighbours were made and %d mean the same, want 136 and none: a step was lost or added", checked.Neighbours, checked.Same)
+	if checked.Neighbours != 139 || checked.Same != 0 {
+		t.Errorf("%d neighbours were made and %d mean the same, want 139 and none: a step was lost or added", checked.Neighbours, checked.Same)
 	}
 
 	// The customers that are there for something: the ones a brief means,

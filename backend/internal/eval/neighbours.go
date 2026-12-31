@@ -15,7 +15,7 @@ type neighbour struct {
 
 // neighbours returns the rules that are one step away from a rule: a
 // condition left out or turned around, a window or a bound moved by one, at
-// least for at most, all for any, another value, another event, and for an
+// least for at most, a bound that is included for one that is not, all for any, another value, another event, and for an
 // abandoned cart the pair of conditions that looks like one, and the half of
 // it that says nothing about buying. Only what the rule language accepts is
 // returned.
@@ -85,15 +85,12 @@ func attributeSteps(c segment.Condition, at stepper) {
 }
 
 func numberSteps(c segment.Condition, at stepper) {
-	swapped := map[string]string{segment.AtLeast: segment.AtMost, segment.AtMost: segment.AtLeast}[c.Operator]
-	at("the other bound", func(c *segment.Condition) { c.Operator = swapped })
-	at("turned around", func(c *segment.Condition) {
-		value := *c.Value - 1
-		if c.Operator == segment.AtMost {
-			value = *c.Value + 1
-		}
-		c.Operator, c.Value = swapped, &value
-	})
+	to := func(what string, operators map[string]string) {
+		at(what, func(c *segment.Condition) { c.Operator = operators[c.Operator] })
+	}
+	to("the other bound", map[string]string{segment.AtLeast: segment.AtMost, segment.AtMost: segment.AtLeast, segment.MoreThan: segment.LessThan, segment.LessThan: segment.MoreThan})
+	to("turned around", map[string]string{segment.AtLeast: segment.LessThan, segment.LessThan: segment.AtLeast, segment.AtMost: segment.MoreThan, segment.MoreThan: segment.AtMost})
+	to("with or without its bound", map[string]string{segment.AtLeast: segment.MoreThan, segment.MoreThan: segment.AtLeast, segment.AtMost: segment.LessThan, segment.LessThan: segment.AtMost})
 	for _, step := range []int64{-1, 1} {
 		at(fmt.Sprintf("%+d", step), func(c *segment.Condition) { value := *c.Value + step; c.Value = &value })
 	}

@@ -320,7 +320,7 @@ func TestTheNumbersOfAPhrase(t *testing.T) {
 		"ayakkabı alan, ayrıca Aydın":                       nil,
 		"1.500,75 TL":                                       {1500},
 	} {
-		if got := slices.Sorted(maps.Keys(numbers(phrase))); !slices.Equal(got, want) {
+		if got := slices.Sorted(maps.Keys(wholeNumbers(phrase))); !slices.Equal(got, want) {
 			t.Errorf("%q: %v, want %v", phrase, got, want)
 		}
 	}
@@ -397,6 +397,12 @@ func TestTheWarningsOfAReading(t *testing.T) {
 		"numbers the model made up": {"çok alışveriş yapanlara", written(t, "filtered", all(bought), p("çok alışveriş yapanlara", "c3")), []string{AssumedNumber, AssumedNumber}},
 		"a number of another phrase": {"Konya'daki 20 yıllık, son günlerde 3 kez alanlara",
 			written(t, "filtered", all(konya, bought), p("Konya'daki 20 yıllık", "c1"), p("son günlerde 3 kez alanlara", "c3")), []string{AssumedNumber}},
+		"more than an amount": {"10.000 TL'den fazla harcayan müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"more_than","value":10000}`), p("10.000 TL'den fazla harcayan müşteriler", "c1")), nil},
+		"an amount that was moved by one": {"10.000 TL'den fazla harcayan müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"at_least","value":10001}`), p("10.000 TL'den fazla harcayan müşteriler", "c1")), []string{AssumedNumber}},
+		"an age that was moved by one": {"40 yaşından büyük müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"age","operator":"at_least","value":41}`), p("40 yaşından büyük müşteriler", "c1")), nil},
 		"an age":                           {"25 yaş ve üzeri", written(t, "filtered", all(`{"id":"c1","type":"number","field":"age","operator":"at_least","value":26}`), p("25 yaş ve üzeri", "c1")), []string{AssumedNumber}},
 		"no window":                        {"alışveriş yapmayanlara", written(t, "filtered", all(notSoon), p("alışveriş yapmayanlara", "c4")), []string{AssumedWindow}},
 		"a window that was lost":           {"son 14 günde alışveriş yapmayanlara", written(t, "filtered", all(notSoon), p("son 14 günde alışveriş yapmayanlara", "c4")), []string{AssumedWindow}},

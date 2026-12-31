@@ -112,10 +112,13 @@ func (r *reading) audience() {
 	}))
 	r.add(cityWords, listed(catalog.City, cityName))
 	r.add(tierWords, listed(catalog.LoyaltyTier, tierName))
-	r.add(ageUnder, number(segment.Age, segment.AtMost, 0))
-	r.add(ageBelow, number(segment.Age, segment.AtMost, -1))
-	r.add(ageOver, number(segment.Age, segment.AtLeast, 0))
-	r.add(spendWords, number(segment.LifetimeSpend, segment.AtLeast, 0))
+	r.add(ageUnder, number(segment.Age, segment.AtMost))
+	r.add(ageBelow, number(segment.Age, segment.LessThan))
+	r.add(ageOver, number(segment.Age, segment.AtLeast))
+	r.add(ageAbove, number(segment.Age, segment.MoreThan))
+	r.add(spendWords, number(segment.LifetimeSpend, segment.AtLeast))
+	r.add(spendAbove, number(segment.LifetimeSpend, segment.MoreThan))
+	r.add(spendBelow, number(segment.LifetimeSpend, segment.LessThan))
 	r.add(everyoneWords, func([]string) (found, bool) { return found{role: "audience", everyone: true}, true })
 }
 
@@ -159,12 +162,10 @@ func listed(field string, name *regexp.Regexp) meaning {
 	}
 }
 
-// number is a bound. moved is what has to be added when the words leave the
-// number itself out.
-func number(field, operator string, moved int64) meaning {
+// number is a bound, with the number as the brief has it.
+func number(field, operator string) meaning {
 	return func(m []string) (found, bool) {
 		n, err := strconv.ParseInt(strings.ReplaceAll(m[1], ".", ""), 10, 64)
-		n += moved
 		return found{role: "audience", conditions: []segment.Condition{{Type: segment.Number, Field: field, Operator: operator, Value: &n}}}, err == nil
 	}
 }

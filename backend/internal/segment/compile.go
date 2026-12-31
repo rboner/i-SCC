@@ -123,10 +123,14 @@ func (b *builder) attribute(c Condition) (string, error) {
 	return column + " is not null and " + column + " <> all(" + values + ")", nil
 }
 
+// comparisons are the operators of a number in SQL. "More than 10,000 lira" is
+// not "at least 10,001": somebody has spent 10,000.50.
+var comparisons = map[string]string{AtLeast: " >= ", AtMost: " <= ", MoreThan: " > ", LessThan: " < "}
+
 func (b *builder) number(c Condition) (string, error) {
-	comparison := " >= "
-	if c.Operator == AtMost {
-		comparison = " <= "
+	comparison := comparisons[c.Operator]
+	if comparison == "" {
+		return "", fmt.Errorf("condition %s: no SQL for the operator %q", c.ID, c.Operator)
 	}
 	switch c.Field {
 	case Age:

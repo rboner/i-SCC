@@ -65,8 +65,8 @@ func TestTheVocabulary(t *testing.T) {
 		"Son 2 haftada en az 3 kez alışveriş yapanlara":    {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(14), MinCount: day(3)}},
 		"Son 3 ayda hiç alışveriş yapmayan müşterilere":    {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
 		"Son 10 günde siteye girenlere":                    {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10)}},
-		"31 yaşın altındaki müşterilere":                   {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
-		"31 yaş altı üyelere":                              {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"30 yaşın altındaki müşterilere":                   {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
+		"30 yaş altı üyelere":                              {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
 		"Son 10 günde en az 3 kez siteye girenlere":        {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
 		"Son 10 günde siteye en az 3 kez girenlere":        {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
 		"Son 60 günde hiç siteye girmeyen müşterilere":     {{Type: segment.Event, Event: segment.Visit, Operator: segment.NotHappened, WithinDays: day(60)}},
@@ -82,6 +82,10 @@ func TestTheVocabulary(t *testing.T) {
 		"istanbul'daki müşterilere":                        {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"İstanbul"}}},
 		"30 yaş üstü müşterilere":                          {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
 		"En fazla 30 yaşında olan müşterilere":             {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"30 yaşından küçük olan müşterilere":               {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
+		"30 yaşından büyük müşterilere":                    {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
+		"5.000 TL'den fazla harcayan müşterilere":          {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend}},
+		"Toplam 5.000 TL'den az harcayanlara":              {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.LessThan, Value: &spend}},
 		"Toplam en az 5.000 TL harcayan müşterilere":       {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
 	} {
 		result, _, err := read(t, brief)

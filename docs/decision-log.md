@@ -1061,6 +1061,23 @@ A rule for words is tried with the sentences that are there already, the example
 - "Online", "Net", "Site", "Link" and "Biz" with one capital are no endings of a link, so "Ornek.Net" passes. Alternative: to stop "başladı.Net fiyatlar", which people write more often. A test has the price.
 - A text that Claude declined says why only until the page is loaded again. The reason would need a column of its own. It is in the README under the limits.
 
+### 2026-12-31 "More than 10,000 lira" is more than 10,000 lira
+
+The developer was asked about three meanings of the rules by the auditing session, which passed the answers on. This one changes: "10.000 TL'den fazla" has to mean 10,000 < x. Until now the plan's section 7 held, that every bound is included, and the model wrote "at least 10,001". Somebody who had spent 10,000.50 was left out, and the README said so.
+
+- A number has two more operators, `more_than` and `less_than`, which are `>` and `<` in SQL. Alternative: fractions in the value, "at least 10,000.01". The sentence would then show a number that the brief does not have, and a kuruş is a fact about the column and not about the brief.
+- The model writes the number that stands in the brief, in every case. So for an amount the check of assumed numbers no longer lets the number beside it pass: "at least 10,001" for "10.000 TL'den fazla" is told. An age and a count are whole, "older than 40" can be "at least 41", and there the number beside it still passes.
+- "N'den az", "N'den küçük" and "N yaş altı" leave N out in the same way. That is the agent's reading of the same answer. "N yaş üstü" still includes N, as the plan has it, and "N'nin üzerinde" does not.
+- `min_count` has no such operator. "3'ten fazla kez" is at least four times.
+- A rule that is stored with `at_least` reads and selects as before. A marketer changes the number on the page and not the operator, as before.
+- The mock knows "N TL'den fazla harcayan", "N TL'den az harcayan", "N yaşından büyük" and "N yaşından küçük" now. No brief of the eval says "fazla" of an amount, so how well Claude follows the new sentence of the prompt is not measured yet.
+
+The other two answers change nothing: "son 30 gün" stays whole days in Turkey, and without a window 30 days are assumed and told.
+
+### 2026-12-31 Four departures from the plan that the developer has seen
+
+The auditing session listed what was done in another way than the plan says without the developer having been asked. The developer went through the list and accepted all four, passed on by that session: the provider has a PostgreSQL server of its own and not only a database; the fingerprint of an approval leaves out the moment of the review; the role that reads an audience is given back by undoing the transaction and not by `RESET ROLE`; and the check for people in the offer, the tone and the channels, which the plan does not have.
+
 ### 2026-12-31 Taking code apart changed what it does, four times
 
 The agent split long functions and meant to change nothing. Four times it did, and every test that was there passed three of them.

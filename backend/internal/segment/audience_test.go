@@ -199,9 +199,9 @@ func TestLanguageAndTierSelectByTheirOwnColumn(t *testing.T) {
 	expect(t, conn, noon(t), "in Ankara", attribute("city", In, "Ankara"), 1, 2)
 }
 
-// An age is whole years on the day of the count, in Turkey, and a bound is
-// part of what it bounds.
-func TestAgeAndSpendIncludeTheirBound(t *testing.T) {
+// An age is whole years on the day of the count, in Turkey. "At least" and "at
+// most" include their bound, "more than" and "less than" do not.
+func TestTheBoundsOfAgeAndSpend(t *testing.T) {
 	conn := open(t)
 	add(t, conn,
 		person{id: 1, birth: "1996-12-30", spend: 5000},    // turns 30 on the day of the count
@@ -214,6 +214,9 @@ func TestAgeAndSpendIncludeTheirBound(t *testing.T) {
 	expect(t, conn, noon(t), "at least 30", age(AtLeast, 30), 1, 3)
 	expect(t, conn, noon(t), "at most 29", age(AtMost, 29), 2)
 	expect(t, conn, noon(t), "at most 30", age(AtMost, 30), 1, 2)
+	expect(t, conn, noon(t), "older than 29", age(MoreThan, 29), 1, 3)
+	expect(t, conn, noon(t), "older than 30", age(MoreThan, 30), 3)
+	expect(t, conn, noon(t), "younger than 30", age(LessThan, 30), 2)
 	// Half past eleven at night in UTC is the next day in Turkey: customer 2
 	// has had the birthday there.
 	lateInUTC := time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC)
@@ -224,6 +227,10 @@ func TestAgeAndSpendIncludeTheirBound(t *testing.T) {
 	}
 	expect(t, conn, noon(t), "spent at least 5,000", spend(AtLeast, 5000), 1, 3)
 	expect(t, conn, noon(t), "spent at most 5,000", spend(AtMost, 5000), 1, 2)
+	// One kuruş more is more. "At least 5,001" would leave customer 3 out.
+	expect(t, conn, noon(t), "spent more than 5,000", spend(MoreThan, 5000), 3)
+	expect(t, conn, noon(t), "spent at least 5,001", spend(AtLeast, 5001))
+	expect(t, conn, noon(t), "spent less than 5,000", spend(LessThan, 5000), 2)
 }
 
 func TestAllAnyAndEveryone(t *testing.T) {

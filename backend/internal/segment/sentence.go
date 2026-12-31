@@ -12,7 +12,7 @@ import (
 // Sentence returns, in Turkish, what a segment selects. The marketer reads
 // this and not the words of the model: it is written from the rule that is
 // applied, by the same code for every rule. It says what the rule assumes
-// without having been told: a window nobody named, that a bound is included,
+// without having been told: a window nobody named, whether a bound is included,
 // that a customer without a city matches no list of cities, and what an
 // abandoned cart is.
 //
@@ -84,17 +84,31 @@ func attributeSentence(c Condition) string {
 }
 
 func numberSentence(c Condition) string {
-	bound := "en az"
-	if c.Operator == AtMost {
-		bound = "en çok"
-	}
+	n := thousands(*c.Value)
 	switch c.Field {
 	case Age:
-		return fmt.Sprintf("yaşı %s %d olanlar (%d dahil)", bound, *c.Value, *c.Value)
+		said := map[string]string{
+			AtLeast: "yaşı en az %s olanlar (%s dahil)", AtMost: "yaşı en çok %s olanlar (%s dahil)",
+			MoreThan: "%s yaşından büyük olanlar (%s dahil değil)", LessThan: "%s yaşından küçük olanlar (%s dahil değil)",
+		}[c.Operator]
+		return bounded(said, n)
 	case LifetimeSpend:
-		return fmt.Sprintf("toplam harcaması %s %s TL olanlar (%s TL dahil)", bound, thousands(*c.Value), thousands(*c.Value))
+		said := map[string]string{
+			AtLeast: "toplam harcaması en az %s TL olanlar (%s TL dahil)", AtMost: "toplam harcaması en çok %s TL olanlar (%s TL dahil)",
+			MoreThan: "toplam harcaması %s TL'den fazla olanlar (%s TL dahil değil)", LessThan: "toplam harcaması %s TL'den az olanlar (%s TL dahil değil)",
+		}[c.Operator]
+		return bounded(said, n)
 	}
 	return ""
+}
+
+// bounded puts a number into the two places of a sentence. There is no sentence
+// for an operator that the rule language does not have.
+func bounded(sentence, n string) string {
+	if sentence == "" {
+		return ""
+	}
+	return fmt.Sprintf(sentence, n, n)
 }
 
 func eventSentence(c Condition, asOf time.Time) string {
