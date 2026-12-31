@@ -121,6 +121,11 @@ it('shows a text while it arrives, why it is written again, and then the one of 
   again(withText(written({ body: 'Merhaba {{first_name}}, kısa' })));
   expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}, kısa');
   expect(screen.getByText(/Merhaba Ayşe, kısa/)).toBeInTheDocument();
+  // The reason was there for a moment while it was written. It stays with the
+  // text, and goes when another one is asked for.
+  expect(screen.getByText(/ikinci denemede yazıldı\. İlkinin sorunu: SMS çok uzun\./)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  expect(screen.queryByText(/ikinci denemede/)).not.toBeInTheDocument();
 });
 
 it('asks before it writes over what a person wrote', async () => {

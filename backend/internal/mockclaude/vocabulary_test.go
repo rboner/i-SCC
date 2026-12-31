@@ -281,6 +281,36 @@ func TestTheSignals(t *testing.T) {
 	}
 }
 
+// A text comes in pieces that can be seen, and a reading at once.
+func TestSlowly(t *testing.T) {
+	const pause = 20 * time.Millisecond
+	server := httptest.NewServer(mockclaude.Handler(mockclaude.Slowly(mockclaude.Marketing, pause)))
+	defer server.Close()
+	claude, err := llm.New("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(field string) (pieces int, took time.Duration) {
+		began := time.Now()
+		_, err := claude.Ask(context.Background(), llm.Request{Model: "claude-opus-5-6", Effort: "low", MaxTokens: 100,
+			User: "<offer>\nindirim: %10 indirim\n</offer>",
+			Schema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{field},
+				"properties": map[string]any{field: map[string]any{"type": "string"}}},
+			OnText: func(string) { pieces++ }})
+		if err != nil && field == "body" {
+			t.Fatal(err)
+		}
+		return pieces, time.Since(began)
+	}
+	pieces, took := ask("body")
+	if pieces < 5 || took < time.Duration(pieces)*pause {
+		t.Errorf("%d pieces of a text came in %v, with a pause of %v before each", pieces, took, pause)
+	}
+	if mockclaude.Slowly(mockclaude.Marketing, pause)(mockclaude.Request{User: "<brief>\nx\n</brief>"}).Pause != 0 {
+		t.Error("a reading waits, and nobody sees it come")
+	}
+}
+
 // The examples of the page (frontend/src/words.ts) end the way their names
 // promise. Whoever tries the system begins with them.
 func TestTheExamplesOfThePage(t *testing.T) {

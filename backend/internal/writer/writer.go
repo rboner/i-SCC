@@ -123,7 +123,7 @@ func Write(ctx context.Context, m llm.Model, cfg Config, o Order, names []string
 	w := writing{ctx: ctx, cfg: cfg, order: o, names: names, show: show, shown: map[string]int{}}
 	w.session = llm.Session{Model: m, Record: record, Again: func() {
 		w.begin()
-		show(Event{Kind: Repair, Reasons: []string{"Cevap yarım kaldı, yeniden yazılıyor."}})
+		show(Event{Kind: Repair, Reasons: []string{"Cevap yarım kaldı."}})
 	}}
 	ended, err := w.ask(Question(o))
 	if err != nil {

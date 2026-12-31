@@ -13,6 +13,8 @@ export interface Draft {
 /** What the last call for a text ended with. */
 export interface Result {
   written?: Written;
+  /** Why it was written a second time; empty when it was not. */
+  reasons?: string[];
   error?: unknown;
   /** The newest version there was before it. */
   before: number;
@@ -81,6 +83,7 @@ export function useWriting(campaign: Campaign, channels: Channel[], onChange: ()
     const about = { before: last(channel)?.version ?? 0, audience: campaign.version };
     setResults((r) => ({ ...r, [channel]: undefined }));
     setDrafts((d) => ({ ...d, [channel]: { subject: '', body: '', reasons: [] } }));
+    let reasons: string[] = [];
     try {
       await generate(
         campaign.id,
@@ -93,9 +96,10 @@ export function useWriting(campaign: Campaign, channels: Channel[], onChange: ()
               return draft ? { ...d, [channel]: { ...draft, [event.field]: draft[event.field] + event.text } } : d;
             });
           } else if (event.kind === 'repair') {
+            reasons = event.reasons;
             setDrafts((d) => ({ ...d, [channel]: { subject: '', body: '', reasons: event.reasons } }));
           } else {
-            setResults((r) => ({ ...r, [channel]: { written: event.written, ...about } }));
+            setResults((r) => ({ ...r, [channel]: { written: event.written, reasons, ...about } }));
           }
         },
         signal,

@@ -149,7 +149,7 @@ func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 
 // writeText writes a text out of the offer it is given and nothing else.
 // "mock:uzun" makes it too long at first, and "mock:hepuzun" also when it is
-// asked to correct that. The pieces come slowly enough to be seen.
+// asked to correct that.
 func writeText(r Request) Reply {
 	value := func(name string) string {
 		return between(between(r.User, "<offer>\n", "\n</offer>")+"\n", name+": ", "\n")
@@ -180,7 +180,21 @@ func writeText(r Request) Reply {
 	if err != nil {
 		panic(err) // a map of strings always encodes
 	}
-	return Reply{Text: string(encoded), Pause: 20 * time.Millisecond}
+	return Reply{Text: string(encoded)}
+}
+
+// Slowly answers like reply, with a pause between the pieces of a text for a
+// message. Somebody looks at those while they come, and without the pause a
+// text is there in a tenth of a second: nobody would see that it streams, or
+// why it is written again. A reading is shown when it is whole and has none.
+func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply {
+	return func(r Request) Reply {
+		answer := reply(r)
+		if properties, _ := r.Schema["properties"].(map[string]any); properties["body"] != nil {
+			answer.Pause = pause
+		}
+		return answer
+	}
 }
 
 // excluded is how a list of names says that it means everybody else. "(?i)"

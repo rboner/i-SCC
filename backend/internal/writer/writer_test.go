@@ -213,7 +213,9 @@ func TestAnAnswerThatBreaksOffWhileItIsShown(t *testing.T) {
 	broken := says(t, fine)
 	broken.CutAfter = 3
 	result, s, _, err := write(t, anSMS, nil, broken, says(t, fine))
-	if err != nil || result.Outcome != Ready || s.text("body") != fine["body"] || !slices.ContainsFunc(s.events, func(e Event) bool { return e.Kind == Repair }) {
+	if err != nil || result.Outcome != Ready || s.text("body") != fine["body"] || !slices.ContainsFunc(s.events, func(e Event) bool {
+		return e.Kind == Repair && slices.Equal(e.Reasons, []string{"Cevap yarım kaldı."})
+	}) {
 		t.Errorf("%+v, shown %q, %v", result, s.text("body"), err)
 	}
 	cut := mockclaude.Reply{Text: `{"body":"Mer`, StopReason: llm.MaxTokens}

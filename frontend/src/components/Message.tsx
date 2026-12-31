@@ -76,6 +76,7 @@ export function Message({
       ) : (
         <>
           <Trouble result={result} last={last} />
+          <Corrected result={result} />
           {current?.stale && !failed && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Bu metin başka bir kitle ya da teklif için yazıldı.
@@ -129,6 +130,20 @@ function Writing({ draft, channel }: { draft: Draft | undefined; channel: Channe
       {/* Not the letters one by one, which nobody could listen to. */}
       <Hidden role="status">{CHANNEL[channel]} metni yazılıyor</Hidden>
     </Box>
+  );
+}
+
+/**
+ * Why a text was written twice, for as long as it is the newest one. While it is
+ * written the reason stands there too, but only for a moment.
+ */
+function Corrected({ result }: { result: Result | undefined }) {
+  const { written, reasons = [] } = result ?? {};
+  if (written?.outcome !== 'ready' || !written.current || reasons.length === 0) return null;
+  return (
+    <Alert severity="info" sx={{ mb: 1.5 }}>
+      Bu metin ikinci denemede yazıldı. İlkinin sorunu: {reasons.join(' ')}
+    </Alert>
   );
 }
 
