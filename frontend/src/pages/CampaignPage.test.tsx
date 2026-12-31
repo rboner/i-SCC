@@ -233,6 +233,30 @@ describe('the brief', () => {
 });
 
 describe('the audience', () => {
+  it('calls out another phrase that waits in the place of one', async () => {
+    const offer: Audience['criteria'][number] = {
+      source_phrase: 'gold üyelere %20',
+      role: 'offer',
+      note: '',
+      condition_ids: [],
+      verdict: 'mapped',
+      open: false,
+    };
+    campaign = { ...campaign, audience: { ...audience, criteria: [...audience.criteria, offer] } };
+    answers['POST /api/campaigns/1/phrases/1/drop'] = () => {
+      const dropped = audience.criteria.map((p, i) => (i === 1 ? { ...p, open: false, resolution: 'dropped' } : p));
+      const waiting = { ...offer, verdict: 'unclear' as const, note: 'Kime gideceğini söylüyor.', open: true };
+      campaign = { ...campaign, version: 8, audience: { ...audience, criteria: [...dropped, waiting] } };
+      return Response.json({ version: 8 });
+    };
+    open();
+    // A screen reader reads the box out when its words change.
+    const box = (await screen.findByText(/sizden karar bekliyor/)).closest('[role=alert]');
+    expect(box).toHaveTextContent('Bir ifade sizden karar bekliyor: “podcast dinleyen”.');
+    await userEvent.click(screen.getByRole('button', { name: 'Bu ifade olmadan devam et' }));
+    await waitFor(() => expect(box).toHaveTextContent('Bir ifade sizden karar bekliyor: “gold üyelere %20”.'));
+  });
+
   it('asks about a phrase it cannot use, and goes on without it', async () => {
     campaign.audience = audience;
     answers['POST /api/campaigns/1/phrases/1/drop'] = () => {

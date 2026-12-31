@@ -127,6 +127,9 @@ const (
 	TooLong       = "too_long"
 )
 
+// small are the endings of an address that are words of their own as well.
+const small = `net|biz|dev|online|site|link`
+
 var (
 	// Whatever looks like a variable: a pair of braces, or a single one that
 	// was meant to be one. A brace has no other use in such a text.
@@ -138,9 +141,9 @@ var (
 	// none. \b and [a-z] know the letters of ASCII only: with them
 	// "ayakkabı.com" is no link, and "indirim.Coşkuyla" is one that ends in
 	// ".Co". So a letter is any letter here. "Biz" is "we", and
-	// "Online", "Net", "Site" and "Link" begin a sentence too, so with one
-	// capital in front these are no endings.
-	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:com|(?-i:net|NET)|org|info|(?-i:biz|BIZ)|io|co|app|dev|me|ly|gl|tr|shop|store|(?-i:online|ONLINE|site|SITE|link|LINK)|xyz|example)(?:$|[^\p{L}\p{N}])`)
+	// "Online", "Net", "Dev", "Site" and "Link" begin a sentence too: with one
+	// capital in front they are an ending only when a path follows.
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)/)`)
 )
 
 // unusable says whether a character is none for a message. PostgreSQL takes
