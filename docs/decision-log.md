@@ -1074,6 +1074,17 @@ The developer was asked about three meanings of the rules by the auditing sessio
 
 The other two answers change nothing: "son 30 gün" stays whole days in Turkey, and without a window 30 days are assumed and told.
 
+### 2026-12-31 What a second reading of the provider and of the approval changed
+
+The auditing session read and ran #13 and #14 once more and had six small points. All six are taken.
+
+- The provider no longer creates its database. That was from the time when it shared a server with the application; its own server has the database, and only two tests still needed the code.
+- The limit of the mock counts exactly. It looked one second to both sides of a request, and so refused requests that came late, also when no second held more than a hundred. In the simulation of the audit 734 of 5,100 were refused when they came up to 900 ms late, and each is a 429 that pauses its channel. Now the neighbouring moments are looked at, and a request is refused only when it would be the hundred and first in some second.
+- The record has the time of the wall clock, and the limit a clock that is never set back. A second of the record can hold a few acceptances more than a hundred. The contract says so; nothing changes in the code.
+- An e-mail without a subject gets 400. The contract had said that an e-mail carries one, and the mock took it without.
+- A pause that changes no row is an error. Without it a 429 would pause nothing, and nobody would hear of it.
+- An approval sends its rows to PostgreSQL a thousand at a time, and waits for the answers together. Ten thousand messages took 2.8 to 3.3 seconds on the machine of the developer, and take 0.7 to 0.8. A person waits for that.
+
 ### 2026-12-31 Four departures from the plan that the developer has seen
 
 The auditing session listed what was done in another way than the plan says without the developer having been asked. The developer went through the list and accepted all four, passed on by that session: the provider has a PostgreSQL server of its own and not only a database; the fingerprint of an approval leaves out the moment of the review; the role that reads an audience is given back by undoing the transaction and not by `RESET ROLE`; and the check for people in the offer, the tone and the channels, which the plan does not have.

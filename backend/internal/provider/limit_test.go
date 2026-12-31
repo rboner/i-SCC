@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -180,6 +182,77 @@ func TestTheLimitHoldsWhenArrivalsOvertake(t *testing.T) {
 	}
 }
 
+// most is the highest number of moments in any one second.
+func most(moments []time.Time) int {
+	n := 0
+	for _, begin := range moments {
+		in := 0
+		for _, m := range moments {
+			if apart := m.Sub(begin); apart >= 0 && apart < time.Second {
+				in++
+			}
+		}
+		n = max(n, in)
+	}
+	return n
+}
+
+// Requests in every order: one is refused when it would be one too many in some
+// second, and for no other reason but that it came more than a second late.
+func TestTheLimitCountsExactly(t *testing.T) {
+	const limit = 5
+	r := rand.New(rand.NewPCG(1, 2))
+	now := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	w := &window{limit: limit}
+	var accepted []time.Time
+	refused := 0
+	for i := range 3000 {
+		now = now.Add(time.Duration(r.IntN(250)) * time.Millisecond)
+		arrived := now.Add(-time.Duration(r.IntN(1000)) * time.Millisecond)
+		if !w.newest.IsZero() && arrived.Before(w.newest.Add(-time.Second)) {
+			continue
+		}
+		accepted = slices.DeleteFunc(accepted, func(m time.Time) bool { return m.Before(arrived.Add(-3 * time.Second)) })
+		fits := most(append(slices.Clone(accepted), arrived)) <= limit
+		ok, wait := w.take(arrived)
+		if ok != fits {
+			t.Fatalf("request %d: taken %v, want %v", i, ok, fits)
+		}
+		if ok {
+			accepted = append(accepted, arrived)
+			continue
+		}
+		refused++
+		if later := arrived.Add(wait); most(append(slices.Clone(accepted), later)) > limit {
+			t.Fatalf("request %d: there is no room after the wait of %v", i, wait)
+		}
+	}
+	if refused < 100 {
+		t.Errorf("only %d requests were refused, so this shows little", refused)
+	}
+}
+
+// The sender makes 85 calls a second. A database of the mock that is slow lets
+// them get here late and in another order, and that is no reason for a 429,
+// which would pause the channel.
+func TestALateRequestIsNotRefusedForThat(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	t0 := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	type call struct{ arrived, here time.Time }
+	calls := make([]call, 85*20)
+	for i := range calls {
+		arrived := t0.Add(time.Duration(i) * time.Second / 85)
+		calls[i] = call{arrived, arrived.Add(time.Duration(r.IntN(900)) * time.Millisecond)}
+	}
+	slices.SortFunc(calls, func(a, b call) int { return a.here.Compare(b.here) })
+	w := &window{limit: 100}
+	for _, c := range calls {
+		if ok, _ := w.take(c.arrived); !ok {
+			t.Fatalf("a request that arrived %v after the first was refused, at 85 a second", c.arrived.Sub(t0))
+		}
+	}
+}
+
 // A request that reaches the limit more than a second behind a later one can
 // no longer be checked: the moments around it are forgotten. It is refused.
 func TestTheLimitRefusesWhatItCanNoLongerCheck(t *testing.T) {
@@ -204,5 +277,13 @@ func TestTheLimitRefusesWhatItCanNoLongerCheck(t *testing.T) {
 	// Exactly a second behind can still be checked.
 	if ok, _ := w.take(t0.Add(2 * time.Second)); !ok {
 		t.Error("a request exactly a second behind the newest one was refused")
+	}
+}
+
+// A limit of nothing never has room, so the longest wait there is is asked for.
+func TestALimitOfNothing(t *testing.T) {
+	w := &window{limit: 0}
+	if ok, wait := w.take(time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)); ok || wait != MaxRetryAfter {
+		t.Errorf("taken %v, wait %v", ok, wait)
 	}
 }

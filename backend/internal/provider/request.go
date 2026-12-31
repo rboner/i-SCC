@@ -114,5 +114,6 @@ func storable(text string) string {
 
 // isComplete says whether the provider can work with a request.
 func (r request) isComplete() bool {
-	return r.readable && r.hasChannel && r.key != "" && r.message.Address != "" && r.message.Text != ""
+	m := r.message
+	return r.readable && r.hasChannel && r.key != "" && m.Address != "" && m.Text != "" && (m.Channel != Email || m.Subject != "")
 }

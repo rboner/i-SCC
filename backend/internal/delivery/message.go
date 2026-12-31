@@ -25,17 +25,16 @@ type deadLetter struct {
 	LastError string `json:"last_error"`
 }
 
-// publish writes the outbox row for a message. The relay sends it later; the
-// row is written in the transaction of the change that needs the message.
+// insertLetter writes the outbox row for a message. The relay sends it later;
+// the row is written in the transaction of the change that needs the message.
+const insertLetter = "insert into outbox (delivery_id, exchange, routing_key, payload, deliver_at) values ($1, $2, $3, $4, $5)"
+
 func publish(ctx context.Context, tx pgx.Tx, deliveryID, exchange, routingKey string, message any, deliverAt *time.Time) error {
 	payload, err := json.Marshal(message)
 	if err != nil {
 		return fmt.Errorf("encode the message of %s: %w", deliveryID, err)
 	}
-	_, err = tx.Exec(ctx,
-		"insert into outbox (delivery_id, exchange, routing_key, payload, deliver_at) values ($1, $2, $3, $4, $5)",
-		deliveryID, exchange, routingKey, payload, deliverAt)
-	if err != nil {
+	if _, err := tx.Exec(ctx, insertLetter, deliveryID, exchange, routingKey, payload, deliverAt); err != nil {
 		return fmt.Errorf("write the outbox row of %s: %w", deliveryID, err)
 	}
 	return nil

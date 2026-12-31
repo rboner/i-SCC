@@ -29,9 +29,6 @@ func serveProvider(ctx context.Context, getenv func(string) string, out io.Write
 	if err != nil {
 		return err
 	}
-	if err := provider.EnsureDatabase(ctx, url); err != nil {
-		return err
-	}
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return fmt.Errorf("connect to the provider's database: %w", err)

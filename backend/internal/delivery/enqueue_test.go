@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -44,6 +45,32 @@ func TestEnqueueWritesARowAndItsMessageForEveryRecipient(t *testing.T) {
 	later := Recipient{CustomerID: 1, Channel: broker.SMS, Address: "905321110002", Body: "hello"}
 	if err := Enqueue(ctx, tx, campaign, []Recipient{later}, t0); err == nil {
 		t.Error("a campaign that is being sent was enqueued again")
+	}
+}
+
+// More recipients than go to PostgreSQL at once: each has their own row and
+// message, with their own text, and the messages are in the order of the list.
+func TestALargeCampaignIsEnqueuedWhole(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	recipients := make([]Recipient, 2*atOnce+1)
+	for i := range recipients {
+		recipients[i] = Recipient{CustomerID: 1, Channel: broker.SMS, Address: fmt.Sprintf("9053%08d", i), Body: fmt.Sprintf("text %d", i)}
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := Enqueue(ctx, tx, campaign, recipients, t0); err != nil {
+		t.Fatal(err)
+	}
+	var rows, wrong int
+	err = tx.QueryRow(ctx,
+		`select count(*), count(*) filter (where d.body <> 'text ' || (o.place - 1) or d.address <> '9053' || lpad((o.place - 1)::text, 8, '0') or o.payload->>'delivery_id' <> d.id::text)
+		 from deliveries d join (select *, row_number() over (order by id) as place from outbox) o on o.delivery_id = d.id where d.campaign_id = $1`, campaign).Scan(&rows, &wrong)
+	if err != nil || rows != len(recipients) || wrong != 0 {
+		t.Errorf("%d rows with a message, %d of them mixed up, %v; want %d and none", rows, wrong, err, len(recipients))
 	}
 }
 

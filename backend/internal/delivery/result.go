@@ -180,10 +180,13 @@ func (a attempt) final(ctx context.Context, tx pgx.Tx, state string, calls int, 
 // write of its own, not part of the result of the call that got the 429: it
 // has to be written also when that call has lost its lease.
 func PauseChannel(ctx context.Context, db Execer, channel string, until time.Time) error {
-	_, err := db.Exec(ctx,
+	tag, err := db.Exec(ctx,
 		"update channel_state set paused_until = greatest(coalesce(paused_until, $2), $2) where channel = $1", channel, until)
 	if err != nil {
 		return fmt.Errorf("pause the channel %s: %w", channel, err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("pause the channel %s: channel_state has no row for it, so nobody waits", channel)
 	}
 	return nil
 }

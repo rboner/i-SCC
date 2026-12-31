@@ -257,6 +257,19 @@ func TestAPauseOnlyGetsLonger(t *testing.T) {
 	}
 }
 
+// Without the row of the channel a 429 would pause nothing, and every worker
+// would go on calling.
+func TestAPauseOfNothingIsAnError(t *testing.T) {
+	ctx := context.Background()
+	conn, _ := open(t)
+	if _, err := conn.Exec(ctx, "delete from channel_state where channel = 'sms'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := PauseChannel(ctx, conn, broker.SMS, t0); err == nil {
+		t.Error("a pause that nobody keeps was no error")
+	}
+}
+
 // A change of state and the message it needs are one step. When the message
 // cannot be written, the state does not change either.
 func TestAResultAndItsMessageAreOneStep(t *testing.T) {

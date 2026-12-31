@@ -40,7 +40,7 @@ One request sends one message to one address.
 
 ## What the provider records, and its limit
 
-- Every request, also one it refuses, with its time and its result.
+- Every request, also one it refuses, with its time and its result. The time is that of the wall clock, which can be set back by some milliseconds. The limit counts by a clock that cannot, so a second of the record can hold a few acceptances more than the limit.
 - Its own limit is 100 acceptances in any sliding second, for each channel: an SMS does not use up room of an e-mail. The decision about the limit, and the recorded time, are those of the moment the request **arrives**, before any injected delay.
 
 ## What can be set on the mock
@@ -54,7 +54,7 @@ One request sends one message to one address.
 The plan does not fix these, and the mock needs them:
 
 - The request is `POST /v1/messages` with a JSON body `{"channel": "...", "address": "...", "text": "..."}`. An e-mail also carries `"subject"`. The plan names channel, address and text only; a subject is added because `content_versions` has one.
-- "The same key with another text" compares channel, address, subject and text together: any difference gets 422, as long as the request can be read. Without a text, an address or a known channel it gets 400 before the key is looked at.
+- "The same key with another text" compares channel, address, subject and text together: any difference gets 422, as long as the request can be read. Without a text, an address or a known channel, and as an e-mail without a subject, it gets 400 before the key is looked at.
 - A body has 1 MiB at most. The provider does not read a longer one: it gets 400, also in an outage, because the provider does not know its channel then.
 - A value that is not text gets 400: a NUL, a byte that is not UTF-8, or half of a pair of `\u` escapes. The mock recognises both by the sign that a decoder puts in their place, U+FFFD, so a text that holds that sign on purpose gets 400 too.
 - A key has 255 bytes at most; the id of a delivery has 36. A longer key gets 400, and the record keeps its first 255 bytes.

@@ -118,8 +118,10 @@ func TestTheClientAndTheMockAgree(t *testing.T) {
 	// subject is another message.
 	mail := sender.Message{Channel: provider.Email, Address: "one@example.com", Subject: "Offer", Text: "hello"}
 	expect(t, "an e-mail", client.Send(ctx, "k2", mail), delivery.Accepted, "")
+	mail.Subject = "Another offer"
+	expect(t, "the e-mail with another subject", client.Send(ctx, "k2", mail), delivery.Permanent, "422 conflict")
 	mail.Subject = ""
-	expect(t, "the e-mail without its subject", client.Send(ctx, "k2", mail), delivery.Permanent, "422 conflict")
+	expect(t, "an e-mail without a subject", client.Send(ctx, "k2b", mail), delivery.Permanent, "400 permanent_error")
 	expect(t, "a message without an address", client.Send(ctx, "k3", sender.Message{Channel: provider.SMS, Text: "hello"}), delivery.Permanent, "400 permanent_error")
 
 	// A throttle: a new key waits, and a key the provider has is answered.

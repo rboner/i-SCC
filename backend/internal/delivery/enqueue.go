@@ -2,8 +2,10 @@ package delivery
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,28 +38,59 @@ func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, recipients []Reci
 	if tag.RowsAffected() != 1 {
 		return fmt.Errorf("campaign %d is not a draft", campaignID)
 	}
-	for _, r := range recipients {
-		if err := enqueueOne(ctx, tx, campaignID, r, now); err != nil {
+	for part := range slices.Chunk(recipients, atOnce) {
+		ids, err := addRows(ctx, tx, campaignID, part, now)
+		if err != nil {
+			return err
+		}
+		if err := addLetters(ctx, tx, ids, part); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func enqueueOne(ctx context.Context, tx pgx.Tx, campaignID int64, r Recipient, now time.Time) error {
-	var subject any
-	if r.Subject != "" {
-		subject = r.Subject
+// atOnce is how many rows are sent to PostgreSQL before the answers are read. A
+// person waits for the approval, and with a wait for each of two rows for each
+// recipient ten thousand messages took more than five seconds.
+const atOnce = 1000
+
+// addRows writes a delivery for each recipient and returns the ids in the order
+// of the recipients.
+func addRows(ctx context.Context, tx pgx.Tx, campaignID int64, recipients []Recipient, now time.Time) ([]string, error) {
+	ids := make([]string, len(recipients))
+	var rows pgx.Batch
+	for i, r := range recipients {
+		var subject any
+		if r.Subject != "" {
+			subject = r.Subject
+		}
+		rows.Queue(
+			`insert into deliveries (campaign_id, customer_id, channel, address, subject, body, created_at, next_attempt_at)
+			 values ($1, $2, $3, $4, $5, $6, $7, $7) returning id::text`,
+			campaignID, r.CustomerID, r.Channel, r.Address, subject, r.Body, now).QueryRow(func(row pgx.Row) error {
+			if err := row.Scan(&ids[i]); err != nil {
+				// The customer, not the address: an error ends in a log.
+				return fmt.Errorf("add the %s delivery of customer %d: %w", r.Channel, r.CustomerID, err)
+			}
+			return nil
+		})
 	}
-	var id string
-	err := tx.QueryRow(ctx,
-		`insert into deliveries (campaign_id, customer_id, channel, address, subject, body, created_at, next_attempt_at)
-		 values ($1, $2, $3, $4, $5, $6, $7, $7) returning id::text`,
-		campaignID, r.CustomerID, r.Channel, r.Address, subject, r.Body, now).Scan(&id)
-	if err != nil {
-		// The customer, not the address: an error ends in a log.
-		return fmt.Errorf("add the %s delivery of customer %d: %w", r.Channel, r.CustomerID, err)
+	return ids, tx.SendBatch(ctx, &rows).Close()
+}
+
+// addLetters writes the message that asks for the first attempt of each row.
+func addLetters(ctx context.Context, tx pgx.Tx, ids []string, recipients []Recipient) error {
+	var letters pgx.Batch
+	for i, r := range recipients {
+		payload, err := json.Marshal(Message{DeliveryID: ids[i], Channel: r.Channel, AttemptNo: 1})
+		if err != nil {
+			return fmt.Errorf("encode the message of %s: %w", ids[i], err)
+		}
+		letters.Queue(insertLetter, ids[i], broker.Exchange, broker.SendQueue(r.Channel), payload, nil)
 	}
-	message := Message{DeliveryID: id, Channel: r.Channel, AttemptNo: 1}
-	return publish(ctx, tx, id, broker.Exchange, broker.SendQueue(r.Channel), message, nil)
+	if err := tx.SendBatch(ctx, &letters).Close(); err != nil {
+		return fmt.Errorf("write the outbox rows of %d deliveries: %w", len(ids), err)
+	}
+	return nil
 }
