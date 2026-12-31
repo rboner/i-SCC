@@ -320,7 +320,7 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Bir kampanya hazırla ve herkese duyur.",
 		"Yeni kampanya ile gold üyelere teşekkür edelim.",
 		"Bu yıl da gold üyelere %10 indirim.",
-		"Bu Ramazan da gold üyelere %10 indirim.",
+		"Bu yıl Anneler Günü da gold üyelere özel %10 indirim.",
 		"yeni kampanya ile izmir'deki üyelere teşekkür edelim",
 		"Gold üyeye ürünlere özel %10 indirim.",
 		"Yılbaşı geldi, gümüş ve platin üyelere %10 indirim.",
