@@ -225,7 +225,7 @@ func anotherWord(value, after []rune) bool {
 var (
 	namesOfTime = inPlain("pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar",
 		"ocak", "şubat", "mart", "nisan", "mayıs", "haziran", "temmuz", "ağustos", "eylül", "ekim", "kasım", "aralık")
-	caseEnding = regexp.MustCompile(`^(?:[yn]?[aeiuoöü]|[yn]?[iuü]n|n?[dt][ae]n?|s?[iuü](?:n[ae]|n[dt][ae]n?)?|y?l[ae]|l[ae]r[iae]?)$`)
+	caseEnding = regexp.MustCompile(`^(?:[yn]?[aeiuoöü]|[yn]?[iuü]n|n?[dt][ae](?:n|ki)?|[dt][iuü]r|s?[iuü](?:n[ae]|n[dt][ae]n?)?|y?l[ae]|l[ae]r[iae]?)$`)
 )
 
 func inPlain(names ...string) []string {

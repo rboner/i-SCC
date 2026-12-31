@@ -267,6 +267,7 @@ func TestTheValuesOfAnOffer(t *testing.T) {
 		"Kod: 20YAZ":                         {"20YAZ"},
 		"SMS ile TL değil, LED ekran":        nil,
 		"kodu SMS ile gönderelim":            nil,
+		"İndirim kodu 100TL değerinde":       {"100 TL"},
 		"20YAZ koleksiyonu":                  nil, // nothing says that it is a code
 		"Kod yok, 20 gün 3 kez":              nil,
 		"Galaxy A54 ve iPhone15":             nil,
@@ -374,6 +375,10 @@ func TestTheWarningsOfAReading(t *testing.T) {
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "pazarlama indirimi", Role: RoleOffer}), Offer{Ends: "pazar"}), []string{OfferInvented}},
 		"a last day with an ending": {"Konya'daki müşterilere indirim, pazara kadar",
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "indirim, pazara kadar", Role: RoleOffer}), Offer{Ends: "pazar"}), nil},
+		"a last day that the brief says is one": {"Konya'daki müşterilere indirim, son gün 31 Aralıktır",
+			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "indirim, son gün 31 Aralıktır", Role: RoleOffer}), Offer{Ends: "31 Aralık"}), nil},
+		"a last day in front of the offer": {"Konya'daki müşterilere pazardaki indirim",
+			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "pazardaki indirim", Role: RoleOffer}), Offer{Ends: "pazar"}), nil},
 		"another day, whose number ends so": {"Konya'daki müşterilere hediye, 131 Aralığa kadar",
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "hediye, 131 Aralığa kadar", Role: RoleOffer}), Offer{Discount: "hediye", Ends: "31 Aralık"}), []string{OfferInvented}},
 		"another code": {"Konya'daki müşterilere indirim, kod KIS-20",

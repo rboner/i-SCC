@@ -186,6 +186,10 @@ func offers(text string) []string {
 	return out
 }
 
+// noCode is a word in capitals that can come right after the word "kod" and is
+// none: a channel, or an amount without a space.
+var noCode = regexp.MustCompile(`^(?:SMS|\d*(?:TL|TRY))$`)
+
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
 // right after the word "kod". "Kodu SMS ile gönderelim" has none.
@@ -213,7 +217,7 @@ func codes(text string) []string {
 			}
 		}
 		switch {
-		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && capitals >= 2 && w != "SMS":
+		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && capitals >= 2 && !noCode.MatchString(w):
 			out = append(out, w)
 			announced = false
 		default:

@@ -72,13 +72,19 @@ func TestWhatStopsAText(t *testing.T) {
 		"no space after the point":            {sms("Büyük indirim.Coşkuyla bekliyoruz"), nil},
 		"no space, and then Biz":              {sms("İndirim başladı.Biz hazırız"), nil},
 		"no space, and then Online":           {sms("İndirim başladı.Online mağazamıza bekleriz"), nil},
-		"a name in capitals":                  {sms("ORNEK.NET adresinde"), []string{Link}},
-		"a name that ends in online":          {sms("ornek.online adresinde"), []string{Link}},
-		"a name that ends in biz":             {sms("ornek.biz adresinde"), []string{Link}},
-		"a short link":                        {sms("bit.ly/abc"), []string{Link}},
-		"another scheme":                      {sms("app://open"), []string{Link}},
-		"a sign that is no tag":               {sms("3 < 5, siz & biz, saat 10:30"), nil},
-		"points that are no link":             {sms("1.500 TL, vb. ürünler, No.5. Son gün 31.12."), nil},
+		"no space, and then Net":              {sms("İndirim başladı.Net fiyatlar"), nil},
+		"no space, and then Site":             {sms("İndirim başladı.Site açıldı"), nil},
+		"no space, and then Link":             {sms("İndirim başladı.Link aşağıda"), nil},
+		"a name in capitals that ends in BIZ": {sms("ORNEK.BIZ adresinde"), []string{Link}},
+		// The price of the four above: it could be a name as well.
+		"a name with one capital behind the point": {sms("Ornek.Net adresinde"), nil},
+		"a name in capitals":                       {sms("ORNEK.NET adresinde"), []string{Link}},
+		"a name that ends in online":               {sms("ornek.online adresinde"), []string{Link}},
+		"a name that ends in biz":                  {sms("ornek.biz adresinde"), []string{Link}},
+		"a short link":                             {sms("bit.ly/abc"), []string{Link}},
+		"another scheme":                           {sms("app://open"), []string{Link}},
+		"a sign that is no tag":                    {sms("3 < 5, siz & biz, saat 10:30"), nil},
+		"points that are no link":                  {sms("1.500 TL, vb. ürünler, No.5. Son gün 31.12."), nil},
 	} {
 		if got := codes(Check(c.text, nil)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", what, got, c.want)
