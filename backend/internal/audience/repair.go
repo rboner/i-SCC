@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
@@ -46,10 +47,9 @@ type correction struct {
 	before, after []content // the conditions of the two
 
 	// What the mistakes allow.
-	named      map[int]bool    // phrases that a mistake is about
-	refused    map[string]bool // conditions that the rule language refuses
-	tooMany    bool            // conditions, so that some may go
-	newPhrases int
+	named   map[int]bool    // phrases that a mistake is about
+	refused map[string]bool // conditions that the rule language refuses
+	tooMany bool            // conditions, so that some may go
 
 	// The phrase of the second answer that stands for each one of the first, and
 	// what the second answer has besides. One phrase stands for one.
@@ -63,24 +63,18 @@ func (c *correction) allow(f Fault) {
 		c.named[f.Phrase] = true
 	}
 	switch f.Code {
-	case noPhrase:
-		c.newPhrases++
 	case everyonePhrases:
 		// Of several phrases for everyone one stays, and the mistake
-		// does not say which. Without any there is room for one.
-		several := false
+		// does not say which.
 		for i, p := range c.first.Criteria {
-			if p.Role == RoleAudience && slices.Contains(p.ConditionIDs, EveryoneID) {
-				c.named[i], several = true, true
+			if slices.Contains(p.ConditionIDs, EveryoneID) {
+				c.named[i] = true
 			}
-		}
-		if !several {
-			c.newPhrases++
 		}
 	case badRule:
 		switch len(pointedTo(c.before, f.Condition)) {
 		case 0:
-			c.tooMany = true // no condition is named, and none is without an id
+			c.tooMany = len(c.before) > segment.MaxConditions
 		case 1:
 			c.refused[f.Condition] = f.Condition != ""
 		} // of several with one id each still says what it said
@@ -132,11 +126,11 @@ func (c *correction) outside() string {
 
 // thePhrases looks at each phrase and at what stands for it.
 func (c *correction) thePhrases() string {
-	room := c.newPhrases
+	missing := 0
 	for i, p := range c.first.Criteria {
 		q, found := c.became[i]
 		if !found && !slices.Contains(p.ConditionIDs, EveryoneID) {
-			room++ // of several for everyone one may go, and nothing comes for it
+			missing++ // of several for everyone one may go, and nothing comes for it
 		}
 		switch refused := slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.refused[id] }); {
 		case undecided(c.first, p) && !undecided(c.second, q):
@@ -154,13 +148,17 @@ func (c *correction) thePhrases() string {
 			return changed
 		}
 	}
+	others := 0 // new phrases that are not about the audience, and could hide that a part of the brief was not used
 	for _, q := range c.rest {
 		if changed := c.demands(Phrase{Text: q.Text}, q); changed != "" {
 			return changed
 		}
+		if q.Role != RoleAudience {
+			others++
+		}
 	}
-	if len(c.rest) > room {
-		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(c.rest), room)
+	if others > missing {
+		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", others, missing)
 	}
 	return ""
 }
@@ -344,7 +342,26 @@ func contents(r *segment.Rule) []content {
 		c.Values = slices.Sorted(slices.Values(c.Values))
 		says := encoded(c)
 		c.Value, c.WithinDays, c.MinCount = nil, nil, nil
-		out[i] = content{id, encoded(c), says, slices.DeleteFunc(append(slices.Clone(c.Values), c.Category), func(w string) bool { return w == "" })}
+		out[i] = content{id, encoded(c), says, wordsOf(c)}
+	}
+	return out
+}
+
+// wordsOf returns the values of a condition with their other names: a brief says
+// "gümüş" where the rule has "silver".
+func wordsOf(c segment.Condition) []string {
+	var out []string
+	add := func(field, value string) {
+		out = append(out, value)
+		if name, ok := catalog.Resolve(field, value); ok {
+			out = append(append(out, name), catalog.Synonyms(field, name)...)
+		}
+	}
+	for _, v := range c.Values {
+		add(c.Field, v)
+	}
+	if c.Category != "" {
+		add(catalog.Category, c.Category)
 	}
 	return out
 }
