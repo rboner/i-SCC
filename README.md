@@ -228,6 +228,7 @@ Both act on the provider of the running stack. Without `CHANNEL` they apply to b
 - What keeps the application out of the provider's record is a second PostgreSQL server and a password that no application service is given. That password is a development default in `compose.yaml`, like the others.
 - The mock provider checks nobody: whoever reaches it can send a message or switch on an outage. It publishes no port, so that is the other containers of the stack. It keeps the last second of its limit in memory, so right after a restart it can accept more than 100 in one second. The rates of its faults are the agent's numbers, not measured ones.
 - The credentials in `compose.yaml` are development defaults. PostgreSQL publishes no port, and RabbitMQ only its management UI on 127.0.0.1.
+- The percentages, the amounts and the code of an offer are compared with the brief in both directions. Its last day, and an offer without a number such as free shipping, are compared in one: what the brief does not have is told, and what the offer leaves out is not. The plan leaves the last day to whoever reads the offer.
 
 ## How it is built
 

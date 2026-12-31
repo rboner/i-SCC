@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/rboner/i-SCC/backend/internal/catalog"
@@ -67,18 +68,19 @@ func repairQuestion(brief, answer string, faults []Fault) string {
 	for i, f := range faults {
 		lines[i] = "- " + f.Message
 	}
-	return Question(brief) + "\n\nYour answer to this brief was:\n<answer>\n" + answer + "\n</answer>\n\n" +
-		"It cannot be used, for these reasons:\n<errors>\n" + strings.Join(lines, "\n") + "\n</errors>\n\n" +
+	return Question(brief) + "\n\nYour answer to this brief was:\n<answer>\n" + asData(answer) + "\n</answer>\n\n" +
+		"It cannot be used, for these reasons:\n<errors>\n" + asData(strings.Join(lines, "\n")) + "\n</errors>\n\n" +
 		"Write the whole answer again with these errors corrected. Change only the phrases and the conditions the errors name. " +
 		"Everything else stays as it was: the other phrases and conditions, match, scope, channels and offer, and every phrase whose verdict is unsupported or unclear."
 }
 
-// asData keeps a brief inside its marks: a brief that writes the closing
-// mark itself would end them early, and what follows would read as part of
-// the instructions.
-func asData(brief string) string {
-	return strings.NewReplacer("</brief", "< /brief", "<brief", "< brief").Replace(brief)
-}
+// asData keeps a text inside its marks: a brief that writes the closing mark
+// itself would end them early, and what follows would read as part of the
+// instructions. The words of a brief come back in an answer and in what is
+// wrong with it, so those are cleaned as well, and in capitals too.
+func asData(text string) string { return marks.ReplaceAllString(text, "< $1") }
+
+var marks = regexp.MustCompile(`(?i)<(/?(?:brief|answer|errors))`)
 
 const system = `You read the brief of a marketing campaign, written in Turkish by a marketer of an online shop, and turn the part about the audience into a rule. You do not write the messages.
 

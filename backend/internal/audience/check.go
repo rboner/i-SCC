@@ -151,10 +151,14 @@ func (r *Reading) openUnknown(rule *segment.Rule, unknown map[string]string) {
 	r.Segment = without(r.Segment, func(id string) bool { return unknown[id] != "" })
 	for i := range r.Phrases {
 		p := &r.Phrases[i]
+		var missing []string
 		for _, id := range p.ConditionIDs {
 			if unknown[id] != "" {
-				p.Verdict, p.Note = Unclear, "Katalogda böyle bir değer yok: "+strings.Join(values(rule, id), ", ")+"."
+				missing = append(missing, values(rule, id)...)
 			}
+		}
+		if missing != nil {
+			p.Verdict, p.Note = Unclear, "Katalogda böyle bir değer yok: "+strings.Join(missing, ", ")+"."
 		}
 		p.ConditionIDs = slices.DeleteFunc(p.ConditionIDs, func(id string) bool { return unknown[id] != "" })
 	}

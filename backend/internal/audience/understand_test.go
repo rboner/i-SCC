@@ -194,3 +194,19 @@ func TestAContextThatIsOverIsNotAskedAgain(t *testing.T) {
 		t.Errorf("%v after %d calls, want the error after one", err, calls)
 	}
 }
+
+// Somebody who has gone does not keep the repeat waiting.
+func TestTheWaitEndsWithItsCaller(t *testing.T) {
+	server := httptest.NewServer(mockclaude.Handler(func(mockclaude.Request) mockclaude.Reply { return mockclaude.Reply{Status: 429, RetryAfter: 15} }))
+	defer server.Close()
+	claude, err := llm.New("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	began := time.Now()
+	if _, err := Understand(ctx, claude, DefaultConfig(), examples(t)[0][0], func(Call) {}); err == nil || time.Since(began) > 5*time.Second {
+		t.Errorf("%v after %v", err, time.Since(began))
+	}
+}
