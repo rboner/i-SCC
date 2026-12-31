@@ -188,6 +188,10 @@ func numbers(phrase string) map[int64]bool {
 	text = anyMark.ReplaceAllString(text, " , ")
 	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != ',' }) {
 		w := plain(raw)
+		if w == "," {
+			before, lastWasTens = w, false // the number in front of it is still that of "6-ay"
+			continue
+		}
 		if n, err := strconv.ParseInt(w, 10, 64); err == nil {
 			said[n], last, lastWasTens = true, n, false
 			before = w
