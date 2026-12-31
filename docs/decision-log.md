@@ -1177,7 +1177,7 @@ The comparison of a correction with the first answer is written anew, and is the
 - A condition that no phrase asked for may go when no phrase has a word of it: then it was the model's own. One that is only numbers has no words to look for, and stays. A made-up value needs an open phrase with its words.
 - In doubt the correction is refused, and that includes some that are right: a misquoted phrase that comes back open and without a word in common, and a made-up value in one of two conditions with one id.
 
-The first run with the real model, on the same day, read fourteen briefs three times and needed no correction at all. This path is rare, so it is kept short: 298 lines of code, where the version with one rule for each finding had 402. The 42 answers of that run were put through the checks before and after this change, and every outcome and every warning is the same.
+The first run with the real model, on the same day, read fourteen briefs three times and needed no correction at all. This path is rare, so it is kept short: 312 lines of code, where the version with one rule for each finding had 402. The 42 answers of that run were put through the checks before and after this change, and every outcome and every warning is the same.
 
 The end of an offer is looked for in the brief, which goes further than the plan: it leaves the last day to the reader. Only a day that the brief does not have is told, not one that the offer leaves out. "Mart" was found in "Mardin", because a t can become a d in front of an ending. Only k and p are softened now, so "yoğurt" for "yoğurdu" is told without need. An amount in a phrase about the audience vouches for no offer any more: "en az 500 TL harcayan müşterilere indirim" offers no 500 TL.
 
