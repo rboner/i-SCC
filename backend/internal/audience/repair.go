@@ -239,11 +239,9 @@ func (p Phrase) sameWords(q Phrase) bool {
 	return slices.Equal(spell(p.Text).letters, spell(q.Text).letters)
 }
 
-// asksNothing says whether a phrase is about the audience and open, and so asks
-// for no condition. A person decides about it.
-func (p Phrase) asksNothing() bool {
-	return p.Role == RoleAudience && p.Verdict != Mapped && len(p.ConditionIDs) == 0
-}
+// asksNothing says whether a phrase is about the audience and open. A person
+// decides about it, and until then it asks for no condition.
+func (p Phrase) asksNothing() bool { return p.Role == RoleAudience && p.Verdict != Mapped }
 
 // asks returns the conditions that a phrase points to.
 func (p Phrase) asks(all []content) []content {
