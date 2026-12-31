@@ -112,16 +112,43 @@ func offers(text string) []string {
 // none: a channel, or an amount without a space.
 var noCode = regexp.MustCompile(`^(?:SMS|\d*(?:TL|TRY|L[İI]RA))$`)
 
+// added returns the words of a discount that a text does not have. Numbers, their
+// units and codes are compared elsewhere. A word with another ending is the same
+// word: "indirim" and "indirimli", "montlar" and "montlarda".
+func added(discount, text string) string {
+	apart := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && tidy(string(r)) != "'" }
+	has := strings.FieldsFunc(plain(text), apart)
+	values := offers(discount)
+	var out []string
+	for _, word := range strings.FieldsFunc(norm.NFC.String(discount), apart) {
+		w, _, _ := strings.Cut(plain(word), "'")
+		if w == "" || smallWords[w] || amountWords[w] || strings.ContainsFunc(w, unicode.IsDigit) || slices.ContainsFunc(values, func(v string) bool { return plain(v) == w }) {
+			continue
+		}
+		if !beginsIn(text, w) && !slices.ContainsFunc(has, func(h string) bool { return len([]rune(h)) > 2 && strings.HasPrefix(w, h) }) {
+			out = append(out, string([]rune(word)[:len([]rune(w))]))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+var amountWords = words("tl try lira liralık yüzde")
+
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
 // right after the word "kod". One that begins with a number needs three of them:
-// "2XL" is a size. "Kodu SMS ile gönderelim" has none.
+// "2XL" is a size. "Kodu SMS ile gönderelim" has none. With a number in it, a word
+// right after "kod" is one in small letters too: "kod: yaz20".
 func codes(text string) []string {
 	var out []string
 	announced := false
 	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' }) {
 		if w = strings.Trim(w, "-"); w == "" {
 			continue
+		}
+		written := w
+		if announced && strings.ContainsFunc(w, unicode.IsDigit) {
+			w = strings.ToUpper(w)
 		}
 		capitals, digits, other := 0, 0, 0
 		first := 0 // the capitals in front of the first digit
@@ -141,7 +168,7 @@ func codes(text string) []string {
 		}
 		switch {
 		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3) && !noCode.MatchString(w):
-			out = append(out, w)
+			out = append(out, written)
 			announced = false
 		default:
 			switch plain(w) {
@@ -161,6 +188,9 @@ var (
 	units = map[string]int64{"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
 	tens  = map[string]int64{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90, "yüz": 100}
 	spans = map[string]int64{"hafta": 7, "ay": 30, "yıl": 365, "sene": 365}
+	// "Ki" makes "the last month's" of a month: "geçen ayki", "son 3 aydakilere". What
+	// follows it is an ending of its own, so that "aykırı" is no month.
+	withKi = regexp.MustCompile(`^(.+?)ki(?:(?:ler|n).*)?$`)
 	// The endings a length of time can have, so that "ayakkabı" is no month.
 	endings = []string{"", "da", "de", "dır", "dir", "dan", "den", "lık", "lik", "ta", "te", "nda", "nde", "sında", "ında", "ın", "nın", "lardır", "lar"}
 )
@@ -260,6 +290,9 @@ func lookup(list map[string]int64, word string) (int64, bool) {
 }
 
 func span(word string) (int64, bool) {
+	if m := withKi.FindStringSubmatch(word); m != nil {
+		word = m[1]
+	}
 	for name, days := range spans {
 		if rest, ok := strings.CutPrefix(word, plain(name)); ok {
 			for _, ending := range endings {
