@@ -11,7 +11,7 @@ import (
 
 func TestACallItCannotMakeSenseOfIsAUsageError(t *testing.T) {
 	for _, args := range [][]string{
-		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"},
+		nil, {"serve"}, {"migrate", "now"}, {"provider", "now"}, {"worker", "now"},
 		{"outage"}, {"outage", "sms"}, {"outage", "sms", "soon"}, {"outage", "sms", "-1"},
 		{"outage", "push", "10"}, {"throttle", "sms", "10", "20"},
 	} {

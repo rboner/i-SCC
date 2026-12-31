@@ -7,16 +7,12 @@ package testbroker
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,82 +97,4 @@ func Dial(t *testing.T, amqpURL string) *amqp.Connection {
 		}
 	})
 	return conn
-}
-
-// Deaf puts a stand-in between a client and the broker at amqpURL. It passes
-// on what the broker says, and what the client says until it is made deaf:
-// from then on it reads nothing from the client, as a broker does that is
-// short of memory or disk. It returns the URL to connect to, the switch, and
-// a function that ends the stand-in and the connection through it, which also
-// ends a write of the client that waits.
-//
-// The switch works within a few hundredths of a second. A test waits that
-// long after it has set it.
-func Deaf(t *testing.T, amqpURL string) (address string, deaf *atomic.Bool, hangUp func()) {
-	t.Helper()
-	u, err := url.Parse(amqpURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	real := u.Host // of the broker; u gets the address of the stand-in below
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deaf = &atomic.Bool{}
-	closed := make(chan struct{})
-	var once sync.Once
-	hangUp = func() {
-		once.Do(func() {
-			close(closed)
-			_ = listener.Close()
-		})
-	}
-	t.Cleanup(hangUp)
-	go func() {
-		client, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		server, err := net.Dial("tcp", real)
-		if err != nil {
-			_ = client.Close()
-			return
-		}
-		go func() {
-			<-closed
-			_ = client.Close()
-			_ = server.Close()
-		}()
-		go func() { _, _ = io.Copy(client, server) }()
-		buf := make([]byte, 32<<10)
-		for {
-			if deaf.Load() {
-				select {
-				case <-closed:
-					return
-				case <-time.After(10 * time.Millisecond):
-				}
-				continue
-			}
-			// A read that does not wait for long, so that the switch is seen.
-			_ = client.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
-			n, err := client.Read(buf)
-			if n > 0 {
-				if _, err := server.Write(buf[:n]); err != nil {
-					return
-				}
-			}
-			// A read that only ran into its limit is tried again.
-			var timeout net.Error
-			if errors.As(err, &timeout) && timeout.Timeout() {
-				continue
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	u.Host = listener.Addr().String()
-	return u.String(), deaf, hangUp
 }

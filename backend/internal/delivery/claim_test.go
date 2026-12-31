@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,4 +145,59 @@ func TestTwoClaimsAtTheSameMoment(t *testing.T) {
 	whileHeld(t, conn,
 		func(tx pgx.Tx) { expect(context.Background(), tx, Claimed) },
 		func(ctx context.Context, db DB) { expect(ctx, db, Stale) })
+}
+
+// How much of a lease is left is asked of the wall clock: the worker
+// compares the end of its lease with the time of day, as the sweeper of
+// another worker does with the row. A time that Go has just read carries a
+// second clock, which stops while the machine sleeps and which shows in the
+// text of the time as "m=".
+func TestALeaseIsAMomentOnTheWallClock(t *testing.T) {
+	conn, campaign := open(t)
+	id := enqueue(t, conn, campaign, toPhone)[0]
+	// A day on, because the row of the test is due at a fixed moment of today;
+	// the second clock goes along.
+	now := time.Now().Add(24 * time.Hour)
+	if !strings.Contains(now.String(), " m=") {
+		t.Fatal("the time of this test carries no second clock, so the test shows nothing")
+	}
+	c := claim(t, conn, id, 1, now)
+	if c.Outcome != Claimed || strings.Contains(c.LeaseUntil.String(), " m=") || !c.LeaseUntil.Equal(now.Add(Lease)) {
+		t.Errorf("the claim: %s, with a lease until %v", c.Outcome, c.LeaseUntil)
+	}
+}
+
+// A look tells a stale message from one whose turn it is, without changing
+// the row, and agrees with what a claim would say.
+func TestALookAtAMessage(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	ids := enqueue(t, conn, campaign, toPhone, toMail)
+	look := func(what string, m Message, stale, missing bool) {
+		t.Helper()
+		gotStale, gotMissing, err := Look(ctx, conn, m)
+		if err != nil || gotStale != stale || gotMissing != missing {
+			t.Errorf("%s: stale %v, missing %v, %v; want stale %v, missing %v", what, gotStale, gotMissing, err, stale, missing)
+		}
+	}
+	first := Message{DeliveryID: ids[0], Channel: broker.SMS, AttemptNo: 1}
+	look("the next attempt of a queued row", first, false, false)
+	look("another attempt", Message{DeliveryID: ids[0], AttemptNo: 2}, true, false)
+	look("a row that does not exist", Message{DeliveryID: "00000000-0000-4000-8000-000000000000", AttemptNo: 1}, true, true)
+	look("an id that cannot be one", Message{DeliveryID: "'; drop table deliveries; --", AttemptNo: 1}, true, true)
+	if r := read(t, conn, ids[0]); r.state != Queued || r.token != nil {
+		t.Errorf("a look changed the row: %+v", r)
+	}
+
+	// A row in sending waits for no attempt, although the number is right.
+	c := claim(t, conn, ids[0], 1, t0)
+	look("a row that is claimed", first, true, false)
+	// A row that waits for its repeat is looked at like a queued one.
+	finish(t, conn, ids[0], c.Token, Result{Kind: Retryable, Error: "503"}, t0)
+	look("the old attempt of a row that waits for a repeat", first, true, false)
+	look("the repeat of a row that waits for it", Message{DeliveryID: ids[0], AttemptNo: 2}, false, false)
+	// A final state.
+	mail := claim(t, conn, ids[1], 1, t0)
+	finish(t, conn, ids[1], mail.Token, Result{Kind: Accepted}, t0)
+	look("a row that was sent", Message{DeliveryID: ids[1], AttemptNo: 1}, true, false)
 }

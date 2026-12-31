@@ -75,6 +75,33 @@ services:
         condition: service_completed_successfully
     restart: "no"
 
+  # Publishes the outbox and sends what the queues hold. Two of them run: the
+  # broker gives each queue to one, and the other takes over when that one
+  # goes. A worker that loses the broker or cannot go on ends, and is started
+  # again.
+  worker:
+    build: ./backend
+    pull_policy: build
+    command: ["worker"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+      AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+      PROVIDER_URL: http://provider:8080
+      # Calls a second for first attempts and for repeats, of each channel.
+      # Empty is the default: 65 and 20, for a provider that takes 100.
+      WORKER_SEND_RATE: ${WORKER_SEND_RATE:-}
+      WORKER_RETRY_RATE: ${WORKER_RETRY_RATE:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      provider:
+        condition: service_healthy
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+
   # The PostgreSQL of the mock provider: a server of its own, with a user that
   # no service of the application is given. The provider stands in for a
   # third party, and its record is what the sending code is checked against.

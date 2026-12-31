@@ -47,6 +47,32 @@ type Claim struct {
 
 var uuidForm = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
+// Reader is a pool, a connection or a transaction.
+type Reader interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Look says whether a message is stale, without a lock and without changing
+// anything: it asks for an attempt that is not the row's next one, or the
+// row is not waiting for an attempt, or there is no such row, and then
+// missing is set too. A worker looks before it takes its turn at the rate
+// limit, so that a stale message costs no turn. What Look says can be out of
+// date a moment later: the claim checks again, with the row locked.
+func Look(ctx context.Context, db Reader, m Message) (stale, missing bool, err error) {
+	if !uuidForm.MatchString(m.DeliveryID) {
+		return true, true, nil
+	}
+	var row candidate
+	err = db.QueryRow(ctx, "select state, attempt_no from deliveries where id = $1", m.DeliveryID).Scan(&row.state, &row.attemptNo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, true, nil
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("look at delivery %s: %w", m.DeliveryID, err)
+	}
+	return !row.waitsFor(m), false, nil
+}
+
 // ClaimDelivery is the only way into the state sending. It is one short
 // transaction in which nothing waits: it locks the row, checks that the
 // message asks for the row's next attempt, reads consent, the pause of the
@@ -158,7 +184,12 @@ func (c candidate) hasToWait(now time.Time) (Claim, bool) {
 
 // take gives the row to the worker until its lease runs out.
 func (c candidate) take(ctx context.Context, tx pgx.Tx, now time.Time) (Claim, error) {
-	claim := Claim{Outcome: Claimed, LeaseUntil: now.Add(Lease), Channel: c.channel, Address: c.address, Body: c.body}
+	claim := Claim{Outcome: Claimed, Channel: c.channel, Address: c.address, Body: c.body}
+	// A moment on the wall clock, like the one in the row, which a sweeper
+	// compares with its own clock. A time of Go also carries a reading of
+	// a clock that stands still while the machine sleeps, and a comparison
+	// would use that one: Round(0) takes it away.
+	claim.LeaseUntil = now.Add(Lease).Round(0)
 	if c.subject != nil {
 		claim.Subject = *c.subject
 	}
