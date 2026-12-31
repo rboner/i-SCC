@@ -128,6 +128,22 @@ it('shows a text while it arrives, why it is written again, and then the one of 
   expect(screen.queryByText(/ikinci denemede/)).not.toBeInTheDocument();
 });
 
+it.each([
+  ['came too late', { outcome: 'ready', current: false }, ['SMS çok uzun.'], /yeni metin kullanılmadı/],
+  ['is still wrong', { outcome: 'faulty', current: true }, ['SMS çok uzun.'], /bu hâliyle gönderilemez/],
+  ['was written once', { outcome: 'ready', current: true }, [], /Merhaba Ayşe/],
+])('does not say why a text was written twice when it %s', async (_, ended, reasons, says) => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  const { again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  if (reasons.length > 0) act(() => send('repair', { reasons }));
+  act(() => send('final', { subject: '', body: 'Merhaba', problems, ...ended }));
+  act(() => end());
+  again(withText(written({})));
+  expect(await screen.findByText(says)).toBeInTheDocument();
+  expect(screen.queryByText(/ikinci denemede/)).not.toBeInTheDocument();
+});
+
 it('asks before it writes over what a person wrote', async () => {
   show(withText(written({ origin: 'human', stale: true })));
   expect(screen.getByText(/başka bir kitle ya da teklif için yazıldı/)).toBeInTheDocument();
