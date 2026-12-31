@@ -218,95 +218,16 @@ func (r *reading) channelsAndTone() {
 func (r *reading) unknown() {
 	r.add(peopleWords, func(m []string) (found, bool) {
 		// "Değerli müşterilerimize" is about nobody else.
-		return somebody, saysWho(m[0])
+		return somebody, slices.ContainsFunc(strings.Fields(fold(m[0])), func(w string) bool { return !polite.MatchString(w) && !folk.MatchString(w) })
 	})
 	r.add(doingWords, func([]string) (found, bool) { return somebody, true })
 	r.add(fromThereWords, func([]string) (found, bool) { return somebody, true })
+	r.add(exceptWords, func([]string) (found, bool) { return somebody, true })
 	r.beside()
 }
 
 // somebody is a phrase about people that the mock does not know.
 var somebody = found{role: "audience", verdict: "unsupported", note: "Mock bu ifadeyi tanımıyor."}
-
-// saysWho says whether some words have more in them than small ones.
-func saysWho(words string) bool {
-	return slices.ContainsFunc(strings.Fields(words), func(w string) bool { return !small.MatchString(w) })
-}
-
-// beside is for the words right next to a phrase about the audience. Turkish
-// puts what narrows a group in front of it: "Samsun'daki" before "gold üyelere"
-// says who is meant, and so does "öğrencilere" behind "Bursa'daki". Without
-// them the rule would be for everybody around them. Also next to a phrase that
-// is asked about: when that one is dropped, the other is still there.
-func (r *reading) beside() {
-	known := slices.Clone(r.all)
-	slices.SortFunc(known, func(a, b found) int { return a.from - b.from })
-	for i, f := range known {
-		if f.role != "audience" {
-			continue
-		}
-		from, to := 0, len(r.brief)
-		if i > 0 {
-			from = known[i-1].to
-		}
-		if i+1 < len(known) {
-			to = known[i+1].from
-		}
-		front, text, behind := r.brief[from:f.from], r.brief[f.from:f.to], r.brief[f.to:to]
-
-		r.takeBeside(placeInFront, front, from)
-		r.takeBeside(townInFront, front, from)
-		r.takeBeside(joinedInFront, front, from)
-		if severalNames.MatchString(text) {
-			r.takeBeside(listedInFront, front, from)
-		}
-		if f.everyone || closed.MatchString(text) {
-			continue
-		}
-		r.takeBehind(wordsBehind.FindString(behind), f.to, i+1 < len(known) && known[i+1].role == "audience")
-	}
-}
-
-// takeBehind takes the people that a phrase waits for: up to the first word in
-// the plural, "üniversiteli öğrencilerimize", or one word, "esnafa". Between
-// two groups it takes all, "kadın" in "Bursa'daki kadın gold üyelere".
-func (r *reading) takeBehind(stretch string, from int, between bool) {
-	words := strings.Fields(stretch)
-	first := slices.IndexFunc(words, saysWho)
-	if first < 0 {
-		return
-	}
-	words = words[first:]
-	for !saysWho(words[len(words)-1]) {
-		words = words[:len(words)-1]
-	}
-	if !between {
-		last := slices.IndexFunc(words[:min(3, len(words))], inPlural.MatchString)
-		words = words[:max(last, 0)+1]
-	}
-	who := strings.Join(words, " ")
-	r.takeWords(from+strings.Index(stretch, " "+who)+1, len(who))
-}
-
-// takeBeside takes what the first group of a pattern matches in a stretch of
-// the brief that begins at from.
-func (r *reading) takeBeside(pattern *regexp.Regexp, stretch string, from int) {
-	at := pattern.FindStringSubmatchIndex(stretch)
-	if at == nil {
-		return
-	}
-	r.takeWords(from+at[2], at[3]-at[2])
-}
-
-// takeWords takes a stretch as somebody the mock does not know, unless a part
-// of it is taken.
-func (r *reading) takeWords(from, length int) {
-	f := somebody
-	f.from, f.to = from, from+length
-	if !slices.ContainsFunc(r.all, func(o found) bool { return f.from < o.to && o.from < f.to }) {
-		r.all = append(r.all, f)
-	}
-}
 
 // phrase is a phrase as the schema of the audience call has it.
 type phrase struct {
@@ -386,7 +307,7 @@ func days(n, unit string) *int {
 	if value == nil {
 		return nil
 	}
-	all := *value * map[string]int{"gün": 1, "hafta": 7, "ay": 30}[strings.ToLower(unit)]
+	all := *value * map[byte]int{'g': 1, 'h': 7, 'a': 30}[fold(unit)[0]]
 	return &all
 }
 

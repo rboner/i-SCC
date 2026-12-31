@@ -26,17 +26,20 @@ type Session struct {
 	Model Model
 	// Record gets every call, also one that failed.
 	Record func(Call)
-	// Again, when set, is told before a call is repeated: what was streamed
-	// so far is worth nothing.
-	Again func()
+	// Again, when set, is told before a call is repeated, with the code of what
+	// was wrong with the last one: what was streamed so far is worth nothing.
+	Again func(code string)
 
 	attempts int
 	repeated bool
 	room     int64 // the limit of the next answer, once one was cut off
 }
 
-// CutOff is the code of an answer that was longer than its limit.
-const CutOff = "cut_off"
+// Two of the codes: an answer that was longer than its limit, and none at all.
+const (
+	CutOff   = "cut_off"
+	NoAnswer = "no_answer"
+)
 
 // Ended is how a question ended that has no answer to read. The zero value
 // says that there was one.
@@ -76,7 +79,8 @@ func (s *Session) Ask(ctx context.Context, r Request, read func(text string) (co
 		var problem, code string
 		switch {
 		case err != nil:
-			done("no_answer")
+			code = NoAnswer
+			done(code)
 			if s.repeated || !worthRepeating(ctx, err) {
 				return Ended{}, err
 			}
@@ -110,7 +114,7 @@ func (s *Session) Ask(ctx context.Context, r Request, read func(text string) (co
 		}
 		s.repeated = true
 		if s.Again != nil {
-			s.Again()
+			s.Again(code)
 		}
 	}
 }

@@ -194,6 +194,7 @@ export interface Mode {
 }
 
 export interface Written {
+  version: number;
   outcome: 'ready' | 'faulty' | 'refused' | 'failed';
   current: boolean;
   subject: string;

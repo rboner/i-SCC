@@ -115,7 +115,7 @@ it('shows a text while it arrives, why it is written again, and then the one of 
   expect(await screen.findByText(/Yeniden yazılıyor\. SMS çok uzun\./)).toBeInTheDocument();
   // Of the first try nothing is left.
   expect(screen.queryByText('Merhaba uzun')).not.toBeInTheDocument();
-  act(() => send('final', { outcome: 'ready', current: true, subject: '', body: 'Merhaba', problems: [] }));
+  act(() => send('final', { version: 1, outcome: 'ready', current: true, subject: '', body: 'Merhaba', problems: [] }));
   act(() => end());
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   again(withText(written({ body: 'Merhaba {{first_name}}, kısa' })));
@@ -123,25 +123,49 @@ it('shows a text while it arrives, why it is written again, and then the one of 
   expect(screen.getByText(/Merhaba Ayşe, kısa/)).toBeInTheDocument();
   // The reason was there for a moment while it was written. It stays with the
   // text, and goes when another one is asked for.
-  expect(screen.getByText(/ikinci denemede yazıldı\. İlkinin sorunu: SMS çok uzun\./)).toBeInTheDocument();
+  expect(screen.getByText(/Bu metin yeniden yazıldı\. Nedeni: SMS çok uzun\./)).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
-  expect(screen.queryByText(/ikinci denemede/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/yeniden yazıldı/)).not.toBeInTheDocument();
 });
 
 it.each([
-  ['came too late', { outcome: 'ready', current: false }, ['SMS çok uzun.'], /yeni metin kullanılmadı/],
+  ['came too late', { version: 2, outcome: 'ready', current: false }, ['SMS çok uzun.'], /yeni metin kullanılmadı/],
   ['is still wrong', { outcome: 'faulty', current: true }, ['SMS çok uzun.'], /bu hâliyle gönderilemez/],
   ['was written once', { outcome: 'ready', current: true }, [], /Merhaba Ayşe/],
-])('does not say why a text was written twice when it %s', async (_, ended, reasons, says) => {
+])('does not say why a text was written again when it %s', async (_, ended, reasons, says) => {
   const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
   const { again } = show(withText(null));
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
   if (reasons.length > 0) act(() => send('repair', { reasons }));
-  act(() => send('final', { subject: '', body: 'Merhaba', problems, ...ended }));
+  act(() => send('final', { version: 1, subject: '', body: 'Merhaba', problems, ...ended }));
   act(() => end());
   again(withText(written({})));
   expect(await screen.findByText(says)).toBeInTheDocument();
-  expect(screen.queryByText(/ikinci denemede/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/yeniden yazıldı/)).not.toBeInTheDocument();
+});
+
+/** Has a text written that comes after some repairs, and shows it. */
+const rewritten = async (...repairs: string[]) => {
+  const { again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  repairs.forEach((why) => act(() => send('repair', { reasons: [why] })));
+  act(() => send('final', { version: 1, outcome: 'ready', current: true, subject: '', body: 'Merhaba', problems: [] }));
+  act(() => end());
+  again(withText(written({ version: 1 })));
+  expect(await screen.findByText(/yeniden yazıldı/)).toBeInTheDocument();
+  return again;
+};
+
+it('does not say it of a text that another page has saved since', async () => {
+  const again = await rewritten('SMS çok uzun.');
+  again(withText(written({ version: 2, origin: 'human', body: 'Elle yazıldı' })));
+  expect(screen.getByText('sizin metniniz')).toBeInTheDocument();
+  expect(screen.queryByText(/yeniden yazıldı/)).not.toBeInTheDocument();
+});
+
+it('says every reason, when there was more than one', async () => {
+  await rewritten('SMS çok uzun.', 'Cevap yarım kaldı.');
+  expect(screen.getByText(/Nedeni: SMS çok uzun\. Cevap yarım kaldı\./)).toBeInTheDocument();
 });
 
 it('asks before it writes over what a person wrote', async () => {
@@ -267,7 +291,9 @@ it('says that a text came too late, after the change that it was too late for', 
   const { onChange, again } = show(withText(null));
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
   again({ ...withText(null), version: 3 });
-  act(() => send('final', { outcome: 'ready', current: false, subject: '', body: 'Merhaba', problems: [] }));
+  act(() =>
+    send('final', { version: 1, outcome: 'ready', current: false, subject: '', body: 'Merhaba', problems: [] }),
+  );
   act(() => end());
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
@@ -306,7 +332,7 @@ it('forgets the problems of a text once the audience is another one', async () =
   const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
   const { onChange, again } = show(withText(null));
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
-  act(() => send('final', { outcome: 'faulty', current: true, subject: '', body: 'eski', problems }));
+  act(() => send('final', { version: 1, outcome: 'faulty', current: true, subject: '', body: 'eski', problems }));
   act(() => end());
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   const failed = written({ status: 'failed', body: 'eski', problems });

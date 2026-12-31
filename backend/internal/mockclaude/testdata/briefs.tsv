@@ -1,0 +1,183 @@
+# Briefs by three agents who had read the README's list of words and not the code, with the answer of a careful reader.
+# stop: a word says who is meant and is not known. go: every word about the audience is known.
+# missed and needless: the mock gets these wrong, and the README says how. A mock that gets one right has to change its line.
+go	İSTANBUL'DA YAŞAYAN MÜŞTERİLERE KIŞ BOTLARINDA %20 İNDİRİMİ DUYURALIM. SMS
+go	son 3 ayda hiç alışveriş yapmayan gold uyelere %15 indirim, kod GERI15, son gün 20 ocak
+go	Değerli müşterilerimizin yeni yılını kutlayalım. Bütün müşterilere e-posta, samimi bir dille.
+go	sepetini doldurup almayan müşterilere hatırlatma yapalım  50 TL indirim verelim
+go	Bursa ve Eskişehirdeki platin üyelere online mağazamızın yeni yüzünü tanıtalım
+go	65 yaş üstü müşterilere bayram tebriği, e-posta ile
+go	HERKESE DUYURU  SİTEMİZ YENİLENDİ  KARGO BU HAFTA BEDAVA
+go	Son 30 günde en az 3 kez alışveriş yapanlara teşekkür edelim, 100 TL indirim, kod TESEKKUR100
+go	Kayseri’dekiler hariç herkese sms at yaz indirimi başladı %30
+go	gümüş ya da altın üyelere kahve makinelerinde %10 indirim, son gün 5 Şubat
+go	En az 5000 TL harcayan müşterilere küçük bir jest yapalım: 250 TL indirim, kod HEDIYE250
+go	son 2 haftada siteye giren ama alışveriş yapmayan müşterilere %5 indirim
+go	antalya adana ve konyadaki müşterilere klima kampanyasını duyur, sıcaklar geliyor malum
+go	25 yaş altı müşterilerimize okula dönüş kampanyası, sırt çantalarında %25 indirim, e-posta
+go	platin olmayan üyelere 75 TL indirim, kod YUKSEL75
+go	Merhaba arkadaşlar, İzmir'deki 40 yaşından büyük müşterilerimize zeytinyağı kampanyamızı anlatan bir SMS hazırlar mısınız
+go	10000 TL'den fazla harcayan Konya'daki müşterilere halı kampanyasını haber verelim
+go	SEPETİNE ÜRÜN EKLEYİP ALIŞVERİŞ YAPMAYAN MÜŞTERİLERE %10 İNDİRİM. KOD SEPET10. SON GÜN 31 OCAK
+go	son 6 ayda sitemizi ziyaret etmeyen müşterileri geri kazanalım, samimi bir dille yazın, %20 indirim
+go	Ankara dışındaki gold üyelere Black Friday öncesi e-posta: fırsatlar bir gün önce başlıyor
+go	Anneler günü yaklaşıyor. 30 yaş üstü müşterilere parfümlerde %15 indirim
+needless	hiç alışveriş yapmayan müşterilere cesaret verelim, 50 TL indirim, kod ILK50
+go	depoda çok fazla mont kaldı onları eritmemiz lazım. gaziantep ve kayserideki müşterilere %40 indirim sms
+go	En fazla 22 yaşında olan müşterilere kulaklıklarda 30 TL indirim; kod MUZIK30
+go	Öğretmenler Günü kutlu olsun! Bütün müşterilere kırtasiyede %20 indirim, son gün 24 Kasım
+go	kadikoy magazamiz cumartesi aciliyor istanbuldaki altin uyelere haber verelim
+go	Taze Rize çayı geldi, Ankara’daki müşterilere e-posta ile duyuralım
+go	kadın çantalarında %35 indirim var, son 1 haftada siteye giren 35 yaşından küçük müşterilere yazalım
+go	Sepetinde ürün bırakan herkese nazikçe hatırlatalım, stoklar tükeniyor
+go	KOD BAHAR25 İLE %25 İNDİRİM, BAHÇE MOBİLYALARI, ADANA HARİÇ BÜTÜN MÜŞTERİLER, E-POSTA
+stop	Trabzon'daki müşterilere yağmurluklarda %20 indirim, SMS
+stop	ogrencilere okul acilisi icin %15 indirim kod OKUL15
+stop	8 MART İÇİN KADINLARA ÖZEL MESAJ. E-POSTA, SAMİMİ BİR DİLLE
+stop	Ege bölgesindeki gold üyelere zeytin hasadı kampanyası, %10 indirim
+stop	sadık müşterilerimize teşekkür edelim  100 TL indirim kod VEFA100
+stop	Geçen hafta kayıt olanlara hoş geldin e-postası gönderelim, 40 TL indirim
+stop	bültenimize abone olan platin üyelere yeni koleksiyonu tanıtalım
+stop	istanbul beşiktaşta oturan müşterilere hafta sonu etkinliğini duyur
+stop	Bu ay doğum günü olan müşterilere 75 TL indirim, kod DOGUM75
+stop	Almanya’da yaşayan müşterilere yeni kargo ücretlerini e-posta ile haber verelim
+stop	IPHONE KULLANAN MÜŞTERİLERE KILIFLARDA %30 İNDİRİM
+stop	mobil uygulamamızı indiren 30 yaş altı müşterilere %10 indirim
+stop	emekli müşterilerimize maaş haftasında %12 indirim yapalım sms
+stop	Kedisi olan müşterilere mama kampanyası, son gün 15 Mart
+stop	Evli çiftlere sevgililer günü için 200 TL indirim
+stop	son 3 ayda ayakkabı alan müşterilere bakım spreyi önerelim
+stop	ÇOCUKLU AİLELERE OYUNCAKLARDA %25 İNDİRİM, SON GÜN 23 NİSAN
+stop	Karadenizde yaşayan 50 yaş üstü müşterilere fındık kampanyası
+stop	kredi kartıyla ödeyen müşterilere taksit fırsatını anlatalım
+stop	Geçen yılki çekilişe katılan herkese bu yılki çekilişi haber verelim, SMS
+stop	Mersin ve Adana'da yaşayan müşterilere klima bakımında %20 indirim
+stop	Bütün müşterilere e-posta gönderelim ama ürün iade edenler hariç
+stop	van ve diyarbakırdaki erkek müşterilere takım elbisede %20 indirim
+stop	VIP müşterilere özel gece davetiyesi yollayalım, e-posta, kısa olsun
+stop	en çok harcayan ilk 100 müşteriye sürpriz hediye, kod SURPRIZ
+stop	DOKTOR VE HEMŞİRELERE 14 MART İÇİN %20 İNDİRİM
+missed	Eskişehir'de okuyan üniversitelilere kahvede %30 indirim, samimi bir dille
+stop	arkadaşını davet eden gümüş üyelere 50 TL indirim
+stop	Son 2 ayda ürünlere yorum yazan müşterilere teşekkür mesajı
+stop	herkese sms atalım, çalışanlarımız hariç. kışlıklarda %50 indirim
+go	Yaz geldi, havalar ısındı! Antalya'da yaşayan müşterilere yeni plaj koleksiyonunu tanıtalım.
+go	Gold üyelere kargo bedava, samimi bir dille SMS atalım.
+go	Sizi özledik demek istiyoruz: son 3 ayda hiç alışveriş yapmayan müşterilere %15 indirim verelim.
+go	Kış indirimi başladı. Konya ve Kayseri'deki müşterilerimize kaban ve botları duyuralım, son gün 10 Ocak.
+go	Cumhuriyet Bayramı yaklaşıyor. Bütün müşterilere kısa bir tebrik mesajı gönderelim, satış yapmaya çalışmayalım.
+go	Kadıköy'de üç katlı yeni bir mağaza açıyoruz. İstanbul'da yaşayan müşterilere açılış haberini verelim.
+go	30 yaş altı müşterilere yeni spor ayakkabı serisini tanıtalım, kod GENC20.
+go	Değerli platin üyelerimize yıl boyunca yanımızda oldukları için teşekkür edelim ve küçük bir hediye sunalım.
+go	Yeni sezon ürünleri cuma günü geliyor. Son 6 ayda en az 3 kez alışveriş yapan müşterilere erken erişim verelim, herkesten önce görsünler.
+go	Anneler Günü yaklaşıyor. İzmir'deki müşterilerimize hediye önerilerimizi e-posta ile gönderelim.
+go	Depoda kışlık montlar elimizde kaldı, eritmemiz lazım. Eskişehir ve Ankara'da yaşayan müşterilere duyuralım.
+go	Geçen günlerdeki yavaşlık canımızı sıktı. Son 1 haftada siteye giren müşterilerden özür dileyelim.
+go	En az 5000 TL harcayan müşterilere hediye paketleme hizmetimizi anlatalım.
+go	Gaziantep dışındaki müşterilere fıstıklı lezzet kutumuzu tanıtalım, ağızları sulansın.
+go	Okullar açılıyor! Adana'daki müşterilere kırtasiye ve çanta fırsatlarını hatırlatalım.
+go	Gümüş ya da altın üyelere her kahve makinesinin yanında bir fincan seti hediye edelim.
+go	Son 2 haftada sitemizi ziyaret eden müşterilere yeni aramayı ve sadeleşen ödeme sayfasını anlatalım.
+go	50 yaş üstü müşterilere ortopedik yastık ve yatak serimizi tanıtalım, metin sade ve anlaşılır olsun.
+go	Sevgililer Günü için 100 TL indirim yapıyoruz, herkes duysun!
+go	Mağazamız taşındı, yeni adresimiz Çankaya'da. Ankara'da yaşayan müşterilere adresi SMS ile bildirelim.
+go	Sepetini doldurup almayan müşterilere bugün bitmeden ücretsiz kargo teklif edelim.
+go	Kargo süremiz artık iki gün. Bu güzel haberi İstanbul hariç bütün müşterilere verelim.
+go	El dokuması halılarda sezon sonu geldi. Kayseri'de yaşayan gold üyelere bu fırsatı ilk biz duyuralım.
+go	Ramazan Bayramı öncesi standard üyelere çikolata ve lokum kutularını tanıtalım, mesaj içten bir bayram dileğiyle bitsin.
+go	Pazar gecesi teknik bakım nedeniyle site kapalı olacak, bütün müşterilere haber verelim.
+needless	Aklınız onda mı kaldı? Son 30 günde sepetine ürün ekleyip alışveriş yapmayan müşterilere bu soruyla başlayan bir e-posta yazalım.
+go	Karadeniz yaylalarından gelen taze balımız raflarda! Bursa ve Eskişehir'deki müşterilere tanıtalım.
+go	En fazla 25 yaşında olan müşterilere küçük odalara sığan katlanır masaları gösterelim.
+go	Platin olmayan üyelere bir üst seviyeye nasıl çıkacaklarını adım adım anlatalım.
+go	Çocuk kitaplarında bahar şenliği başladı. Son 2 ayda alışveriş yapan müşterilere müjdeyi verelim.
+stop	Bodrum'da yaşayan müşterilere yazlık perde koleksiyonumuzu tanıtalım.
+stop	Yeni ders yılı başlarken öğrencilere sırt çantalarında %20 indirim verelim.
+stop	Karadeniz Bölgesi'ndeki müşterilere yağmurluk ve bot kampanyasını duyuralım.
+stop	8 Mart yaklaşıyor. Kadın müşterilerimize çiçek ve el yazısı kartla küçük bir sürpriz yapalım.
+stop	Gold üyelerimizden doğum günü bu ay olanlara pasta kuponu gönderelim.
+stop	Yeni üye olan müşterilere hoş geldin mesajı gönderelim, kod MERHABA10.
+stop	Hafta içi kahvaltı servisimiz başladı, İzmir'de yaşayan emeklilere anlatalım.
+stop	Yılbaşı geliyor, sadık müşterilerimize küçük bir hediye gönderelim.
+stop	Mobil uygulamamızı indiren müşterilere ücretsiz kargo sunalım.
+stop	Trabzon ve Ankara'daki müşterilere yeni fındık ezmemizi tanıtalım.
+stop	Mama stokları yenilendi! Kedi sahiplerine hemen haber verelim.
+stop	Yurt dışına gönderim başladı, Almanya'daki müşterilerimize e-posta ile duyuralım.
+stop	Son 3 ayda ayakkabı satın alan müşterilere bakım spreyi önerelim.
+stop	Bültenimize abone olanlara yeni koleksiyonun kapılarını aralayalım.
+stop	24 Kasım için öğretmen müşterilerimize kitaplarda 100 TL indirim yapalım.
+stop	İstanbul'un Anadolu yakasında oturan müşterilere aynı gün teslimatı anlatalım.
+stop	Zeytin hasadı şenliğimiz başlıyor. Ege'deki gümüş üyelere davetiye gönderelim.
+stop	Yeni evlenen çiftlere beyaz eşya paketimizi e-posta ile tanıtalım.
+missed	Geçen yıl Kara Cuma'da alışveriş yapan müşterilere bu yılki fırsatları erkenden gösterelim.
+stop	Mersin'de yeni mağaza açıyoruz! Mersinli müşterilerimizi cumartesi günkü açılışa davet edelim.
+stop	Termal içlik ve eldivenlerde stoklar yenilendi. Duyuruyu Erzurum'dakilere yapalım.
+stop	Perşembe akşamı bir davet gecemiz var, VIP müşterilerimize SMS gönderelim.
+stop	30 yaş üstü erkek müşterilere tıraş setlerini tanıtalım, son gün 15 Haziran.
+stop	Bizi Instagram'dan takip eden müşterilere çekiliş haberini verelim.
+stop	Arkadaşını davet eden üyelere teşekkür edip 75 TL indirim verelim.
+stop	Yoğun kar yağışı işlerimizi aksattı. Siparişi geciken müşterilerden özür dileyelim ve kargoyu bizden yapalım.
+stop	Sömestir tatili kapıda, çocuklu ailelere kutu oyunlarımızı önerelim.
+stop	Yıl sonu hediye sepetlerimiz hazır. Kurumsal müşterilere samimi bir dille tanıtalım.
+stop	Son 2 haftada sitemizde kamp çadırlarına bakan müşterilere uyku tulumlarını da gösterelim.
+stop	Bursa hariç Marmara'daki müşterilere yeni teslimat noktalarımızı duyuralım.
+go	Konya, Kayseri ve Eskişehir'deki müşterilere SMS ile %15 indirimimizi duyuralım.
+go	Gümüş, altın ve platin üyelere e-posta gönderelim, kış koleksiyonumuz geldi.
+go	İstanbul dışındaki gold üyelere 100 TL indirim verelim, kod GOLD100.
+go	Anneler Günü yaklaşıyor. Değerli müşterilerimizden Bursa'da yaşayanlara %10 indirim yapalım.
+go	Adana ve Gaziantep'tekiler hariç bütün müşterilere bahar indirimini haber ver.
+go	Platin olmayan üyelere kısa bir SMS at: üst seviyeye geçmenin avantajlarını anlat.
+go	Son 3 ayda hiç alışveriş yapmayan Ankara'daki müşterilere yazalım, onları özledik. %20 indirim olsun.
+go	İzmir'de yaşayıp sepetini doldurup almayan müşterilere küçük bir hatırlatma yapalım, samimi bir dille.
+go	Yaşlılar Haftası dolayısıyla 65 yaş üstü müşterilere 75 TL indirim tanımlayalım.
+go	En az 5000 TL harcayan gold ve platinum üyelere özel %25 indirim, son gün 10 Ocak.
+go	Antalya'da yaşayan, 30 yaşından küçük müşterilere yaz konserlerimizi anlatan bir e-posta hazırla.
+go	Öğretmenler Günü sebebiyle herkese %20 indirim, kod OGRETMEN20.
+go	Son 2 haftada siteye giren ama satın almayan standard üyelere kargo bedava mesajı gitsin.
+go	8 Mart Dünya Kadınlar Günü'nde Eskişehir ve Bursa'daki müşterilere çiçek hediyemizi SMS ile duyur.
+go	Öğrenci çantalarında %30 indirim başladı, Kayseri'deki silver üyelere bildirelim.
+go	Kadıköy mağazamız yenilendi! İstanbul'daki müşterilere açılış davetini e-posta ile iletelim.
+go	Karadeniz fındığı yeniden stokta. Ankara ve Konya'da yaşayan müşterilere haber uçuralım.
+go	Bebek bezinde 50 TL indirim var, bütün müşterilere duyur lütfen.
+go	Son 6 ayda en az 4 kez alışveriş yapan altın üyelere içten bir teşekkür mesajı yazalım.
+go	Gaziantep'te yaşayan ve 1000 TL'den fazla harcayan müşterilere baklava kampanyamızı anlat.
+go	İzmir dışındaki, 40 yaş altı platinum üyelere yeni sezon ayakkabıları tanıtalım.
+go	19 Mayıs Gençlik Bayramı için en fazla 25 yaşında olan müşterilere %19 indirim.
+go	Sepetine ürün ekleyip alışveriş yapmayan gümüş ya da standard üyelere bugün SMS atılsın, stoklar bitiyor.
+go	Kampanyadan yalnızca son 10 günde sitemizi ziyaret eden Adana'daki müşteriler yararlansın: 150 TL indirim.
+go	Merhaba, Konya'dakilere ve Kayseri'dekilere kargo gecikmesi için bir özür mesajı geçelim.
+go	Ramazan öncesi 500 TL'den az harcayan müşterilere gıda kolilerimizi hatırlat, kod KOLI10.
+needless	Adana, Antalya, Gaziantep: bu üç şehirdeki gümüş üyelere klima bakım hizmetimizi e-posta ile tanıt.
+go	Altın üyelere sadakat programımızdaki yenilikleri anlatan bir e-posta yazar mısın?
+go	İstanbul, Ankara ve İzmir hariç, 18 yaş üstü müşterilere tiyatro bileti çekilişimizi duyuralım.
+go	Esnaf lokantası menümüz çıktı, 50 yaşından büyük ve Eskişehir'de oturan müşterilere SMS ile söyleyelim.
+stop	İstanbul, Trabzon ve Ankara'daki müşterilere %15 indirim SMS'i gönder.
+stop	Gold, platin ve bronz üyelere yılbaşı hediyemizi duyuralım.
+stop	Mersin ve Adana'da yaşayan müşterilere portakal şenliğimizi anlat.
+stop	Kadıköy'deki müşterilere aynı gün teslimatı e-posta ile haber verelim.
+stop	Ege Bölgesi'ndeki platin üyelere zeytinyağında %20 indirim.
+stop	Ankara'daki öğrencilere okula dönüş için 100 TL indirim verelim.
+stop	Emekliler hariç bütün müşterilere fiyat güncellemesini bildir.
+stop	Samsun dışındaki müşterilere mağaza açılışlarımızı e-posta ile duyur.
+stop	Son 3 ayda alışveriş yapan annelere bebek arabalarında %25 indirim.
+stop	Esnaf müşterilerimize toptan alım fırsatlarını SMS ile geçelim.
+stop	30 yaş üstü kadınlara cilt bakım setimizi tanıtan bir e-posta hazırla.
+stop	Sadık müşterilerimize teşekkür edelim, %10 indirim tanımla.
+stop	Yeni üyelere hoş geldin mesajı atalım, kod MERHABA15.
+stop	Aktif gold üyelere erken erişim daveti yolla.
+missed	Konya'dakilere ve çiftçilere sulama ekipmanı kampanyamızı duyur.
+stop	Bursa'nın Nilüfer ilçesinde oturan müşterilere yeni şubemizi haber verelim.
+stop	İstanbul Avrupa Yakası'nda yaşayan silver üyelere ücretsiz kurulum mesajı gitsin.
+stop	Almanya'da yaşayan müşterilere yurt dışı kargo ücretlerini e-posta ile açıkla.
+stop	Sepetinde ürün bırakan erkek müşterilere tıraş setinde 60 TL indirim önerelim.
+stop	Platinum üyelerden bu ay doğum günü olanlara sürpriz bir SMS hazırlayalım.
+stop	En az 2000 TL harcayan öğretmenlere kırtasiyede %30 indirim, son gün 24 Kasım.
+stop	Diyarbakır, Gaziantep ve Şanlıurfa'daki altın üyelere isot sezonunu duyur.
+missed	Gümüş üyelere ve çocuklu ailelere karne hediyesi kampanyamızı anlatalım.
+stop	Mobil uygulamamızı kullanan Antalya'daki müşterilere anlık indirimleri bildirelim.
+stop	Son 6 ayda bizden ayakkabı satın alan müşterilere bakım spreyi önerelim.
+stop	Doğu Anadolu'dakiler hariç herkese yarın teslimat sözü veren bir SMS at.
+stop	18 yaş üstü üniversite öğrencilerine laptoplarda 1500 TL indirim.
+stop	Kayseri'deki VIP müşterilere özel davet mektubumuzu e-posta ile ulaştır.
+stop	Evinde kedi besleyen müşterilere yeni mama serimizi samimi bir dille tanıtalım.
+stop	Geçen siparişini iade eden standard üyelere özür dileyip 80 TL indirim teklif edelim.

@@ -3,6 +3,7 @@ package mockclaude_test
 import (
 	"context"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -194,6 +195,20 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		"Gold üye olan öğretmenlere %10 indirim.":                  "olan öğretmenlere",
 		"Son 30 günde alışveriş yapan esnafa %10 indirim.":         "esnafa",
 		"İzmir'deki mağazamızın açılışını gold üyelere duyuralım.": "mağazamızın açılışını",
+		// As people type them.
+		"SAMSUN'DAKİ GOLD ÜYELERE %10 indirim":               "SAMSUN'DAKİ",
+		"samsunlu gold üyelere %10 indirim":                  "samsunlu",
+		"diyarbakır ve izmir'deki müşterilere %10 indirim":   "diyarbakır",
+		"Ege Bölgesi'ndeki gold üyelere %10 indirim.":        "Ege Bölgesi'ndeki",
+		"Samsun'da oturan gold üyelere %10 indirim":          "Samsun'da oturan",
+		"Diyarbakır'da ve İzmir'de yaşayan müşterilere":      "Diyarbakır'da",
+		"Mersin ve Adana'da yaşayan müşterilere":             "Mersin",
+		"Bursa'daki özel müşterilere %10 indirim.":           "özel müşterilere",
+		"Mobil uygulamamızı indiren 30 yaş altı müşterilere": "Mobil uygulamamızı indiren",
+		"Herkese yazalım, çalışanlarımız hariç.":             "çalışanlarımız hariç",
+		// The window belongs to the verb, and the verb is about shoes.
+		"Son 3 ayda ayakkabı satın alan müşterilere": "Son 3 ayda ayakkabı",
+		"Son 7 günde sepetini terk eden müşterilere": "Son 7 günde sepetini terk eden müşterilere",
 		// The spending is not read, so the rule would be about the age alone.
 		"30 yaş ve üzeri, toplam harcaması en az 10.000 TL olan müşterilere sadece e-posta ile yazalım.": "olan müşterilere",
 	} {
@@ -202,6 +217,30 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		if err != nil || result.Outcome != audience.NeedsDecision || len(open) != 1 || open[0].Text != want || open[0].Verdict != audience.Unsupported {
 			t.Errorf("%q: %s, %+v, %v; want %q unsupported", brief, result.Outcome, open, err, want)
 		}
+	}
+}
+
+// The two lists above are by whoever wrote the rule. This one is by others.
+func TestTheBriefsOfOthers(t *testing.T) {
+	file, err := os.ReadFile("testdata/briefs.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for line := range strings.Lines(string(file)) {
+		kind, brief, found := strings.Cut(strings.TrimSpace(line), "\t")
+		if !found {
+			continue
+		}
+		count++
+		goesOn, known := map[string]bool{"stop": false, "needless": false, "go": true, "missed": true}[kind]
+		result, _, err := read(t, brief)
+		if err != nil || !known || (result.Outcome == audience.Ready) != goesOn {
+			t.Errorf("%s: %q: %s, %+v, %v", kind, brief, result.Outcome, audience.Open(result.Reading.Phrases, result.Reading.Segment), err)
+		}
+	}
+	if count != 180 {
+		t.Errorf("%d briefs were read, want 180", count)
 	}
 }
 
@@ -245,6 +284,16 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Gold ve platin üyelere teşekkür edelim, Kadıköy'deki mağazamız açıldı.",
 		"Bütün müşterilere yeni ürünleri tanıtalım.",
 		"Herkese yeni ürünlerimizi tanıtalım.",
+		"BURSA'DAKİ MÜŞTERİLERE %10 indirim.",
+		"BURSA'DAKİ  MÜŞTERİLERE %10 indirim.",
+		"bursadaki uyelere %10 indirim",
+		"Kayseri dışındaki müşterilere kargo bedava.",
+		"İstanbul için yeni sezon ürünlerini tanıtalım.",
+		"Değerli gold üyelerimize %10 indirim.",
+		"Merhaba, Bursa ve İzmir'deki müşterilere %10 indirim.",
+		"30 yaş üstüne kargo bedava",
+		"Gold'a özel kampanya",
+		"Kadıköy'deki mağazamızda gold üyelere %10 indirim",
 		"İstanbul için, kuralı elle yazılan bir kampanya",
 		"Son 30 günde alışveriş yapan herkese %10 indirim.",
 		"Gold ve platin üyelere, Konya'dakiler hariç, %10 indirim.",

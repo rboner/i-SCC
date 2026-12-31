@@ -40,7 +40,11 @@ const at = (path: string) =>
 
 it('lists the campaigns, and says when it is not Claude who answers', async () => {
   at('/');
-  expect(await screen.findByRole('link', { name: "Konya'dakilere" })).toHaveAttribute('href', '/kampanya/4');
+  const link = await screen.findByRole('link', { name: "Konya'dakilere" });
+  expect(link).toHaveAttribute('href', '/kampanya/4');
+  // One long brief must not hide the others. That it is three lines, and that
+  // a phone can read them, is nothing a test without a layout can see.
+  expect(link).toHaveStyle({ overflow: 'hidden', minWidth: '220px' });
   expect(screen.getByRole('cell', { name: '1.240' })).toBeInTheDocument();
   expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
 });

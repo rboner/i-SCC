@@ -24,7 +24,10 @@ import { count, day, EXAMPLES, STATUS, tooLong } from '../words';
 const LISTED = 100;
 
 // The whole brief is a click away, and one long brief must not hide the others.
+// A word may be cut anywhere, so on a phone nothing but the width holds the
+// column open.
 const THREE_LINES = {
+  minWidth: 220,
   display: '-webkit-box',
   WebkitBoxOrient: 'vertical',
   WebkitLineClamp: 3,

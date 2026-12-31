@@ -212,11 +212,20 @@ func TestTheNamesAreMeasuredAndNotTold(t *testing.T) {
 func TestAnAnswerThatBreaksOffWhileItIsShown(t *testing.T) {
 	broken := says(t, fine)
 	broken.CutAfter = 3
-	result, s, _, err := write(t, anSMS, nil, broken, says(t, fine))
-	if err != nil || result.Outcome != Ready || s.text("body") != fine["body"] || !slices.ContainsFunc(s.events, func(e Event) bool {
-		return e.Kind == Repair && slices.Equal(e.Reasons, []string{"Cevap yarım kaldı."})
-	}) {
-		t.Errorf("%+v, shown %q, %v", result, s.text("body"), err)
+	// The page keeps the reason next to the text, so it has to be the right one.
+	for why, first := range map[string]mockclaude.Reply{
+		"Claude'dan tam bir cevap gelmedi.": broken,
+		"Cevap yarım kaldı.":                {Text: `{"body":"Mer`, StopReason: llm.MaxTokens},
+		"Cevap beklenen biçimde gelmedi.":   {StopReason: llm.SchemaFailed},
+	} {
+		result, s, _, err := write(t, anSMS, nil, first, says(t, fine))
+		var reasons []string
+		for _, e := range s.events {
+			reasons = append(reasons, e.Reasons...)
+		}
+		if err != nil || result.Outcome != Ready || s.text("body") != fine["body"] || !slices.Equal(reasons, []string{why}) {
+			t.Errorf("%q: %+v, shown %q for %q, %v", why, result, s.text("body"), reasons, err)
+		}
 	}
 	cut := mockclaude.Reply{Text: `{"body":"Mer`, StopReason: llm.MaxTokens}
 	if result, _, asked, err := write(t, anSMS, nil, cut, cut); err != nil || result.Outcome != Failed || result.Reason == "" || asked[1].MaxTokens != 2*asked[0].MaxTokens {
