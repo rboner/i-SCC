@@ -1152,6 +1152,10 @@ The first run of that said that all were caught. It was the test of the version 
 
 The agent taught the mock to ask about the words next to an audience, and measured it with 74 briefs. None went wrong that had been right before, and it said so. 60 of the 74 were its own, written after the rule. The reviewers needed a few minutes to find briefs that broke it in both directions: capitals, small letters, "oturan" in the place of "yaşayan", "özel müşterilere", "değerli". This log has the same mistake from the day before: a rule for people that was tried with twenty sentences of its author. Rule: a rule about language is measured with sentences by somebody who has not seen it, and a part of them is not looked at until the end.
 
+### 2026-12-31 The agent told three reviewers that a check had passed that had failed
+
+`make check` had ended, and the agent read its result in the same step in which it started the reviewers, with "check: PASSED" written into their packet beforehand. The check had failed, on a finding of the linter. What had said "exit code 0" was the script around the check and not the check. The three reviewers were stopped before they answered, the finding was fixed, and they were started again after the check. "Reviewers were started before the check had ended" above is the same mistake a day earlier. Rule: the lines of the check in a packet are copied from its output, so there is nothing to write before it has been read; and a script around a check ends with the result of the check.
+
 ### 2026-12-31 The agent marked a review comment as resolved with a finding in it unanswered
 
 An AI review of #16 asked for a test of a result that is written and whose answer from the database is lost. The agent answered other findings, marked the whole comment as resolved, and neither wrote that test nor said why not. Two reviews of #16 asked for a test of a claim that finds its row taken after a look that did not; the agent wrote it in #24 and once more in #33, and #16 stayed without one.

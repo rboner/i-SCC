@@ -169,7 +169,7 @@ func (r *reading) joined(words []word, at int, list bool) {
 	for free(words, end-1) && joins.MatchString(words[end-1].is) {
 		end--
 	}
-	if end == at && !(list && words[at].after == ",") {
+	if end == at && (!list || words[at].after != ",") {
 		return
 	}
 	from := end
