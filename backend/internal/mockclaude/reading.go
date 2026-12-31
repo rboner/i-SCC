@@ -218,7 +218,7 @@ func (r *reading) channelsAndTone() {
 func (r *reading) unknown() {
 	r.add(peopleWords, func(m []string) (found, bool) {
 		// "Değerli müşterilerimize" is about nobody else.
-		return somebody, slices.ContainsFunc(strings.Fields(fold(m[0])), func(w string) bool { return !polite.MatchString(w) && !folk.MatchString(w) })
+		return somebody, slices.ContainsFunc(strings.Fields(fold(m[0])), func(w string) bool { return !little.MatchString(w) && !folk.MatchString(w) })
 	})
 	r.add(doingWords, func([]string) (found, bool) { return somebody, true })
 	r.add(fromThereWords, func([]string) (found, bool) { return somebody, true })

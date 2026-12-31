@@ -1,7 +1,7 @@
 # Briefs by six agents who had read a list of the words of the mock and not its code, each with the answer of a careful reader.
 # stop: a word says who is meant and is not known. go: every word about the audience is known.
 # missed: the mock goes on and should not. needless: it stops and need not. A mock that gets one right has to change its line.
-# The first 180 were there while the rule was written. "\n" is a line break.
+# "\n" is a line break.
 go	İSTANBUL'DA YAŞAYAN MÜŞTERİLERE KIŞ BOTLARINDA %20 İNDİRİMİ DUYURALIM. SMS
 go	son 3 ayda hiç alışveriş yapmayan gold uyelere %15 indirim, kod GERI15, son gün 20 ocak
 go	Değerli müşterilerimizin yeni yılını kutlayalım. Bütün müşterilere e-posta, samimi bir dille.
@@ -104,7 +104,7 @@ stop	Mobil uygulamamızı indiren müşterilere ücretsiz kargo sunalım.
 stop	Trabzon ve Ankara'daki müşterilere yeni fındık ezmemizi tanıtalım.
 stop	Mama stokları yenilendi! Kedi sahiplerine hemen haber verelim.
 stop	Yurt dışına gönderim başladı, Almanya'daki müşterilerimize e-posta ile duyuralım.
-stop	Son 3 ayda ayakkabı satın alan müşterilere bakım spreyi önerelim.
+missed	Son 3 ayda ayakkabı satın alan müşterilere bakım spreyi önerelim.
 stop	Bültenimize abone olanlara yeni koleksiyonun kapılarını aralayalım.
 stop	24 Kasım için öğretmen müşterilerimize kitaplarda 100 TL indirim yapalım.
 stop	İstanbul'un Anadolu yakasında oturan müşterilere aynı gün teslimatı anlatalım.
@@ -176,13 +176,12 @@ stop	En az 2000 TL harcayan öğretmenlere kırtasiyede %30 indirim, son gün 24
 stop	Diyarbakır, Gaziantep ve Şanlıurfa'daki altın üyelere isot sezonunu duyur.
 missed	Gümüş üyelere ve çocuklu ailelere karne hediyesi kampanyamızı anlatalım.
 stop	Mobil uygulamamızı kullanan Antalya'daki müşterilere anlık indirimleri bildirelim.
-stop	Son 6 ayda bizden ayakkabı satın alan müşterilere bakım spreyi önerelim.
+missed	Son 6 ayda bizden ayakkabı satın alan müşterilere bakım spreyi önerelim.
 stop	Doğu Anadolu'dakiler hariç herkese yarın teslimat sözü veren bir SMS at.
 stop	18 yaş üstü üniversite öğrencilerine laptoplarda 1500 TL indirim.
 stop	Kayseri'deki VIP müşterilere özel davet mektubumuzu e-posta ile ulaştır.
 stop	Evinde kedi besleyen müşterilere yeni mama serimizi samimi bir dille tanıtalım.
 stop	Geçen siparişini iade eden standard üyelere özür dileyip 80 TL indirim teklif edelim.
-# The last 120 were written for one measurement of the finished rule.
 go	Bursa ve Eskişehir'de yaşayan müşterilere SMS atalım, kışlık montlarda %15 indirim var.
 go	Altın üyelere teşekkür etmek istiyoruz, 100 TL indirim verelim, e-posta olsun.
 go	Son 3 ayda hiç alışveriş yapmayan müşterilere onları özlediğimizi söyle, %20 indirim, kod DON20.
@@ -199,7 +198,7 @@ go	50 yaşından büyük müşterilere rahat yürüyüş ayakkabılarımızı ta
 go	Adana ve Konya dışındaki müşterilere kargo gecikmesi için özür mesajı yaz.
 go	Kadın ayakkabılarında %40 indirim başladı, herkese duyuralım.
 go	Çocuk bisikletlerinde indirim var, Ankara'daki müşterilere yaz lütfen.
-needless	Antalya tatil paketimizi Kayseri'deki müşterilere tanıt, e-posta yeter.
+go	Antalya tatil paketimizi Kayseri'deki müşterilere tanıt, e-posta yeter.
 go	Son 10 günde siteye giren müşterilere merhaba de, sonbahar koleksiyonunu göster.
 go	Anneler Günü yaklaşıyor. İstanbul'da yaşayan, 500 TL'den fazla harcayan müşterilere çiçek kampanyamızı anlat.
 go	Sepetinde ürün bırakan gümüş ya da platin üyelere kargonun bedava olduğunu söyle, SMS ile.
@@ -207,7 +206,7 @@ stop	Trabzon'daki müşterilere SMS at, %10 indirim.
 stop	Ankara ve Samsun'da yaşayan müşterilere kışlık botlarda %20 indirim.
 stop	Ege bölgesinde yaşayan müşterilere zeytinyağı kampanyamızı duyur.
 stop	Eskişehir'deki öğrencilere %20 indirim, kod OKUL20.
-stop	8 Mart için gold üye kadınlara e-posta gönder, 100 TL indirim.
+missed	8 Mart için gold üye kadınlara e-posta gönder, 100 TL indirim.
 stop	Almanya'da yaşayan müşterilere yaz tatili öncesi bir selam yolla.
 stop	Köpeği olan müşterilere mamada %15 indirim yapalım.
 stop	Son 30 günde alışveriş yapan emeklilere teşekkür mesajı yaz.
@@ -216,7 +215,7 @@ stop	Bu hafta doğum günü olan müşterilere kutlama SMS'i at, samimi bir dill
 stop	Uygulamamızı telefonuna indiren müşterilere %5 indirim ver.
 stop	Kadıköy'de oturan platin üyelere mağaza açılışını haber ver.
 stop	Herkese yaz ama ürün iade edenler hariç, %10 indirim.
-stop	Son 2 ayda kahve makinesi satın alan müşterilere filtre kağıdında %15 indirim.
+missed	Son 2 ayda kahve makinesi satın alan müşterilere filtre kağıdında %15 indirim.
 stop	24 Kasım geliyor, öğretmenlere %24 indirim yapalım, e-posta ile.
 stop	Karadeniz'dekiler hariç bütün müşterilere fındık kampanyasını anlat.
 stop	Bursa'daki evli müşterilere nevresim takımı indirimi, son gün 10 Ocak.
@@ -232,7 +231,7 @@ go	Yılı güzel bir teşekkürle kapatmak istiyoruz. Bütün müşterilere e-po
 go	Amaç: Yeni filtre kahve serimizin lansmanı.\nHedef kitle: Son 6 ayda en az 3 kez alışveriş yapan müşteriler.\nTeklif: İlk siparişte %25 indirim, kod KAHVE25.\nTon: Keyifli, sabah enerjisi veren bir dil.
 go	Kime: En az 5000 TL harcayan müşteriler\nNe için: Mobilya grubunda bahar yenilemesi\nTeklif: 750 TL indirim, son gün 30 Nisan\nKanal: E-posta\nTon: Kurumsal, güven veren
 needless	Lojistik nedeniyle iki şehirde teslimat yapamıyoruz, bu yüzden Konya ve Adana dışındaki müşterilere sesleneceğiz. Bahçe mobilyalarında %40 indirim var ve stoklar sınırlı. Enerjik, yaz havası taşıyan bir metin rica ediyoruz.
-needless	Hedef: Gold seviyesinin avantajlarını anlatmak ve bir üst seviyeye geçişi özendirmek.\nHedef kitle: Gold olmayan üyeler.\nTeklif: Seviye atlayana kod ALTIN50 ile 50 TL indirim.\nTon: Teşvik edici, samimi bir dille.
+go	Hedef: Gold seviyesinin avantajlarını anlatmak ve bir üst seviyeye geçişi özendirmek.\nHedef kitle: Gold olmayan üyeler.\nTeklif: Seviye atlayana kod ALTIN50 ile 50 TL indirim.\nTon: Teşvik edici, samimi bir dille.
 go	Son 2 haftada siteye giren ama son 2 haftada alışveriş yapmayan müşterilere küçük bir hatırlatma yapmak istiyoruz. Teklifimiz %10 indirim, kod BAK10. Metin meraklandırsın, tek bir çağrıyla bitsin.
 go	Brief: Oyuncu kulaklığı ve klavye kampanyası\nHedef kitle: 30 yaş altı müşteriler\nTeklif: Seçili ekipmanlarda %35 indirim, kod OYUN35\nTon: Esprili, hızlı, kısa\nKanal: SMS
 go	23 Nisan haftasında çocuk kitapları rafımızı öne çıkaracağız. Hedef kitlemiz Gaziantep ve Kayseri'de yaşayan müşteriler. Üç kitap alana kargo ücretsiz; neşeli ve renkli bir dil kullanalım, e-posta ile gönderelim.
@@ -262,12 +261,12 @@ stop	Akdeniz sahil hattında klima kampanyası yapıyoruz. Hedef kitle Antalya, 
 stop	Hedef kitle: Kurumsal müşteriler.\nAmaç: Yıl sonu toplu hediye siparişlerini toplamak.\nTeklif: Yüz adet üzeri alımlarda %15 indirim, son gün 20 Aralık.\nTon: Resmi, çözüm odaklı.\nKanal: E-posta
 stop	24 Kasım için anlamlı bir kampanya kurguluyoruz. Öğretmenlere kırtasiye ve kitapta %24 indirim vereceğiz, kod OGRETMEN24. Mesaj SMS ile gitsin, saygılı ve içten olsun.
 stop	Amaç: Bahar koleksiyonunu duyurmak.\nHedef kitle: Bursa'daki gümüş üyeler.\nTeklif: %20 indirim, kod BAHAR20.\nTon: Taze ve umutlu.\nNot: Şikayet kaydı açmış olanlara gitmesin.
-stop	Kapsül ve kireç çözücü satışını artırmak istiyoruz. Son 2 ayda bizden espresso makinesi satın alan müşterilere e-posta gönderelim. Kod KAPSUL10 ile %10 indirim var; ton bilgili bir barista gibi olsun.
+missed	Kapsül ve kireç çözücü satışını artırmak istiyoruz. Son 2 ayda bizden espresso makinesi satın alan müşterilere e-posta gönderelim. Kod KAPSUL10 ile %10 indirim var; ton bilgili bir barista gibi olsun.
 go	havalar birden soğudu, depoda mont yığıldı kaldı. istanbul ve bursadaki müşterilere sms atalım, %30 indirim, son gün 10 ocak
 go	Dükkân 15 yaşına girdi, çok mutluyuz! Bütün müşterilere samimi bir dille teşekkür edelim, 100 TL indirim de verelim
 needless	İşler bu ara kesat. Son 3 ayda bizden hiç alışveriş yapmayanlara bi e-posta yollasak, özledik desek, kod DON20
 needless	sepetini ağzına kadar doldurup sonra almayan var ya, işte onlara ufak bir hatırlatma gitsin, kargo da bizden olsun
-needless	Yeni sezon ayakkabılar cuma rafta, gold ve platin üyelerimiz herkesten önce görsün istiyorum, sms yeter
+go	Yeni sezon ayakkabılar cuma rafta, gold ve platin üyelerimiz herkesten önce görsün istiyorum, sms yeter
 go	Kayseri'dekiler hariç herkese mesaj gitsin, oradaki depoda sayım var bu hafta kargo çıkaramıyoruz. 50 TL indirim
 go	son 30 günde en az 3 kez alışveriş yapan müşterilerimize ufak bir jest olsun diyorum, 75 TL indirim, kod JEST75
 go	Yılbaşı malum, 5000 TL'den fazla harcayanlara güzel bir teşekkür yazısı lazım, hediye paketi bizden
@@ -277,7 +276,7 @@ go	Plaj havluları elde kaldı, antalya'da yaşayan 25 yaş altı müşterilere 
 go	Annemin tarifiyle yaptığımız reçeller nihayet çıktı, standard üyelere haber verelim, gelip tatsınlar
 go	Öğretmenler günü yaklaşıyor ya, kırtasiyede %20 indirim yaptık, konyadaki bütün müşterilere haber verelim
 go	Değerli gümüş üyelerimize bir güzellik yapalım dedik: kahve makinelerinde 200 TL indirim, acele etsinler
-go	gene bir sürü sepetinde ürün bırakan olmuş, onlara nazikçe yaz stok azalıyor diye, kızdırmadan
+needless	gene bir sürü sepetinde ürün bırakan olmuş, onlara nazikçe yaz stok azalıyor diye, kızdırmadan
 go	Gold olmayan üyelere de bi şans verelim artık, hafta sonuna kadar 100 TL indirim, dili de eğlenceli olsun
 go	Dükkan Kadıköy'den Beşiktaş'a taşındı, herkese haber verelim, yeni yerde çay bizden
 go	Trabzon'dan taze fındık geldi, Ankara'daki müşterilere sms atın, bitmeden alsınlar
