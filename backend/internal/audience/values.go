@@ -30,6 +30,7 @@ var (
 		regexp.MustCompile(`(?i)` + number + ` ?(?:tl|lira|try)`), regexp.MustCompile(number + ` ₺`), regexp.MustCompile(`₺ ` + number),
 	}
 	anyNumber = regexp.MustCompile(number)
+	anyMark   = regexp.MustCompile(`[^\pL\pN\s'’]`)
 )
 
 // tidy brings a text to the form the expressions above are written for: one
@@ -180,9 +181,14 @@ func offers(text string) []string {
 	return out
 }
 
+// noCode is a word in capitals that can come right after the word "kod" and is
+// none: a channel, or an amount without a space.
+var noCode = regexp.MustCompile(`^(?:SMS|\d*(?:TL|TRY|L[İI]RA))$`)
+
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
-// right after the word "kod".
+// right after the word "kod". One that begins with a number needs three of them:
+// "2XL" is a size. "Kodu SMS ile gönderelim" has none.
 func codes(text string) []string {
 	var out []string
 	announced := false
@@ -191,11 +197,14 @@ func codes(text string) []string {
 			continue
 		}
 		capitals, digits, other := 0, 0, 0
+		first := 0 // the capitals in front of the first digit
 		for _, r := range w {
 			switch {
-			case unicode.IsUpper(r) && digits == 0:
-				capitals++
 			case unicode.IsUpper(r):
+				capitals++
+				if digits == 0 {
+					first++
+				}
 			case r == '-':
 			case unicode.IsDigit(r):
 				digits++
@@ -204,7 +213,7 @@ func codes(text string) []string {
 			}
 		}
 		switch {
-		case other == 0 && capitals >= 2 && digits > 0, other == 0 && announced && capitals >= 2:
+		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3) && !noCode.MatchString(w):
 			out = append(out, w)
 			announced = false
 		default:
@@ -248,7 +257,9 @@ func numbers(phrase string) map[int64]bool {
 	var last int64 // the number right before the current word, 0 for none
 	lastWasTens := false
 	before := ""
-	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+	// A mark is a word too: "40 yaş, altı aydır" has a six, "31 yaş altı" has none.
+	text = anyMark.ReplaceAllString(text, " , ")
+	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != ',' }) {
 		w := plain(raw)
 		if n, err := strconv.ParseInt(w, 10, 64); err == nil {
 			said[n], last, lastWasTens = true, n, false
@@ -293,14 +304,15 @@ func numbers(phrase string) map[int64]bool {
 }
 
 // movesABound says whether a word makes a bound exclude its number. The words
-// for a place can have more endings: "altında", "altındaki".
+// for a place can have more endings: "altında", "altındaki". "Üzerinden" is no
+// place: "site üzerinden", "üzerinden 60 gün geçti".
 func movesABound(w string) bool {
 	switch w {
 	case plain("fazla"), plain("büyük"), plain("az"), plain("küçük"):
 		return true
 	}
 	for _, place := range []string{"altında", "üstünde", "üzerinde"} {
-		if strings.HasPrefix(w, plain(place)) {
+		if ending, ok := strings.CutPrefix(w, plain(place)); ok && !strings.HasPrefix(ending, "n") {
 			return true
 		}
 	}
