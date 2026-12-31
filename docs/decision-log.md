@@ -1164,3 +1164,33 @@ An AI review of #16 asked for a test of a result that is written and whose answe
 The developer then asked for the reviews of #16. Four readers went through every finding again, against the code and not against the answers. One of them found a third gap, which no review had named: `3dd87ab` had put the relay of a test into a write that ends by itself after ten seconds, and with that the limit on closing the relay's connection had lost the only test it had.
 
 Each of the three was taken out of the code of #16, and every test passed. All three have a test there now, and nothing else in the code changed. Rule: a comment is resolved finding by finding, each with the name of its test or the reason why not; and when a test is changed, what it held before is broken once more.
+
+### 2026-12-31 What the reviews of #19 changed in it, and in the pull requests above it
+
+The findings of four AI reviews of #19 had been fixed in #24, #27 and #33, and #19 stayed as it was. The developer asked for its reviews, so the fixes and their tests went down into #19. Three rounds of the reviewers then found faults that every branch up to the top had. They are fixed in #19 as well, and #20, #21, #24, #27, #33 and #35 each got a merge that brings them up. No history was rewritten.
+
+The comparison of a correction with the first answer is written anew, and is the same in #19 and at the top but for one function. Rules had been added to it one by one, one for each finding, and each round found the next gap between two of them. Two sentences hold most of it now. A phrase asks for what it asked for, no less and no more. No condition that the brief has goes without a person being told. The entry of step 11 ("Everything else has to come back") holds with these differences:
+
+- A phrase that a mistake is about, or whose condition the rule language refuses, may be given up: it is open then, and a person decides. What it asked for goes with it. Before, a brief with a window of two years ended as unusable.
+- In the place of a refused condition stands the same one with other numbers. Alternative: one about the same field or event. Then "bought" could become "did not buy".
+- Of several phrases for everyone all but one may go or become something else.
+- A condition that no phrase asked for may go when no phrase has a word of it: then it was the model's own. One that is only numbers has no words to look for, and stays. A made-up value needs an open phrase with its words.
+- In doubt the correction is refused, and that includes some that are right: a misquoted phrase that comes back open and without a word in common, and a made-up value in one of two conditions with one id.
+
+The first run with the real model, on the same day, read fourteen briefs three times and needed no correction at all. This path is rare, so it is kept short: 298 lines of code, where the version with one rule for each finding had 402. The 42 answers of that run were put through the checks before and after this change, and every outcome and every warning is the same.
+
+The end of an offer is looked for in the brief, which goes further than the plan: it leaves the last day to the reader. Only a day that the brief does not have is told, not one that the offer leaves out. "Mart" was found in "Mardin", because a t can become a d in front of an ending. Only k and p are softened now, so "yoğurt" for "yoğurdu" is told without need. An amount in a phrase about the audience vouches for no offer any more: "en az 500 TL harcayan müşterilere indirim" offers no 500 TL.
+
+### 2026-12-31 The agent answered four reviews with a place higher up, and missed the sentence each of them repeated
+
+Every AI review of #19 said that its description was wrong: a repeat "waits for nothing", while the code waits up to twenty seconds. The agent answered the numbered findings each time, with the number of the pull request that has the fix, marked the comments as resolved, and never mentioned the description. It stood outside of the list, in the verdict. The description is right now.
+
+### 2026-12-31 The agent closed findings one by one until the code was twice as long
+
+Three rounds of the two reviewers brought 16, 12 and 18 findings, most of them about what a correction may change. The agent gave each a rule of its own. A rule for a refused window let a city go that another phrase had asked for, and the next round found that. The file went from 186 lines of code to 402. It took a word from the session that plans the work, that this path had not been used once in the real run, for the agent to ask what the rules have in common.
+
+What helped before that was a test that makes the cases itself: every combination of up to three mistakes, with corrections that have to be taken and corrections that have to be refused. It found in seconds what a round of review takes minutes for, and it made the rewrite safe. Rule: when a second finding lands in the same place, write the test that makes such cases, and look for the rule behind them, before a third exception goes in.
+
+### 2026-12-31 The agent committed a line that does not compile
+
+A name in #19 was taken in #27, and only the test of the merges upward showed it. The agent renamed it with a `sed` expression that macOS does not know, committed in the same step, and tested afterwards. `9b98c63` does not compile, and the commit after it says so; it was never pushed alone. Rule: the test stands between the change and the commit, joined with `&&`, also for a new name.
