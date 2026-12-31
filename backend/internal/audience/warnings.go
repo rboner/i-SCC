@@ -60,7 +60,8 @@ func aboutOffer(r Reading, brief string) []Warning {
 		}
 	}
 	offered := offerValues(r.Offer)
-	for _, value := range offers(outside(brief, audience)) {
+	said := outside(brief, audience)
+	for _, value := range offers(said) {
 		if !holds(offered, value) {
 			out = append(out, Warning{Kind: OfferMissing, Value: value, Text: fmt.Sprintf("Brief'te geçiyor ama teklifte yok: %s", value)})
 		}
@@ -68,19 +69,19 @@ func aboutOffer(r Reading, brief string) []Warning {
 	// The last day, and a discount without a number such as free shipping,
 	// have no value to compare. They are copied from the brief, so they
 	// stand in it.
-	inBrief := offers(brief)
+	inBrief := offers(said)
 	invented := func(value string) {
 		out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
 	}
 	for _, value := range offered {
-		if !holds(inBrief, value) && !standsAlone(brief, value) {
+		if !holds(inBrief, value) && !standsAlone(said, value) {
 			invented(value)
 		}
 	}
-	if ends := r.Offer.Ends; ends != "" && !beginsIn(brief, ends) {
+	if ends := r.Offer.Ends; ends != "" && !beginsIn(said, ends) {
 		invented(ends)
 	}
-	if discount := r.Offer.Discount; discount != "" && len(offerValues(Offer{Discount: discount})) == 0 && !beginsIn(brief, discount) {
+	if discount := r.Offer.Discount; discount != "" && len(offerValues(Offer{Discount: discount})) == 0 && !beginsIn(said, discount) {
 		invented(discount)
 	}
 	return out

@@ -89,3 +89,14 @@ func TestAnAgeInFrontOfAComma(t *testing.T) {
 		t.Errorf("%v, %v; want no mistake and no warning", faults, r.Warnings)
 	}
 }
+
+// The amount that says who gets the message vouches for no offer.
+func TestAnAmountOfTheAudienceIsNoOffer(t *testing.T) {
+	const brief = "en az 500 TL harcayan müşterilere indirim"
+	spent := `{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"at_least","value":500}`
+	a := written(t, "filtered", all(spent), p("en az 500 TL harcayan", "c1"), Phrase{Text: "indirim", Role: RoleOffer})
+	a.Offer = Offer{Discount: "500 TL indirim"}
+	if r, faults := check(a, brief); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
+		t.Errorf("%v, %v; want it told as made up", faults, r.Warnings)
+	}
+}
