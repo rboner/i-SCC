@@ -95,8 +95,32 @@ var (
 	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
-	doingWords    = regexp.MustCompile(`(?i)(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-	categoryWords = regexp.MustCompile(`(?i)` + strings.Join(everyName(catalog.Category), "|"))
+	doingWords     = regexp.MustCompile(`(?i)(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
+	fromThereWords = regexp.MustCompile(`(?i)\p{L}+['’][dt][ae]kil[ae]r\p{L}*`) // "Samsun'dakilere"
+	categoryWords  = regexp.MustCompile(`(?i)` + strings.Join(everyName(catalog.Category), "|"))
+)
+
+// What can stand right in front of a phrase about the audience, and right
+// behind one, and is about the audience too. The first group is the words.
+var (
+	// "Samsun'daki", "Ege bölgesindeki", and with a word more: "Samsun'daki
+	// sadık gold üyelere".
+	placeInFront = regexp.MustCompile(`((?:\p{Lu}[\p{L}'’]* )?(?i:\p{L}+['’][dt][ae]ki(?: \p{L}+)?|\p{L}+[dt][ae]ki)) (?i:(?:bütün|tüm) )?$`)
+	townInFront  = regexp.MustCompile(`(\p{Lu}\p{L}+l[ıiuü]) $`) // "Samsunlu"
+	// "Diyarbakır ve" in front of "İzmir'deki", and "Diyarbakır," in front of
+	// "Bursa ve İzmir'deki".
+	joinedInFront = regexp.MustCompile(`(\p{Lu}\p{L}+(?:, \p{Lu}\p{L}+)*) (?:ve|veya|ya da|ile) $`)
+	listedInFront = regexp.MustCompile(`(\p{Lu}\p{L}+(?:, \p{Lu}\p{L}+)*), $`)
+	severalNames  = regexp.MustCompile(`,| (?:ve|veya|ya da) `)
+	// A phrase that says already whom it is about, or only where: "gold
+	// üyelere", "alışveriş yapanlara", "İstanbul'da". Any other waits for
+	// somebody behind it: "Bursa'daki", "gold üye olan", "alışveriş yapan".
+	closed = regexp.MustCompile(`(?i)(?:l[ae]r(?:[ıi]\p{L}*|[ae])?|(?:müşteri|üye|kullanıcı)\p{L}+|['’][dt][ae])$`)
+	// The words behind it, up to a mark, a number or what is known.
+	wordsBehind = regexp.MustCompile(`^(?: \p{L}+)+`)
+	inPlural    = regexp.MustCompile(`(?i)l[ae]r(?:[ıi]m[ıi]z)?(?:[ae]|[ıi])?$`) // "öğrencilerimize"
+	// Words that join two groups or say nothing about them.
+	small = regexp.MustCompile(`(?i)^(?:ve|veya|ya|da|de|ile|ama|hem|olup|için|özel|bütün|tüm|değerli|sevgili|ayrıca|aynı|zamanda|\p{L}*müşteri\p{L}*|üye\p{L}*|kullanıcı\p{L}*|kişi\p{L}*)$`)
 )
 
 // everyName returns the values of a field and their other names, ready to be

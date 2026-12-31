@@ -164,6 +164,103 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 }
 
+// What stands right next to a phrase about the audience says who is meant as
+// well. A town that the catalogue does not have, or a kind of people, is asked
+// about there too: left out, the rule would be for everybody around it.
+func TestWhatStandsBesideTheAudience(t *testing.T) {
+	for brief, want := range map[string]string{
+		"Samsun'daki gold üyelere %10 indirim, kod SAM10.":         "Samsun'daki",
+		"Samsun’daki gold üyelere %10 indirim":                     "Samsun’daki",
+		"Samsundaki gold üyelere %10 indirim":                      "Samsundaki",
+		"Samsunlu gold üyelere %10 indirim":                        "Samsunlu",
+		"Samsun'daki sadık gold üyelere %10 indirim":               "Samsun'daki sadık",
+		"Samsun'daki bütün müşterilere %10 indirim":                "Samsun'daki",
+		"Samsun'daki herkese %10 indirim":                          "Samsun'daki",
+		"Samsun'daki 30 yaş üstü müşterilere %10 indirim":          "Samsun'daki",
+		"Gold üyelere ve Samsun'dakilere %10 indirim":              "Samsun'dakilere",
+		"Diyarbakır ve İzmir'deki müşterilere %10 indirim.":        "Diyarbakır",
+		"Diyarbakır veya İzmir'deki müşterilere %10 indirim.":      "Diyarbakır",
+		"Diyarbakır, Bursa ve İzmir'deki müşterilere %10 indirim.": "Diyarbakır",
+		"Van, Diyarbakır ve İzmir'deki müşterilere %10 indirim.":   "Van, Diyarbakır",
+		"Bursa'daki öğrencilere %10 indirim.":                      "öğrencilere",
+		"Bursa'daki üniversiteli öğrencilerimize %10 indirim.":     "üniversiteli öğrencilerimize",
+		"30 yaş üstü kadınlara %10 indirim.":                       "kadınlara",
+		"Son 30 günde alışveriş yapan annelere %10 indirim.":       "annelere",
+		"Konya'da yaşayan emeklileri davet edelim.":                "emeklileri",
+		"Bursa'daki kadın gold üyelere %10 indirim.":               "kadın",
+		"30 yaş üstü evli ve gold üyelere %10 indirim.":            "evli",
+		"VIP ve gold üyelere %10 indirim.":                         "VIP",
+		"Ege bölgesindeki gold üyelere %10 indirim.":               "Ege bölgesindeki",
+		"Gold üye olan öğretmenlere %10 indirim.":                  "olan öğretmenlere",
+		"Son 30 günde alışveriş yapan esnafa %10 indirim.":         "esnafa",
+		"İzmir'deki mağazamızın açılışını gold üyelere duyuralım.": "mağazamızın açılışını",
+		// The spending is not read, so the rule would be about the age alone.
+		"30 yaş ve üzeri, toplam harcaması en az 10.000 TL olan müşterilere sadece e-posta ile yazalım.": "olan müşterilere",
+	} {
+		result, _, err := read(t, brief)
+		open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
+		if err != nil || result.Outcome != audience.NeedsDecision || len(open) != 1 || open[0].Text != want || open[0].Verdict != audience.Unsupported {
+			t.Errorf("%q: %s, %+v, %v; want %q unsupported", brief, result.Outcome, open, err, want)
+		}
+	}
+}
+
+// Two things the mock does not know are asked about apart: whoever goes on
+// without the one is still asked about the other.
+func TestWhatStandsBesideAnOpenPhrase(t *testing.T) {
+	result, _, err := read(t, "Samsun'daki hiç alışveriş yapmayan gold üyelere %10 indirim.")
+	var open []string
+	for _, p := range audience.Open(result.Reading.Phrases, result.Reading.Segment) {
+		open = append(open, p.Text)
+	}
+	if err != nil || !slices.Equal(open, []string{"Samsun'daki", "hiç alışveriş yapmayan"}) {
+		t.Errorf("%s, open: %q, %v", result.Outcome, open, err)
+	}
+}
+
+// Ordinary briefs with other words next to the audience. None of them says
+// who else is meant, so the mock goes on.
+func TestWhatMayStandBesideTheAudience(t *testing.T) {
+	for _, brief := range []string{
+		"Artık gold üyelere kargo bedava.",
+		"Bu hafta gold üyelere %10 indirim.",
+		"Yeni sezonda gold üyelere %10 indirim.",
+		"Yeni sezon için gold üyelere %10 indirim.",
+		"Kış indirimini gold üyelere duyuralım.",
+		"Kış indirimini İzmir'deki müşterilere duyuralım.",
+		"Merhaba, İzmir'deki müşterilere %10 indirim.",
+		"Yılbaşı geldi, Bursa ve İzmir'deki müşterilere %10 indirim.",
+		"Kampanyayı hazırlayalım ve İzmir'deki müşterilere duyuralım.",
+		"İzmir'deki değerli müşterilerimize %10 indirim.",
+		"İzmir'deki tüm gold üyelere %10 indirim.",
+		"İzmir'deki, 30 yaş üstü gold üyelere %10 indirim.",
+		"30 yaş üstü ve son 10 günde siteye giren müşterilere %10 indirim.",
+		"30 yaş üstü olup son 10 günde siteye girenlere %10 indirim.",
+		"Gold üyelere ayakkabılara özel %10 indirim.",
+		"Bursa'dakilere montlara özel %10 indirim.",
+		"İstanbul'da yaşayanlara yeni ürünleri tanıtalım.",
+		"Gold üyelerimize ürünlerimizi tanıtalım, sitedeki ürünlere %10 indirim.",
+		"Gold üyelere sepetlerindeki ürünler için %10 indirim.",
+		"Bursa'daki müşterilere yeni mağazamızı ve hediyelerimizi anlatalım.",
+		"Gold ve platin üyelere teşekkür edelim, Kadıköy'deki mağazamız açıldı.",
+		"Bütün müşterilere yeni ürünleri tanıtalım.",
+		"Herkese yeni ürünlerimizi tanıtalım.",
+		"İstanbul için, kuralı elle yazılan bir kampanya",
+		"Son 30 günde alışveriş yapan herkese %10 indirim.",
+		"Gold ve platin üyelere, Konya'dakiler hariç, %10 indirim.",
+		"Yılbaşına özel İstanbul'daki müşterilere %10 indirim.",
+		"Mağazamızdaki tüm ürünlerde gold üyelere %10 indirim.",
+		"Kadıköy'deki mağazamızın açılışına gold üyeleri davet edelim.",
+		"Yeni gelen montları İstanbul'daki müşterilere tanıtalım.",
+		"Son 30 günde siteye giren ama alışveriş yapmayan müşterilere %10 indirim.",
+		"Son 14 günde sepetini doldurup almayan müşterilere hatırlatma yapalım.",
+	} {
+		if result, _, err := read(t, brief); err != nil || result.Outcome != audience.Ready {
+			t.Errorf("%q: %s, %+v, %v; want ready", brief, result.Outcome, audience.Open(result.Reading.Phrases, result.Reading.Segment), err)
+		}
+	}
+}
+
 // The words that make the mock fail, each in its own way.
 func TestTheSignals(t *testing.T) {
 	for word, want := range map[string]struct {
