@@ -1083,7 +1083,7 @@ The auditing session read and ran #13 and #14 once more and had six small points
 - The limit of the mock counts exactly. It looked one second to both sides of a request, and so refused requests that came late, also when no second held more than a hundred. In the simulation of the audit 734 of 5,100 were refused when they came up to 900 ms late, and each is a 429 that pauses its channel. Now the neighbouring moments are looked at, and a request is refused only when it would be the hundred and first in some second.
 - The record has the time of the wall clock, and the limit a clock that is never set back. A second of the record can hold a few acceptances more than a hundred. The contract says so; nothing changes in the code.
 - An e-mail without a subject gets 400. The contract had said that an e-mail carries one, and the mock took it without.
-- A pause that changes no row is an error. Without it a 429 would pause nothing, and nobody would hear of it.
+- A pause makes the row of its channel when there is none. The point was that a 429 would then pause nothing without a word, and the agent made that an error first. The worker repeats a pause that fails for as long as the provider asked for, so the result of the call was not written before its lease was over, and a message that was refused was marked as one that may have arrived. Both reviewers found it. With the row made, there is nothing to repeat.
 - An approval sends its rows to PostgreSQL a thousand at a time, and waits for the answers together. Ten thousand messages took 2.8 to 3.3 seconds on the machine of the developer, and take 0.7 to 0.8. A person waits for that.
 
 ### 2026-12-31 Four departures from the plan that the developer has seen

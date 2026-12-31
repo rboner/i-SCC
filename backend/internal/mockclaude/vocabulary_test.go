@@ -88,6 +88,8 @@ func TestTheVocabulary(t *testing.T) {
 		"5.000 TL'den fazla, 9.000 TL'den az harcayan müşterilere": {
 			{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend},
 			{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.LessThan, Value: &more}},
+		"30 yaşından büyüklere":                      {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
+		"30 yaşından küçüklere":                      {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
 		"30 yaşından küçük olan müşterilere":         {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
 		"30 yaşından büyük müşterilere":              {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
 		"5.000 TL'den fazla harcayan müşterilere":    {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend}},

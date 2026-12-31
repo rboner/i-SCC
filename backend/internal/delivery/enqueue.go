@@ -52,7 +52,7 @@ func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, recipients []Reci
 
 // atOnce is how many rows are sent to PostgreSQL before the answers are read. A
 // person waits for the approval, and with a wait for each of two rows for each
-// recipient ten thousand messages took more than five seconds.
+// recipient ten thousand messages took three seconds.
 const atOnce = 1000
 
 // addRows writes a delivery for each recipient and returns the ids in the order

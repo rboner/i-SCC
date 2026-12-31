@@ -114,8 +114,8 @@ func TestTheClientAndTheMockAgree(t *testing.T) {
 	}
 
 	// The message is one the mock can read as the client writes it: an
-	// e-mail with its subject is accepted, and the same key without the
-	// subject is another message.
+	// e-mail with its subject is accepted, the same key with another subject is
+	// another message, and without a subject it is no e-mail.
 	mail := sender.Message{Channel: provider.Email, Address: "one@example.com", Subject: "Offer", Text: "hello"}
 	expect(t, "an e-mail", client.Send(ctx, "k2", mail), delivery.Accepted, "")
 	mail.Subject = "Another offer"

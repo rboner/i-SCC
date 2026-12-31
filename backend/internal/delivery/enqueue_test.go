@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
@@ -71,6 +72,50 @@ func TestALargeCampaignIsEnqueuedWhole(t *testing.T) {
 		 from deliveries d join (select *, row_number() over (order by id) as place from outbox) o on o.delivery_id = d.id where d.campaign_id = $1`, campaign).Scan(&rows, &wrong)
 	if err != nil || rows != len(recipients) || wrong != 0 {
 		t.Errorf("%d rows with a message, %d of them mixed up, %v; want %d and none", rows, wrong, err, len(recipients))
+	}
+}
+
+// counted is a transaction that counts how often it waits for PostgreSQL.
+type counted struct {
+	pgx.Tx
+	waits int
+}
+
+func (tx *counted) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	tx.waits++
+	return tx.Tx.Exec(ctx, sql, args...)
+}
+
+func (tx *counted) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	tx.waits++
+	return tx.Tx.QueryRow(ctx, sql, args...)
+}
+
+func (tx *counted) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	tx.waits++
+	return tx.Tx.SendBatch(ctx, b)
+}
+
+// The person who approves waits for this. A wait for each row is a second for
+// every three thousand of them.
+func TestAnApprovalDoesNotWaitForEachRow(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	recipients := make([]Recipient, 200)
+	for i := range recipients {
+		recipients[i] = Recipient{CustomerID: 1, Channel: broker.SMS, Address: fmt.Sprintf("9053%08d", i), Body: "hello"}
+	}
+	begun, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := &counted{Tx: begun}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := Enqueue(ctx, tx, campaign, recipients, t0); err != nil {
+		t.Fatal(err)
+	}
+	if tx.waits != 3 {
+		t.Errorf("%d waits for 200 recipients, want one for the campaign, one for the rows and one for the messages", tx.waits)
 	}
 }
 
@@ -150,16 +195,21 @@ func TestAnErrorOfEnqueueNamesNoAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The same address twice, which the table does not take.
+	// The same address twice, which the table does not take. It is the second
+	// customer whose row fails, and not the first or the last.
+	if _, err := tx.Exec(ctx, "insert into customers (id, last_name, birth_date, language, loyalty_tier) select n, 'Test', '1990-01-01', 'tr', 'standard' from generate_series(41, 43) n"); err != nil {
+		t.Fatal(err)
+	}
 	twice := []Recipient{
-		{CustomerID: 1, Channel: broker.SMS, Address: phone, Body: "hello"},
-		{CustomerID: 1, Channel: broker.SMS, Address: phone, Body: "hello"},
+		{CustomerID: 41, Channel: broker.SMS, Address: phone, Body: "hello"},
+		{CustomerID: 42, Channel: broker.SMS, Address: phone, Body: "hello"},
+		{CustomerID: 43, Channel: broker.SMS, Address: "905321110009", Body: "hello"},
 	}
 	err = Enqueue(ctx, tx, campaign, twice, t0)
 	if err == nil {
 		t.Fatal("an address was enqueued twice for one campaign")
 	}
-	if said := err.Error(); strings.Contains(said, phone) || !strings.Contains(said, "customer 1") {
+	if said := err.Error(); strings.Contains(said, phone) || !strings.Contains(said, "customer 42") {
 		t.Errorf("the error is %q, want the customer and not the address", said)
 	}
 }
