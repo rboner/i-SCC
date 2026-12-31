@@ -165,7 +165,7 @@ type word struct {
 	free     bool
 }
 
-// words returns the words of a text. A dash that stands alone is punctuation.
+// words returns the words of a text. A mark that stands alone is none.
 func (text spelled) words(taken []bool) []word {
 	var all []word
 	for i := 0; i < len(text.letters); {
@@ -189,8 +189,8 @@ func (text spelled) words(taken []bool) []word {
 	return all
 }
 
-// partOfWord says whether a letter belongs to a word: "%20", "İstanbul'da"
-// and "10.000" are one word each.
+// partOfWord says whether a letter belongs to a word: "%20" and "İstanbul'da" are
+// one word each. "İzmir-Bursa" are two, because a phrase can take one of them.
 func partOfWord(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' || r == '%' || r == '₺' || r == '-'
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' || r == '%' || r == '₺'
 }

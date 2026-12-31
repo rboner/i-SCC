@@ -119,3 +119,19 @@ func TestAnAmountInsideALargerOne(t *testing.T) {
 		t.Errorf("%v, %v; want the 500 TL told as made up", faults, r.Warnings)
 	}
 }
+
+func TestHalfOfAWordWithADash(t *testing.T) {
+	for _, c := range []struct {
+		brief, phrase string
+		want          []string
+	}{
+		{"İzmir-Bursa'daki müşterilere yazalım.", "İzmir", []string{"Bursa'daki"}},
+		{"İzmir-Bursa'daki müşterilere yazalım.", "Bursa'daki", []string{"İzmir"}},
+		{"İzmir-Bursa'daki müşterilere yazalım.", "İzmir-Bursa'daki", nil},
+		{"Kod KIS-20 geçerli", "Kod KIS-20 geçerli", nil},
+	} {
+		if got := unused(c.brief, []string{c.phrase}); !slices.Equal(got, c.want) {
+			t.Errorf("%q without %q: %q, want %q", c.brief, c.phrase, got, c.want)
+		}
+	}
+}

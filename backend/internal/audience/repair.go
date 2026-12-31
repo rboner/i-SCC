@@ -139,8 +139,8 @@ func (c *correction) thePhrases() string {
 			return fmt.Sprintf("the phrase %q is gone", p.Text)
 		case q.open() && (c.named[i] || refused || p.open()):
 			continue
-		case p.Role == RoleAudience && found && q.Role != RoleAudience && q.Role != RoleOther:
-			return fmt.Sprintf("the phrase %q was about the audience, and is about the %s", p.Text, q.Role)
+		case found && q.Role != p.Role && q.Role != RoleAudience && (p.Role != RoleAudience || q.Role != RoleOther):
+			return fmt.Sprintf("the phrase %q had the role %s, and has the role %s", p.Text, p.Role, q.Role)
 		case !c.named[i] && (p.Role != q.Role || p.Verdict != q.Verdict):
 			return fmt.Sprintf("the phrase %q was judged anew", p.Text)
 		}
