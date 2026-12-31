@@ -252,9 +252,9 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 		t.Problems = append(t.Problems, strings.TrimSpace(w.Refused+" "+w.Reason))
 		return t
 	}
-	// An offer without a value can be said in many words, so a person looks
-	// for it and not the code.
-	if wordsBeside(b.Offer.Discount) {
+	// An offer without a value, or with words besides, can be said in many
+	// ways, so a person looks for it and not the code.
+	if d := b.Offer.Discount; d != "" && (len(audience.OfferValues(audience.Offer{Discount: d})) == 0 || wordsBeside(d)) {
 		t.ToFind = b.Offer.Discount
 	}
 	says := map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say ", content.PhoneInIt: "has the telephone number "}
@@ -272,7 +272,7 @@ func wordsBeside(discount string) bool {
 	words := strings.FieldsFunc(audience.WithoutAmounts(discount), func(r rune) bool { return !unicode.IsLetter(r) })
 	return slices.ContainsFunc(words, func(w string) bool {
 		w = strings.ToLower(strings.NewReplacer("İ", "i", "I", "ı").Replace(w))
-		return w != "ve" && w != "lik" && w != "lık" && !strings.HasPrefix(w, "indirim")
+		return !slices.Contains([]string{"ve", "lik", "lık", "luk", "lük"}, w) && !strings.HasPrefix(w, "indirim")
 	})
 }
 

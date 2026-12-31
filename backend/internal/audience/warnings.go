@@ -94,7 +94,8 @@ func aboutNumbers(r Reading, c segment.Condition) []Warning {
 			if p.Role != RoleAudience || !slices.Contains(p.ConditionIDs, c.ID) {
 				return false
 			}
-			if c.Field == segment.LifetimeSpend {
+			// "Older than 40" is "at least 41", and it is not "more than 41".
+			if c.Field == segment.LifetimeSpend || c.Operator == segment.MoreThan || c.Operator == segment.LessThan {
 				said, _ := numbers(p.Text)
 				return said[n]
 			}
@@ -224,7 +225,7 @@ func anotherWord(value, after []rune) bool {
 // name, and how the word goes on.
 var longerWords = [][2]string{
 	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
-	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pat"},
+	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pat"}, {"aralık", "sız"}, {"aralık", "lı"},
 }
 
 func cartPair(days int) Warning {

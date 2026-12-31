@@ -209,7 +209,10 @@ func TestATextIsJudged(t *testing.T) {
 	if got := judge(mixed, "sms", text("Montlarda %10 indirim."), 1); got.ToFind != "%10 ve kahve ikramı" {
 		t.Errorf("an offer with an amount and words: %+v", got)
 	}
-	for _, discount := range []string{"%10", "%10 indirim", "250 TL'lik indirim", ""} {
+	if got := judge(eval.Brief{Offer: eval.Offer{Discount: "indirim"}}, "sms", text("Merhaba."), 1); got.ToFind != "indirim" {
+		t.Errorf("an offer that names no amount: %+v", got)
+	}
+	for _, discount := range []string{"%10", "%10 indirim", "250 TL'lik indirim", "%30'luk indirim", "%100'lük indirim", ""} {
 		if wordsBeside(discount) {
 			t.Errorf("%q has only an amount", discount)
 		}

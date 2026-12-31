@@ -159,6 +159,20 @@ func TestTheCasesAreInOrder(t *testing.T) {
 	}
 }
 
+// No brief of the repository has a bound that is left out. One that is kept
+// apart may, and its neighbours must not get lost without a word.
+func TestTheStepsOfABoundThatIsLeftOut(t *testing.T) {
+	value := int64(10000)
+	for _, operator := range []string{segment.MoreThan, segment.LessThan} {
+		c := segment.Condition{ID: "c1", Type: segment.Number, Field: segment.LifetimeSpend, Operator: operator, Value: &value}
+		s := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{c}}}
+		// The three other operators, and the value moved by one both ways.
+		if got := neighbours(s); len(got) != 5 {
+			t.Errorf("%s has %d neighbours, want 5: %+v", operator, len(got), got)
+		}
+	}
+}
+
 // A case that is wrong is found, each for its own reason. The briefs that are
 // kept out of the repository go through the same check, and nobody else reads
 // them before they are paid for.

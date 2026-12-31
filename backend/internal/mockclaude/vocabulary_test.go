@@ -48,7 +48,7 @@ func TestTheMockAsksAboutAnOr(t *testing.T) {
 // README lists these words.
 func TestTheVocabulary(t *testing.T) {
 	day := func(n int) *int { return &n }
-	age, spend := int64(30), int64(5000)
+	age, spend, more := int64(30), int64(5000), int64(9000)
 	for brief, want := range map[string][]segment.Condition{
 		"Bursa'daki gold üyelerimize yazalım.": {
 			{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Bursa"}},
@@ -82,11 +82,17 @@ func TestTheVocabulary(t *testing.T) {
 		"istanbul'daki müşterilere":                        {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"İstanbul"}}},
 		"30 yaş üstü müşterilere":                          {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
 		"En fazla 30 yaşında olan müşterilere":             {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
-		"30 yaşından küçük olan müşterilere":               {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
-		"30 yaşından büyük müşterilere":                    {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
-		"5.000 TL'den fazla harcayan müşterilere":          {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend}},
-		"Toplam 5.000 TL'den az harcayanlara":              {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.LessThan, Value: &spend}},
-		"Toplam en az 5.000 TL harcayan müşterilere":       {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
+		"30 yaşın üzerindeki müşterilere":                  {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
+		"30 yaşın üstündeki müşterilere":                   {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
+		"30 yaş ve üzeri müşterilere":                      {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
+		"5.000 TL'den fazla, 9.000 TL'den az harcayan müşterilere": {
+			{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend},
+			{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.LessThan, Value: &more}},
+		"30 yaşından küçük olan müşterilere":         {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
+		"30 yaşından büyük müşterilere":              {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
+		"5.000 TL'den fazla harcayan müşterilere":    {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend}},
+		"Toplam 5.000 TL'den az harcayanlara":        {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.LessThan, Value: &spend}},
+		"Toplam en az 5.000 TL harcayan müşterilere": {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != audience.Ready || result.Reading.Segment.Rule == nil {
@@ -116,6 +122,14 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 	// "Hiç" without a window, everyone, and nobody.
 	for brief, want := range map[string]audience.Outcome{
+		// Turned around, and with kuruş. Read as what they look like, these
+		// would be for the other people, and for nearly everybody.
+		"5.000 TL'den fazla harcamayan müşterilere":                     audience.NeedsDecision,
+		"5.000 TL'den az harcamayan müşterilere":                        audience.NeedsDecision,
+		"En az 5.000 TL harcamayan müşterilere":                         audience.NeedsDecision,
+		"30 yaşından küçük olmayan müşterilere":                         audience.NeedsDecision,
+		"30 yaş üstü olmayan üyelere":                                   audience.NeedsDecision,
+		"1.500,50 TL'den fazla harcayan müşterilere":                    audience.NeedsDecision,
 		"Hiç alışveriş yapmayan müşterilere":                            audience.NeedsDecision,
 		"İzmir'deki podcast dinleyenlere %10 indirim":                   audience.NeedsDecision,
 		"Podcast dinleyen gold üyelere":                                 audience.NeedsDecision,

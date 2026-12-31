@@ -116,6 +116,7 @@ func (r *reading) audience() {
 	r.add(ageBelow, number(segment.Age, segment.LessThan))
 	r.add(ageOver, number(segment.Age, segment.AtLeast))
 	r.add(ageAbove, number(segment.Age, segment.MoreThan))
+	r.add(spendBetween, number(segment.LifetimeSpend, segment.MoreThan, segment.LessThan))
 	r.add(spendWords, number(segment.LifetimeSpend, segment.AtLeast))
 	r.add(spendAbove, number(segment.LifetimeSpend, segment.MoreThan))
 	r.add(spendBelow, number(segment.LifetimeSpend, segment.LessThan))
@@ -162,11 +163,23 @@ func listed(field string, name *regexp.Regexp) meaning {
 	}
 }
 
-// number is a bound, with the number as the brief has it.
-func number(field, operator string) meaning {
+// number is a bound, or two of them, each with its number as the brief has it.
+// "Olmayan" behind it turns it around, and an amount with kuruş is no whole
+// number: the mock knows neither, and asks.
+func number(field string, operators ...string) meaning {
 	return func(m []string) (found, bool) {
-		n, err := strconv.ParseInt(strings.ReplaceAll(m[1], ".", ""), 10, 64)
-		return found{role: "audience", conditions: []segment.Condition{{Type: segment.Number, Field: field, Operator: operator, Value: &n}}}, err == nil
+		if notThem.MatchString(m[0]) {
+			return found{}, false
+		}
+		f := found{role: "audience"}
+		for i, operator := range operators {
+			n, err := strconv.ParseInt(strings.ReplaceAll(m[i+1], ".", ""), 10, 64)
+			if err != nil {
+				return found{}, false
+			}
+			f.conditions = append(f.conditions, segment.Condition{Type: segment.Number, Field: field, Operator: operator, Value: &n})
+		}
+		return f, true
 	}
 }
 
