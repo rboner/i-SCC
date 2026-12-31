@@ -258,6 +258,13 @@ func TestDropAsksAgainAboutPeople(t *testing.T) {
 		t.Errorf("%v, open %+v, warnings %+v; want the offer to be told", ok, Open(after.Phrases, after.Segment), after.Warnings)
 	}
 
+	// The same when the person took the condition out by hand before that.
+	byHand := r
+	byHand.Segment = segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: r.Segment.Rule.Conditions[:1]}}
+	if after, ok = Drop(byHand, 1); !ok || !slices.ContainsFunc(after.Warnings, about) {
+		t.Errorf("%v, warnings %+v; want the offer to be told also after an edit", ok, after.Warnings)
+	}
+
 	// What was told about a phrase is not told any more when somebody is asked
 	// about it, and not when it is gone.
 	r.Phrases[2].Text = "gold üyelere %20"
