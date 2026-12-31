@@ -112,27 +112,99 @@ func offers(text string) []string {
 // none: a channel, or an amount without a space.
 var noCode = regexp.MustCompile(`^(?:SMS|\d*(?:TL|TRY|L[İI]RA))$`)
 
-// added returns the words of a discount that a text does not have. Numbers, their
-// units and codes are compared elsewhere. A word with another ending is the same
-// word: "indirim" and "indirimli", "montlar" and "montlarda".
+// added returns the words and the numbers of a discount that a text does not have.
+// Percentages, amounts and codes are compared elsewhere.
 func added(discount, text string) string {
-	apart := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && tidy(string(r)) != "'" }
-	has := strings.FieldsFunc(plain(text), apart)
-	values := offers(discount)
+	offered, has := spell(discount), spell(text).stems()
+	values, others, said := offers(discount), otherNumbers(discount), otherNumbers(text)
 	var out []string
-	for _, word := range strings.FieldsFunc(norm.NFC.String(discount), apart) {
-		w, _, _ := strings.Cut(plain(word), "'")
-		if w == "" || smallWords[w] || amountWords[w] || strings.ContainsFunc(w, unicode.IsDigit) || slices.ContainsFunc(values, func(v string) bool { return plain(v) == w }) {
-			continue
+	for _, w := range offered.stems() {
+		is := func(other string) bool { return plain(other) == w.says }
+		var known bool
+		switch {
+		case smallWords[w.says], unitOrCode.MatchString(w.says), slices.ContainsFunc(values, is):
+			known = true
+		case strings.ContainsFunc(w.says, unicode.IsDigit):
+			known = !slices.Contains(others, w.says) || slices.Contains(said, w.says)
+		default:
+			known = slices.ContainsFunc(has, func(h stem) bool { return is(h.says) || sameWord(w.says, h.says) })
 		}
-		if !beginsIn(text, w) && !slices.ContainsFunc(has, func(h string) bool { return len([]rune(h)) > 2 && strings.HasPrefix(w, h) }) {
-			out = append(out, string([]rune(word)[:len([]rune(w))]))
+		if !known {
+			out = append(out, string(offered.original[offered.at[w.from]:offered.at[w.to-1]+1]))
 		}
 	}
 	return strings.Join(out, " ")
 }
 
-var amountWords = words("tl try lira liralık yüzde")
+// unitOrCode is a word that only says what a number or a word next to it is.
+var unitOrCode = regexp.MustCompile(`^(?:tl|try|lira\pL*|yüzde|kod\pL*)$`)
+
+// otherNumbers returns the numbers of a text that belong to no percentage, amount or
+// code, the 3 and the 2 of "3 al 2 öde", also when they are written as words.
+func otherNumbers(text string) []string {
+	ignore := func(int, string, string) {}
+	var out []string
+	for _, w := range spell(take(take(tidy(text), percents, ignore), liras, ignore)).stems() {
+		if n, ok := lookup(units, w.says); ok {
+			out = append(out, strconv.FormatInt(n, 10))
+		} else if n, ok := lookup(tens, w.says); ok {
+			out = append(out, strconv.FormatInt(n, 10))
+		} else if _, err := strconv.ParseInt(w.says, 10, 64); err == nil {
+			out = append(out, w.says)
+		}
+	}
+	return out
+}
+
+// stem is a word of a text without what follows an apostrophe: the "Bursa" of
+// "Bursa'da".
+type stem struct {
+	from, to int
+	says     string // in small letters
+}
+
+func (text spelled) stems() []stem {
+	var out []stem
+	inside := func(i int) bool {
+		return i >= 0 && i < len(text.letters) && (unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i]))
+	}
+	for i := 0; i < len(text.letters); i++ {
+		from := i
+		for inside(i) {
+			i++
+		}
+		ending := from > 1 && text.letters[from-1] == '\'' && text.letters[from-2] != ' '
+		if i > from && !ending {
+			out = append(out, stem{from, i, strings.ToLower(string(text.letters[from:i]))})
+		}
+	}
+	return out
+}
+
+// sameWord says whether two words differ in their ending only: "indirim" and
+// "indirimli", "ürünlerimizde" and "ürünlerde", "kitap" and "kitabı". The fewer
+// letters they share, the less may follow. "Ücretsiz" is another word than "ücret".
+func sameWord(a, b string) bool {
+	x, y := []rune(a), []rune(b)
+	n := 0
+	for n < min(len(x), len(y)) && x[n] == y[n] {
+		n++
+	}
+	restX, restY := string(x[n:]), string(y[n:])
+	without := func(rest string) bool {
+		return slices.ContainsFunc([]string{"siz", "suz", "süz"}, func(s string) bool { return strings.HasPrefix(rest, s) })
+	}
+	short := func(rest string) bool {
+		return len([]rune(rest)) <= 2 || strings.HasPrefix(rest, "ler") || strings.HasPrefix(rest, "lar")
+	}
+	switch {
+	case without(restX), without(restY):
+		return false
+	case n >= 5:
+		return true
+	}
+	return short(restX) && short(restY) && (n == 4 || n == 3 && (restX == "" || restY == ""))
+}
 
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
@@ -142,12 +214,16 @@ var amountWords = words("tl try lira liralık yüzde")
 func codes(text string) []string {
 	var out []string
 	announced := false
+	last := ""
+	text = strings.ReplaceAll(text, "\u0307", "") // the dot of "i̇", as in spell
 	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' }) {
 		if w = strings.Trim(w, "-"); w == "" {
 			continue
 		}
-		written := w
-		if announced && strings.ContainsFunc(w, unicode.IsDigit) {
+		written, previous := w, last
+		last = plain(w)
+		// "Koduyla" stands behind its code, and the next word is another one.
+		if announced && !strings.HasSuffix(previous, "la") && strings.ContainsFunc(w, unicode.IsDigit) && !aCount.MatchString(w) {
 			w = strings.ToUpper(w)
 		}
 		capitals, digits, other := 0, 0, 0
@@ -188,6 +264,9 @@ var (
 	units = map[string]int64{"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
 	tens  = map[string]int64{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90, "yüz": 100}
 	spans = map[string]int64{"hafta": 7, "ay": 30, "yıl": 365, "sene": 365}
+	// An amount, a percentage or a length of time without a space: "100liralık",
+	// "20lik", "3gün".
+	aCount = regexp.MustCompile(`(?i)^\d+(?:tl|try|l[ıi]ra|gün|hafta|ay|y[ıi]l|sene|l[ıiuü]k)\pL*$`)
 	// "Ki" makes "the last month's" of a month: "geçen ayki", "son 3 aydakilere". What
 	// follows it is an ending of its own, so that "aykırı" is no month.
 	withKi = regexp.MustCompile(`^(.+?)ki(?:(?:ler|n).*)?$`)
