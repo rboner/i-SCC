@@ -16,8 +16,10 @@ import (
 //
 // A correction may change the conditions and the phrases that a mistake
 // names, give a condition to a phrase that had none, and give a phrase to a
-// condition that had none. Conditions are compared by what they say and not
-// by their ids, which a correction may hand out anew.
+// condition that had none. It may give up a phrase whose condition the rule
+// language refuses, with everything that phrase asked for, and all but one of
+// several phrases for everyone. Conditions are compared by what they say and
+// not by their ids, which a correction may hand out anew.
 func overreach(first, second answer, faults []Fault) string {
 	c := correction{
 		first: first, second: second,
@@ -29,7 +31,7 @@ func overreach(first, second answer, faults []Fault) string {
 	for _, f := range faults {
 		c.allow(f)
 	}
-	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theRoom, c.theUndecided, c.theMadeUp} {
+	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theImpossible, c.theRoom, c.theUndecided, c.theMadeUp} {
 		if changed := look(); changed != "" {
 			return changed
 		}
@@ -88,7 +90,7 @@ func (c *correction) allow(f Fault) {
 		// Of several phrases for everyone one stays, and the mistake
 		// does not say which. Without any there is room for one.
 		for i, p := range c.first.Criteria {
-			if slices.Contains(p.ConditionIDs, EveryoneID) {
+			if p.Role == RoleAudience && slices.Contains(p.ConditionIDs, EveryoneID) {
 				c.several[i] = true
 			}
 		}
@@ -128,7 +130,9 @@ func (c *correction) outside() string {
 }
 
 // theConditions: the ones nobody named are all still there. Two conditions can
-// say the same: the one that kept its id is taken before another one.
+// say the same: the one that kept its id is taken before another one. When the
+// rule language refuses a condition, another one may be gone with the phrase
+// that asked for both, and theImpossible looks at that.
 func (c *correction) theConditions() string {
 	c.left = slices.Clone(c.after)
 	for _, b := range c.before {
@@ -140,7 +144,7 @@ func (c *correction) theConditions() string {
 		if at < 0 {
 			at = slices.IndexFunc(c.left, func(d content) bool { return d.says == b.says })
 		}
-		if at < 0 && (c.mayGo || c.optional[b.id]) {
+		if at < 0 && (c.mayGo || c.optional[b.id] || len(c.impossible) > 0) {
 			c.gone[b.id] = true
 			continue
 		}
@@ -205,6 +209,36 @@ func (p Phrase) sameWords(q Phrase) bool {
 	return slices.Equal(spell(p.Text).letters, spell(q.Text).letters)
 }
 
+// theImpossible: a phrase that asked for a condition the rule language refuses,
+// and for others, is given up as a whole or not at all. The others go only with
+// it, and while it asks for something it has a new condition for the refused one.
+func (c *correction) theImpossible() string {
+	for i, p := range c.first.Criteria {
+		if c.gaveUp[i] || !slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.impossible[id] }) {
+			continue
+		}
+		q, ok := c.became[i]
+		if at := closest(p, c.rest); !ok && at >= 0 {
+			q = c.rest[at]
+		}
+		if len(q.ConditionIDs) > 0 && !c.asksForNew(q) {
+			return fmt.Sprintf("the phrase %q lost a condition, and nothing says so", p.Text)
+		}
+	}
+	for _, b := range c.before {
+		if c.gone[b.id] && !c.mayGo && !c.optional[b.id] && !c.allGaveUp(b.id) {
+			return fmt.Sprintf("the condition %s is gone", b.says)
+		}
+	}
+	return ""
+}
+
+// asksForNew says whether a phrase of the second answer points to a condition
+// that the first one did not have, or that a mistake named.
+func (c *correction) asksForNew(q Phrase) bool {
+	return slices.ContainsFunc(c.left, func(n content) bool { return slices.Contains(q.ConditionIDs, n.id) })
+}
+
 // theRoom: a new condition needs one that a mistake named or a phrase that had
 // none, and a new phrase the same.
 func (c *correction) theRoom() string {
@@ -241,10 +275,14 @@ func (c *correction) allGaveUp(id string) bool {
 }
 
 // leftOpen says whether a phrase that was misquoted, and so is not found by its
-// words, has no condition in the second answer: it is open there, or gone.
+// words, asks for nothing in the second answer: it is open there, it is about
+// something else, or it is gone. When nothing is like it any more, a phrase that
+// stands for no other one and asks for something new is taken for it.
 func (c *correction) leftOpen(p Phrase) bool {
-	at := closest(p, c.rest)
-	return at < 0 || c.rest[at].Verdict != Mapped && len(c.rest[at].ConditionIDs) == 0
+	if at := closest(p, c.rest); at >= 0 {
+		return len(c.rest[at].ConditionIDs) == 0
+	}
+	return !slices.ContainsFunc(c.rest, c.asksForNew)
 }
 
 // says is a phrase in one line, to be compared with another: its letters, how
@@ -287,21 +325,38 @@ func (c *correction) theUndecided() string {
 }
 
 // theMadeUp is the same for a made-up value that no phrase about the audience
-// pointed to: the phrase that it has now, or that stands in its place, is for a
-// person to decide about. Each such phrase stands for one condition.
+// pointed to. Either it is still in the rule, where a phrase points to it now.
+// Or it is gone, and an open phrase stands in its place, one for each value.
 func (c *correction) theMadeUp() string {
 	for _, b := range c.before {
 		made := values(c.first.Rule, b.id)
 		if len(made) == 0 || slices.ContainsFunc(c.first.Criteria, func(p Phrase) bool { return p.Role == RoleAudience && slices.Contains(p.ConditionIDs, b.id) }) {
 			continue
 		}
-		at := slices.IndexFunc(c.rest, func(q Phrase) bool { return undecided(c.second, q) })
+		if slices.ContainsFunc(c.after, func(n content) bool { return slices.Equal(values(c.second.Rule, n.id), made) }) || c.openBefore(made) {
+			continue
+		}
+		at := slices.IndexFunc(c.rest, func(q Phrase) bool { return q.Verdict != Mapped && undecided(c.second, q) })
 		if at < 0 {
 			return fmt.Sprintf("the value %q was made up, and nobody is asked about it any more", made[0])
 		}
 		c.rest = slices.Delete(c.rest, at, at+1)
 	}
 	return ""
+}
+
+// openBefore says whether a phrase that holds the words of a made-up value was
+// open in the first answer and still is, and nothing new came into the rule.
+func (c *correction) openBefore(made []string) bool {
+	if len(c.left) > 0 {
+		return false
+	}
+	for _, q := range c.became {
+		if q.Role == RoleAudience && q.Verdict != Mapped && slices.ContainsFunc(made, func(value string) bool { return beginsIn(q.Text, value) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // undecided says whether a phrase is about the audience and for a person to
@@ -315,37 +370,34 @@ func undecided(a answer, p Phrase) bool {
 }
 
 // closest returns the place of the phrase of a correction that stands for a
-// phrase of the first answer: the one with the most words in common. A
-// phrase that was misquoted comes back with other letters, and still with
-// its words. A phrase of one word may have none left, and then it is the one
-// with the fewest letters changed, if that is one letter or one in four. The
-// endings of Turkish make many words half alike, so no more than that will
-// do. It is -1 when there is none.
+// phrase of the first answer: the one with the most words in common, and of
+// those the one with the fewest letters changed. A phrase that was misquoted
+// comes back with other letters, and still with its words. A phrase of one word
+// may have none left, and then no more may be changed than one letter or one in
+// four, because the endings of Turkish make many words half alike. It is -1
+// when there is none.
 func closest(p Phrase, among []Phrase) int {
-	best, most := -1, 0
-	for i, q := range among {
-		common := 0
-		others := strings.Fields(plain(q.Text))
-		for _, w := range strings.Fields(plain(p.Text)) {
-			if slices.Contains(others, w) {
-				common++
-			}
-		}
-		if common > most {
-			best, most = i, common
-		}
-	}
-	if best >= 0 {
-		return best
-	}
 	letters := spell(strings.ToLower(p.Text)).letters
-	fewest := max(1, len(letters)/4) + 1
+	best, most, fewest := -1, 0, max(1, len(letters)/4)+1
 	for i, q := range among {
-		if n := distance(letters, spell(strings.ToLower(q.Text)).letters); n < fewest {
-			best, fewest = i, n
+		common := inCommon(p.Text, q.Text)
+		changed := distance(letters, spell(strings.ToLower(q.Text)).letters)
+		if common > most || common == most && changed < fewest {
+			best, most, fewest = i, common, changed
 		}
 	}
 	return best
+}
+
+// inCommon counts the words of one text that the other one has too.
+func inCommon(a, b string) int {
+	common, others := 0, strings.Fields(plain(b))
+	for _, w := range strings.Fields(plain(a)) {
+		if slices.Contains(others, w) {
+			common++
+		}
+	}
+	return common
 }
 
 // content is one condition: its id, and what it says without the id.
