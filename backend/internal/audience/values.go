@@ -185,7 +185,7 @@ func numbers(phrase string) map[int64]bool {
 	lastWasTens := false
 	before := ""
 	// A mark is a word too: "40 yaş, altı aydır" has a six, "31 yaş altı" has none.
-	text = marks.ReplaceAllString(text, " , ")
+	text = anyMark.ReplaceAllString(text, " , ")
 	for _, raw := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != ',' }) {
 		w := plain(raw)
 		if n, err := strconv.ParseInt(w, 10, 64); err == nil {
