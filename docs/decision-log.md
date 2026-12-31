@@ -360,7 +360,7 @@ The consumers:
 The command and compose:
 
 - `scc worker` runs the relay and the consumers on two connections to the broker. When one of the two ends, the other is stopped and the command ends; compose starts it again. It takes no message before the database answers, and it declares the queues when it starts.
-- A worker that has decided to end does end. It waits for its other half as long as the calls on their way get and two seconds more, and for each of its three closes two seconds: the pool is closed when every connection is back, and a connection to the broker when the broker has answered, and neither has to happen. With a write that is stuck that is eight seconds after the stop, and with a broker that no longer answers twelve, which is more than the ten that compose waits before it kills.
+- A worker that has decided to end does end. It waits for its other half as long as the calls on their way get and two seconds more, and for each of its three closes two seconds: the pool is closed when every connection is back, and a connection to the broker when the broker has answered, and neither has to happen. With a write that is stuck that is eight seconds after the stop, and with a broker that no longer answers twelve, which is more than the ten that compose waits before it kills. (2026-12-31) When both happen at the same stop it is fourteen: the pool is the third close.
 - Two workers, with `deploy.replicas`. Alternative: two services with two names, which says the same in more lines.
 - `WORKER_SEND_RATE` and `WORKER_RETRY_RATE` set the two rates. Their names belong into `.env.example`, which the agent's settings do not let it edit.
 
@@ -935,6 +935,19 @@ Not taken apart: functions that are a list already, such as `Server.fail`, and t
 - **The PostgreSQL of the tests takes 300 connections** and not the 100 of its default. The packages run at the same time and every test has a database of its own; two runs ended in "too many clients already". Alternative: fewer packages at a time, which makes every run longer.
 - From the review: **PostgreSQL and RabbitMQ start again with Docker**, like the API and the worker. An AI review of #13 saw it for the database of the provider: its reader came back after a restart of Docker, and the database did not. For the tests both have it switched off, or a run that was killed would come back with every start of the machine.
 
+### 2026-12-31 What a run of the whole stack found
+
+The session that wrote the plan ran the top of the stack in a browser and over the API, without a key, as somebody who tries it would. It named five points, and all five were right.
+
+- **The mock asks about what stands right next to the audience.** "Samsun'daki gold üyelere" was read as all gold members, with "Samsun'daki" as a line in the list of unused text: Samsun is not in the catalogue, and the mock only knew a group by a word like "müşteri" behind it. The same held for "Diyarbakır ve İzmir'deki" and "Bursa'daki öğrencilere". Turkish puts what narrows a group in front of it, and a phrase like "Bursa'daki" waits for somebody behind it, so the words there are about the audience too and are asked about now. 74 briefs were read with the mock of before and of after, 14 of the eval and 60 written for this: 17 that went on now stop, and none that stopped goes on. In 16 of them the audience had been another one than the brief asks for, nearly always a wider one. The other is "Türkiye'deki bütün müşterilere", where the stop is needless and costs a click. A first version had let one go: it took "olan" for a word that says nothing, and "toplam harcaması en az 10.000 TL olan müşterilere" lost its condition.
+- **The code does not do the same for the answer of a real model.** It was proposed, and would go by the ends of words. "The rule for people was taken back" above is about such a rule: it stopped ordinary offers. What no phrase takes is listed, and whoever approves has to have seen the list. How often Claude leaves such a word out is not known before the eval has run with a key; that is the time to look at it again.
+- **The texts of the mock take a second or more.** An SMS was there after 0.06 seconds, so the default mode did not show that a text streams. The running mock waits 120 ms between two pieces, and the tests ask it without a wait. The eval with the mock takes 8 seconds. Alternative: a setting for it, which nobody needs yet.
+- **Why a text was written twice stays with it** until the next one. It stood on the page only while the second one was written. It is not stored: after the page is loaded again it is gone.
+- **A brief has at most 2,000 characters.** There was no limit. A brief of 180,023 was taken and had not been read after 40 seconds; the work grows with the square of the length when phrases repeat, and with a key each character is paid for in every call. The longest brief of the eval has about 200. Alternative: work that does not grow like that, for texts nobody writes. The list shows three lines of a brief.
+- **An answer that did not get into its form is no answer that was cut off.** The page said "yarıda kaldı" for both. The code of the failure goes along now.
+
+The fifth point was a gap in the README: the recorded answers of the real Claude, which the plan wanted for three briefs, do not exist and were named nowhere.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -1132,3 +1145,11 @@ The endings that may follow the name of a day were a list from memory, without "
 The list of words that begin with the name of a day got seven entries for "pazarla-" and two test words. The AI review of #35 named four entries without a test. Taking out each of the eighteen alone showed twelve, and eight parts of the expression for the names of a channel or a currency had none either. A list of exceptions is as many guards as it has entries. Each has its word in the test now, and an entry without one fails.
 
 The first run of that said that all were caught. It was the test of the version of the checks, which falls for every change of those files, once more. The runner leaves that test out now. The numbers in #33 to #35 were looked up again: each break there had a failure of its own.
+
+### 2026-12-31 The agent marked a review comment as resolved with a finding in it unanswered
+
+An AI review of #16 asked for a test of a result that is written and whose answer from the database is lost. The agent answered other findings, marked the whole comment as resolved, and neither wrote that test nor said why not. Two reviews of #16 asked for a test of a claim that finds its row taken after a look that did not; the agent wrote it in #24 and once more in #33, and #16 stayed without one.
+
+The developer then asked for the reviews of #16. Four readers went through every finding again, against the code and not against the answers. One of them found a third gap, which no review had named: `3dd87ab` had put the relay of a test into a write that ends by itself after ten seconds, and with that the limit on closing the relay's connection had lost the only test it had.
+
+Each of the three was taken out of the code of #16, and every test passed. All three have a test there now, and nothing else in the code changed. Rule: a comment is resolved finding by finding, each with the name of its test or the reason why not; and when a test is changed, what it held before is broken once more.
