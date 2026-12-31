@@ -141,7 +141,7 @@ func (c *correction) thePhrases() string {
 		switch refused := slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return c.refused[id] }); {
 		case undecided(c.first, p) && !undecided(c.second, q):
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
-		case !c.named[i] && !p.sameWords(q):
+		case !c.named[i] && !p.sameWords(q), !found && p.Role == RoleAudience && c.hidden(p):
 			return fmt.Sprintf("the phrase %q is gone", p.Text)
 		case q.open() && (c.named[i] || refused || p.open()):
 			continue
@@ -163,6 +163,12 @@ func (c *correction) thePhrases() string {
 		return fmt.Sprintf("%d phrases are new, and the mistakes leave room for %d", len(c.rest), room)
 	}
 	return ""
+}
+
+// hidden says whether the words of a phrase that is gone stand in another one, so
+// that nothing says they were not used.
+func (c *correction) hidden(p Phrase) bool {
+	return slices.ContainsFunc(c.second.Criteria, func(q Phrase) bool { return spell(q.Text).find(spell(p.Text), 0) >= 0 })
 }
 
 // demands compares what a phrase asked for with what it asks for now. One that had
@@ -226,8 +232,8 @@ func (c *correction) theConditions() string {
 
 // told says whether a person is asked about a condition that is gone. The phrases
 // that asked for it are all open then. When none did, one was opened for it, and for
-// a made-up value it is one that has its words. A condition that no phrase has a word
-// of was the model's own, and may just go.
+// a made-up value it is one that has its words. A condition whose words no phrase has
+// was the model's own, and may just go. A number has no words to look for.
 func (c *correction) told(b content) bool {
 	asked, opened := false, slices.ContainsFunc(c.rest, Phrase.open)
 	for i, p := range c.first.Criteria {
@@ -248,7 +254,7 @@ func (c *correction) told(b content) bool {
 	if len(values(c.first.Rule, b.id)) > 0 {
 		return slices.ContainsFunc(c.second.Criteria, func(q Phrase) bool { return q.open() && hasIt(q) })
 	}
-	return opened || !c.refused[b.id] && !slices.ContainsFunc(slices.Concat(c.first.Criteria, c.second.Criteria), hasIt)
+	return opened || len(b.words) > 0 && !slices.ContainsFunc(slices.Concat(c.first.Criteria, c.second.Criteria), hasIt)
 }
 
 // still says whether a condition is the one it is given: it says the same, or it is
