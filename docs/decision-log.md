@@ -1127,8 +1127,8 @@ The AI review of #21 said that the time limit of a stream stays on its connectio
 
 The endings that may follow the name of a day were a list from memory, without "-dır" and "-daki". "Son gün 31 Aralıktır" had passed until then and was told as made up. The next AI review found it, and the agent added the two. Then the two reviewers found "31 Aralık-stoklarla", "pazarki" and "31 Aralıktadır". The endings of Turkish are too many to list. The words that begin with the name of a day are few, and it is those that are listed now: "pazartesi", "pazarlama", "pazarlık". When a list is found wrong twice, it is the wrong list.
 
-### 2026-12-31 The agent tested a list by one of its entries
+### 2026-12-31 The agent tested a list by some of its entries
 
-The list of words that begin with the name of a day got seven entries for "pazarla-" and one test word. The AI review of #35 named four entries without a test. Taking out each of the eighteen alone showed twelve, and eight parts of the expression for the names of a channel or a currency had none either. A list of exceptions is as many guards as it has entries. Each has its word in the test now, and an entry without one fails.
+The list of words that begin with the name of a day got seven entries for "pazarla-" and two test words. The AI review of #35 named four entries without a test. Taking out each of the eighteen alone showed twelve, and eight parts of the expression for the names of a channel or a currency had none either. A list of exceptions is as many guards as it has entries. Each has its word in the test now, and an entry without one fails.
 
 The first run of that said that all were caught. It was the test of the version of the checks, which falls for every change of those files, once more. The runner leaves that test out now. The numbers in #33 to #35 were looked up again: each break there had a failure of its own.
