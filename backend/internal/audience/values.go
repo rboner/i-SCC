@@ -107,9 +107,14 @@ func offers(text string) []string {
 	return out
 }
 
+// noCode is a word in capitals that can come right after the word "kod" and is
+// none: a channel, or an amount without a space.
+var noCode = regexp.MustCompile(`^(?:SMS|\d*(?:TL|TRY|L[İI]RA))$`)
+
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
-// right after the word "kod".
+// right after the word "kod". One that begins with a number needs three of them:
+// "2XL" is a size. "Kodu SMS ile gönderelim" has none.
 func codes(text string) []string {
 	var out []string
 	announced := false
@@ -118,11 +123,14 @@ func codes(text string) []string {
 			continue
 		}
 		capitals, digits, other := 0, 0, 0
+		first := 0 // the capitals in front of the first digit
 		for _, r := range w {
 			switch {
-			case unicode.IsUpper(r) && digits == 0:
-				capitals++
 			case unicode.IsUpper(r):
+				capitals++
+				if digits == 0 {
+					first++
+				}
 			case r == '-':
 			case unicode.IsDigit(r):
 				digits++
@@ -131,7 +139,7 @@ func codes(text string) []string {
 			}
 		}
 		switch {
-		case other == 0 && capitals >= 2 && digits > 0, other == 0 && announced && capitals >= 2:
+		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3) && !noCode.MatchString(w):
 			out = append(out, w)
 			announced = false
 		default:
@@ -187,6 +195,10 @@ func numbers(phrase string) map[int64]bool {
 			before = w
 			continue
 		}
+		if w == plain("altı") && (before == plain("yaş") || before == plain("yaşın")) {
+			moved, last, lastWasTens, before = true, 0, false, w // "31 yaş altı" is under 31, and no six
+			continue
+		}
 		if n, ok := lookup(units, w); ok {
 			if lastWasTens {
 				n += last
@@ -201,9 +213,8 @@ func numbers(phrase string) map[int64]bool {
 			}
 			said[last*days] = true
 		}
-		switch w {
-		case plain("fazla"), plain("büyük"), plain("az"), plain("küçük"), plain("altında"), plain("üstünde"), plain("üzerinde"):
-			moved = moved || before != "en"
+		if movesABound(w) && before != "en" {
+			moved = true
 		}
 		last, lastWasTens = 0, false
 		before = w
@@ -214,6 +225,21 @@ func numbers(phrase string) map[int64]bool {
 		}
 	}
 	return said
+}
+
+// movesABound says whether a word makes a bound exclude its number. The words
+// for a place can have more endings: "altında", "altındaki".
+func movesABound(w string) bool {
+	switch w {
+	case plain("fazla"), plain("büyük"), plain("az"), plain("küçük"):
+		return true
+	}
+	for _, place := range []string{"altında", "üstünde", "üzerinde"} {
+		if strings.HasPrefix(w, plain(place)) {
+			return true
+		}
+	}
+	return false
 }
 
 func lookup(list map[string]int64, word string) (int64, bool) {

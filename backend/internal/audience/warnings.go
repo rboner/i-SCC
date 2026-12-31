@@ -65,11 +65,23 @@ func aboutOffer(r Reading, brief string) []Warning {
 			out = append(out, Warning{Kind: OfferMissing, Value: value, Text: fmt.Sprintf("Brief'te geçiyor ama teklifte yok: %s", value)})
 		}
 	}
+	// The last day, and a discount without a number such as free shipping,
+	// have no value to compare. They are copied from the brief, so they
+	// stand in it.
 	inBrief := offers(brief)
+	invented := func(value string) {
+		out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
+	}
 	for _, value := range offered {
-		if !holds(inBrief, value) && !standsIn(brief, value) {
-			out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
+		if !holds(inBrief, value) && !standsAlone(brief, value) {
+			invented(value)
 		}
+	}
+	if ends := r.Offer.Ends; ends != "" && !beginsIn(brief, ends) {
+		invented(ends)
+	}
+	if discount := r.Offer.Discount; discount != "" && len(offerValues(Offer{Discount: discount})) == 0 && !beginsIn(brief, discount) {
+		invented(discount)
 	}
 	return out
 }
@@ -125,18 +137,74 @@ func holds(list []string, value string) bool {
 	return slices.ContainsFunc(list, func(v string) bool { return plain(v) == plain(value) })
 }
 
-// standsIn says whether a value stands in a brief as words of their own.
-func standsIn(brief, value string) bool {
+// standsAlone says whether a value stands in a text as words of their own.
+func standsAlone(brief, value string) bool { return standsIn(brief, value, false) }
+
+// beginsIn is standsAlone for words that may have one more ending in the text:
+// "pazar günü" stands in "pazar gününe kadar", and "31 aralık" in "31 aralığa
+// kadar". "Pazar" does not stand in "pazartesi", nor "ocak 3" in "ocak 31".
+func beginsIn(brief, value string) bool {
+	return standsIn(brief, value, true) || softenedIn(brief, value)
+}
+
+// softenedIn looks for a value whose last letter became another one in front of
+// an ending that begins with a vowel, as in "kitap" and "kitabı".
+func softenedIn(brief, value string) bool {
 	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
-	inWord := func(i int) bool {
-		return i >= 0 && i < len(text.letters) && (unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i]) || text.letters[i] == '-')
+	last := len(looked.letters) - 1
+	if last < 0 {
+		return false
 	}
+	soft, ok := map[rune]rune{'k': 'ğ', 'p': 'b', 'ç': 'c', 't': 'd'}[looked.letters[last]]
+	if !ok {
+		return false
+	}
+	looked.letters[last] = soft
 	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
-		if !inWord(i-1) && !inWord(i+len(looked.letters)) {
+		end := i + len(looked.letters)
+		if !text.inWord(i-1) && end < len(text.letters) && strings.ContainsRune("aeiouöü", text.letters[end]) {
 			return true
 		}
 	}
 	return false
+}
+
+func standsIn(brief, value string, ending bool) bool {
+	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
+	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
+		end := i + len(looked.letters)
+		if !text.inWord(i-1) && (!text.inWord(end) || ending && !anotherWord(looked.letters, text.letters[end:])) {
+			return true
+		}
+	}
+	return false
+}
+
+// inWord says whether a place of a text is part of a word or of a number.
+func (s spelled) inWord(i int) bool {
+	return i >= 0 && i < len(s.letters) && (unicode.IsLetter(s.letters[i]) || unicode.IsDigit(s.letters[i]) || s.letters[i] == '-')
+}
+
+// anotherWord says whether what follows a value makes another day or another
+// word of it: one more digit, or the rest of a longer word. "Pazar" is in
+// "pazara", "pazarki" and "pazar-kaçırmayın", and not in "pazartesi" or
+// "pazarlama". The endings of a Turkish word are too many to list, and the
+// words that begin with the name of a day or a month are few.
+func anotherWord(value, after []rune) bool {
+	if unicode.IsDigit(after[0]) {
+		return true
+	}
+	begins, goesOn := plain(string(value)), plain(string(after))
+	return slices.ContainsFunc(longerWords, func(w [2]string) bool {
+		return strings.HasSuffix(begins, plain(w[0])) && strings.HasPrefix(goesOn, plain(w[1]))
+	})
+}
+
+// longerWords are the words that begin with the name of a day or a month: the
+// name, and how the word goes on.
+var longerWords = [][2]string{
+	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
+	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pat"}, {"aralık", "sız"}, {"aralık", "lı"},
 }
 
 // outside returns a brief without the stretches that some phrases take.
