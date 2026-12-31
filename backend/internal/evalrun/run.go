@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/content"
@@ -253,7 +254,7 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 	}
 	// An offer without a value can be said in many words, so a person looks
 	// for it and not the code.
-	if b.Offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: b.Offer.Discount})) == 0 {
+	if wordsBeside(b.Offer.Discount) {
 		t.ToFind = b.Offer.Discount
 	}
 	says := map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say ", content.PhoneInIt: "has the telephone number "}
@@ -263,6 +264,16 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 		}
 	}
 	return t
+}
+
+// wordsBeside says whether a discount has words that promise something besides
+// its amounts: "kargo bedava", and "%10 ve kahve ikramı". "%10 indirim" has none.
+func wordsBeside(discount string) bool {
+	words := strings.FieldsFunc(audience.WithoutAmounts(discount), func(r rune) bool { return !unicode.IsLetter(r) })
+	return slices.ContainsFunc(words, func(w string) bool {
+		w = strings.ToLower(strings.NewReplacer("İ", "i", "I", "ı").Replace(w))
+		return w != "ve" && w != "lik" && w != "lık" && !strings.HasPrefix(w, "indirim")
+	})
 }
 
 // finish ends the report with the briefs that were read as often as they

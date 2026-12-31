@@ -79,7 +79,7 @@ type Querier interface {
 func Database(ctx context.Context, db Querier, now time.Time) ([]Metric, error) {
 	out := []Metric{
 		{Name: "scc_deliveries", Type: Gauge, Help: "Messages of all campaigns by channel and state. queued, sending and retry_wait are open; sent, failed, dead and skipped are how a message ended."},
-		{Name: "scc_deliveries_oldest_due_seconds", Type: Gauge, Help: "For how long the oldest open message has been due. A number that keeps growing means that nobody asks for a message: the broker lost it, or no worker runs."},
+		{Name: "scc_deliveries_oldest_due_seconds", Type: Gauge, Help: "For how long the oldest open message has been due. It also grows while a long queue is worked off. When it keeps growing and nothing is sent, nobody asks for a message: the broker lost it, or no worker runs."},
 		{Name: "scc_channel_paused_seconds", Type: Gauge, Help: "For how long a channel is still paused after a 429, and 0 when it is not."},
 		{Name: "scc_outbox_unpublished", Type: Gauge, Help: "Messages that wait in the outbox for the broker."},
 		{Name: "scc_outbox_oldest_seconds", Type: Gauge, Help: "For how long the oldest message has waited in the outbox."},

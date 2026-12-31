@@ -196,9 +196,10 @@ func (tx stuckTx) Rollback(ctx context.Context) error {
 // then. It has five seconds of its own, so that a stop of the relay ends.
 func TestARollbackHasATimeLimit(t *testing.T) {
 	b := start(t, relay.Batch, relay.ConfirmWait)
+	db := stuck{testdb.Connect(t, b.url)}
 	ended := make(chan error, 1)
 	go func() {
-		_, err := b.relay.Once(context.Background(), stuck{testdb.Connect(t, b.url)})
+		_, err := b.relay.Once(context.Background(), db)
 		ended <- err
 	}()
 	select {

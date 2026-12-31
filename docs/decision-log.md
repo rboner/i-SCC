@@ -1058,7 +1058,8 @@ A rule for words is tried with the sentences that are there already, the example
 
 - The findings are fixed on top of the stack and not in the pull request they were reported on. Each push to a lower one starts another review of it, and every branch above it has to be merged and checked again. Alternative: each fix where it belongs, as in the rounds before. Three rounds of that cost most of a night.
 - When somebody goes on without a phrase, an offer that names the people of that phrase is asked about once more. Alternative: a warning. It would be one among several, and the offer goes to people it was not meant for.
-- "Online", "Net", "Site", "Link" and "Biz" with one capital are no endings of a link, so "Ornek.Net" passes. Alternative: to stop "başladı.Net fiyatlar", which people write more often. A test has the price.
+- When the phrase only may name them, "gold üyeye özel", that is told and has to be accepted, as after a reading.
+- "Online", "Net", "Site", "Link", "Dev" and "Biz" with one capital are no endings of a link, so "Ornek.Net" passes. With a path behind it, "Ornek.Net/indirim", it is one. Alternative: to stop "başladı.Net fiyatlar", which people write more often. A test has the price.
 - A text that Claude declined says why only until the page is loaded again. The reason would need a column of its own. It is in the README under the limits.
 
 ### 2026-12-31 "More than 10,000 lira" is more than 10,000 lira
@@ -1113,4 +1114,4 @@ The agent also ran checks, tests and breaks at the same time, next to two progra
 
 The AI review of #21 said that the time limit of a stream stays on its connection, and proposed a test. The agent wrote the change and the test together. Only when the change was taken back did it show that the test passed without it: `net/http` takes the limit off by itself. The proposed test has to run on the code as it is, before anything is changed.
 
-The endings that may follow the name of a day were a list from memory, without "-dır" and "-daki". "Son gün 31 Aralıktır" had passed until then and was told as made up. The next AI review found it. A list that replaces a rule has to be tried on what the rule had let through.
+The endings that may follow the name of a day were a list from memory, without "-dır" and "-daki". "Son gün 31 Aralıktır" had passed until then and was told as made up. The next AI review found it, and the agent added the two. Then the two reviewers found "31 Aralık-stoklarla", "pazarki" and "31 Aralıktadır". The endings of Turkish are too many to list. The words that begin with the name of a day are few, and it is those that are listed now: "pazartesi", "pazarlama", "pazarlık". When a list is found wrong twice, it is the wrong list.

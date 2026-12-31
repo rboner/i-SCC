@@ -248,6 +248,23 @@ func TestDropAsksAgainAboutPeople(t *testing.T) {
 	if last, ok := Drop(after, 2); !ok || len(Open(last.Phrases, last.Segment)) != 0 {
 		t.Errorf("%v, still open: %+v", ok, Open(last.Phrases, last.Segment))
 	}
+
+	// "Gold üyeye özel" may be about the words and not about the people. It
+	// said nothing new while the rule had them, and is told now.
+	r.Phrases[2].Text = "gold üyeye özel %20"
+	after, ok = Drop(r, 1)
+	about := func(w Warning) bool { return w.Kind == PeopleElsewhere && w.Value == "gold üyeye özel %20" }
+	if !ok || len(Open(after.Phrases, after.Segment)) != 0 || !slices.ContainsFunc(after.Warnings, about) {
+		t.Errorf("%v, open %+v, warnings %+v; want the offer to be told", ok, Open(after.Phrases, after.Segment), after.Warnings)
+	}
+
+	// What was told about a phrase is not told any more when somebody is asked
+	// about it, and not when it is gone.
+	r.Phrases[2].Text = "gold üyelere %20"
+	r.Warnings = []Warning{mayNameSomebody(r.Phrases[2]), mayNameSomebody(r.Phrases[3])}
+	if after, _ = Drop(r, 1); len(after.Warnings) != 1 || after.Warnings[0].Value != "Konya'ya özel" {
+		t.Errorf("the warnings: %+v, want only the one of the tone", after.Warnings)
+	}
 }
 
 // The warning about a cart and no buying names the window. With another one
