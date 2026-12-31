@@ -73,7 +73,9 @@ func aboutOffer(r Reading, brief string) []Warning {
 		out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
 	}
 	for _, value := range offered {
-		if !Holds(inBrief, value) && !StandsIn(said, value) {
+		// What a code looks like is only guessed in a brief, so it is looked for.
+		// "500 TL" is not: it would stand in "1.500 TL".
+		if !Holds(inBrief, value) && (value != strings.TrimSpace(r.Offer.Code) || !StandsIn(said, value)) {
 			invented(value)
 		}
 	}
