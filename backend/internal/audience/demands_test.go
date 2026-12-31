@@ -51,18 +51,23 @@ func correctionsOfEveryKind(t *testing.T, where string) {
 		do   func(a *answer)
 	}
 	quote := func(i int, text string) func(a *answer) { return func(a *answer) { a.Criteria[i].Text = text } }
-	const tooLong = "the window is too long"
+	const (
+		tooLong    = "the window is too long"
+		misquoted  = "the window is misquoted"
+		otherWords = "the window is quoted in other words"
+		oneID      = "the city has two conditions with one id"
+	)
 	mistakes := []change{
 		{tooLong, func(a *answer) { drop(a, "c3"); give(a, twoYears) }},
 		{"the city is misquoted", quote(city, "Konya'daa yaşayan")},
 		{"the city is quoted in other words", quote(city, "Konyalı")},
 		{"the tier is misquoted", quote(tier, "silver üyeleree")},
-		{"the window is misquoted", quote(window, "son 2 yılda alışverş yapanlara")},
-		{"the window is quoted in other words", quote(window, "iki yıldır alanlar")},
+		{misquoted, quote(window, "son 2 yılda alışverş yapanlara")},
+		{otherWords, quote(window, "iki yıldır alanlar")},
 		{"the open phrase is misquoted", quote(open, "sadık müşterilerimize")},
 		{"the tier has no condition", func(a *answer) { drop(a, "c2"); a.Criteria[tier].ConditionIDs = nil }},
 		{"the tier points to nothing", func(a *answer) { drop(a, "c2"); a.Criteria[tier].ConditionIDs = []string{"c9"} }},
-		{"the city has two conditions with one id", func(a *answer) { a.Rule.Conditions[0].ID = "c2"; a.Criteria[city].ConditionIDs = []string{"c2"} }},
+		{oneID, func(a *answer) { a.Rule.Conditions[0].ID = "c2"; a.Criteria[city].ConditionIDs = []string{"c2"} }},
 		{"a phrase about something else points to the city", func(a *answer) {
 			a.Criteria = append(a.Criteria, Phrase{Text: "duyuralım", Role: RoleOther, Verdict: Mapped, ConditionIDs: []string{"c1"}})
 		}},
@@ -126,12 +131,12 @@ func correctionsOfEveryKind(t *testing.T, where string) {
 	}
 	n := 0
 	try := func(did []change) {
-		first, names, long, nobodys := right(), []string{}, false, false
+		first, names := right(), []string{}
 		for _, m := range did {
 			m.do(&first)
 			names = append(names, m.what)
-			long, nobodys = long || m.what == tooLong, nobodys || m.what == cityWithout || m.what == cityOffer
 		}
+		has := func(what string) bool { return slices.Contains(names, what) }
 		_, faults := check(first, brief)
 		if len(faults) == 0 {
 			t.Fatalf("%v is no mistake", names)
@@ -143,11 +148,18 @@ func correctionsOfEveryKind(t *testing.T, where string) {
 			}
 		}
 		for i, c := range taken {
-			judge(c, i < 3 || long)
+			switch {
+			case has(oneID) && where != konya, i >= 3 && has(otherWords):
+				// In doubt it is refused: nobody can say which of two
+				// conditions with one id is the made-up one, or that an open
+				// phrase is the one that had other words.
+			default:
+				judge(c, i < 3 || has(tooLong) || has(misquoted))
+			}
 		}
 		for _, c := range refused {
 			switch {
-			case c.what == "the city is gone" && nobodys && where == konya:
+			case c.what == "the city is gone" && (has(cityWithout) || has(cityOffer)) && where == konya:
 				// Nobody asked for the city, so it may go.
 			case strings.HasSuffix(c.what, "phrase asks for it") && where != konya:
 				// The city was made up, so a person is asked about both.
@@ -187,6 +199,9 @@ func TestADemandIsNotLostInACorrection(t *testing.T) {
 	boughtIn := func(condition, id, category string) string {
 		return strings.NewReplacer(`"c3"`, `"`+id+`"`, `"category":null`, `"category":"`+category+`"`).Replace(condition)
 	}
+	days := func(id, n string) string {
+		return strings.NewReplacer(`"c3"`, `"`+id+`"`, "365", n).Replace(oneYear)
+	}
 	cities := func(names string) string { return strings.Replace(konya, `"Konya"`, names, 1) }
 	open := func(text string) Phrase { return Phrase{Text: text, Verdict: Unclear} }
 	buyers := p("son 2 yılda alışveriş yapanlara", "c3")
@@ -216,6 +231,69 @@ func TestADemandIsNotLostInACorrection(t *testing.T) {
 		"another phrase asks for the city, and is about the tier now": {"Konya'da olanlara, silver üyelere, Konya'da son 2 yılda alanlara",
 			written(t, "filtered", all(konya, silver, twoYears), p("Konya'daa olanlara", "c1"), p("silver üyelere", "c2"), p("Konya'da son 2 yılda alanlara", "c1", "c3")),
 			written(t, "filtered", all(silver), p("Konya'da olanlara", "c2"), p("silver üyelere", "c2"), open("Konya'da son 2 yılda alanlara")), Unusable},
+		"the condition without an id is another one": {"Konya'daki silver üyelere",
+			written(t, "filtered", all(konya, strings.Replace(silver, `"c2"`, `""`, 1)), p("Konya'daki", "c1"), p("silver üyelere", "")),
+			written(t, "filtered", all(konya, strings.Replace(silver, "silver", "gold", 1)), p("Konya'daki", "c1"), p("silver üyelere", "c2")), Unusable},
+		"two phrases ask for what the other one did": {"Konya'daki silver üyelere, sadık müşterilere",
+			written(t, "filtered", all(konya, silver), p("Konya'daki", "c1"), p("silver üyelere", "c2"), open("sadk müşterilere")),
+			written(t, "filtered", all(konya, silver), p("Konya'daki", "c2"), p("silver üyelere", "c1"), open("sadık müşterilere")), Unusable},
+		"the window became the one of another phrase": {"son 30 günde alanlara, son 2 yılda alanlara",
+			written(t, "filtered", all(days("c1", "30"), twoYears), p("son 30 günde alanlara", "c1"), p("son 2 yılda alanlara", "c3")),
+			written(t, "filtered", all(days("c1", "30")), p("son 30 günde alanlara", "c1"), p("son 2 yılda alanlara", "c1")), Unusable},
+		"a window that was right has another number": {"Konya'daki, son 30 günde alanlara",
+			written(t, "filtered", all(konya, days("c3", "30")), p("Konyadaki", "c1"), p("son 30 günde alanlara", "c3")),
+			written(t, "filtered", all(konya, days("c3", "300")), p("Konya'daki", "c1"), p("son 30 günde alanlara", "c3")), Unusable},
+		"a window without an id has another number": {"son 30 günde alanlara",
+			written(t, "filtered", all(days("", "30")), p("son 30 günde alanlara", "")),
+			written(t, "filtered", all(days("c3", "300")), p("son 30 günde alanlara", "c3")), Unusable},
+		"a window with the id of another one has another number": {"Konya'daki, son 30 günde alanlara",
+			written(t, "filtered", all(konya, days("c1", "30")), p("Konya'daki", "c1"), p("son 30 günde alanlara", "c1")),
+			written(t, "filtered", all(konya, days("c3", "300")), p("Konya'daki", "c1"), p("son 30 günde alanlara", "c3")), Unusable},
+		"a window nobody asked for, and a phrase is open now": {"Konya'daki, son 2 yılda alışveriş yapanlara",
+			written(t, "filtered", all(konya, twoYears), p("Konya'daki", "c1")),
+			written(t, "filtered", all(konya), p("Konya'daki", "c1"), open("son 2 yılda alışveriş yapanlara")), NeedsDecision},
+		"a window nobody asked for is gone": {"Konya'daki, son 2 yılda alışveriş yapanlara",
+			written(t, "filtered", all(konya, twoYears), p("Konya'daki", "c1")),
+			written(t, "filtered", all(konya), p("Konya'daki", "c1")), Unusable},
+		"a tier nobody asked for became something else": {"Konya'daki silver üyelere",
+			written(t, "filtered", all(konya, silver), p("Konya'daki", "c1")),
+			written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "silver üyelere", Role: RoleOther}), Unusable},
+		"a phrase about the channel is about the tone now": {"Konya'dakilere SMS atalım",
+			written(t, "filtered", all(konya), p("Konya'dakilre", "c1"), Phrase{Text: "SMS atalım", Role: RoleChannel}),
+			written(t, "filtered", all(konya), p("Konya'dakilere", "c1"), Phrase{Text: "SMS atalım", Role: RoleTone}), Unusable},
+		"a made-up value, and an offer has its words": {"Konya'daki müşterilere elmas fırsatı",
+			written(t, "filtered", all(konya, spoiled), p("Konya'daki", "c1"), Phrase{Text: "elmas fırsatı", Role: RoleOffer, ConditionIDs: []string{"c2"}}),
+			written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "elmas fırsatı", Role: RoleOffer}), Unusable},
+		"a demand behind a pointer to nothing": {"Konya'daki silver üyelere duyuralım.",
+			written(t, "filtered", all(konya, silver), p("Konya'daki silver üyelere", "c1", "c9")),
+			written(t, "filtered", all(konya), p("Konya'daki silver üyelere", "c1")), Unusable},
+		"a pointer to nothing is gone": {"Konya'daki silver üyelere duyuralım.",
+			written(t, "filtered", all(konya), p("Konya'daki silver üyelere", "c1", "c9")),
+			written(t, "filtered", all(konya), p("Konya'daki silver üyelere", "c1")), Unusable},
+		"a phrase that names its window twice": {"son 2 yılda alışveriş yapanlara",
+			written(t, "filtered", all(twoYears), p("son 2 yılda alışveriş yapanlara", "c3", "c3")),
+			written(t, "filtered", all(oneYear), buyers), Ready},
+		"a condition that nobody asked for": {"Konya'daki silver üyelere duyuralım.",
+			written(t, "filtered", all(konya, silver), p("Konya'daki silver üyelere", "c1")),
+			written(t, "filtered", all(konya), p("Konya'daki silver üyelere", "c1")), Unusable},
+		"a demand became a tone": {"Konya'daki silver üyelere duyuralım.",
+			written(t, "filtered", all(konya), p("Konya'daki", "c1"), p("silver üyelere")),
+			written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "silver üyelere", Role: RoleTone}), Unusable},
+		"a tier in the place of a window nobody asked for": {"Konya'da son 2 yılda alışveriş yapanlara",
+			written(t, "filtered", all(konya, twoYears), p("Konya'da son 2 yılda alışveriş yapanlara", "c1")),
+			written(t, "filtered", all(konya, silver), p("Konya'da son 2 yılda alışveriş yapanlara", "c1", "c2")), Unusable},
+		"one refused window became two conditions": {"son 2 yılda alışveriş yapanlara",
+			written(t, "filtered", all(twoYears), p("son 2 yılda", "c3"), p("alışveriş yapanlara", "c3")),
+			written(t, "filtered", all(oneYear, strings.NewReplacer("365", "300", "c3", "c4").Replace(oneYear)), p("son 2 yılda", "c3"), p("alışveriş yapanlara", "c4")), Unusable},
+		"who bought became who did not": {"Konya'daki, son 2 yılda alışveriş yapanlara",
+			written(t, "filtered", all(konya, twoYears), p("Konya'daki", "c1"), buyers),
+			written(t, "filtered", all(konya, strings.Replace(oneYear, "happened", "not_happened", 1)), p("Konya'daki", "c1"), buyers), Unusable},
+		"a misquoted phrase leaves another one its words": {"Konya'dakilere ve silver müşterilere",
+			written(t, "filtered", all(konya), p("Konyalı müşterilere", "c1"), p("silver müşterilere")),
+			written(t, "filtered", all(konya, silver), p("Konya'dakilere", "c1"), p("silver müşterilere", "c2")), Ready},
+		"a made-up value in a window that is right now": {"son 2 yılda bisiklet alanlara",
+			written(t, "filtered", all(boughtIn(twoYears, "c3", "bisiklet")), p("son 2 yılda bisiklet alanlara")),
+			written(t, "filtered", all(boughtIn(oneYear, "c3", "bisiklet")), p("son 2 yılda bisiklet alanlara", "c3")), NeedsDecision},
 		"a phrase about a channel in other words": {"Konya'dakilere SMS atalım",
 			written(t, "filtered", all(konya), p("Konya'dakilere", "c1"), Phrase{Text: "esemes", Role: RoleChannel}),
 			written(t, "filtered", all(konya), p("Konya'dakilere", "c1"), Phrase{Text: "SMS atalım", Role: RoleChannel}), Ready},
