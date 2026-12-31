@@ -99,8 +99,50 @@ actions=$(cat .github/workflows/*.yml .github/workflows/*.yaml \
   -e 's/^ *-* *uses: *\([^ ]*\).*$/\1/p' \
   -e 's/^ *container: *\([^ #]*\).*$/\1/p' \
   -e 's/^ *image: *\([^ #]*\).*$/\1/p')
-for pin in $images $actions; do
-  grep -q -F "\`$pin\`" docs/dependencies.md 2>/dev/null ||
+# So is the base image of a stage in a Dockerfile. "scratch" is no image, and
+# a stage may start from a stage above it, by that stage's name. Each file is
+# read line by line, because Docker accepts more than one spelling: "from" in
+# any case, options before the image, and a stage named like its own image.
+bases=""
+for dockerfile in $(git ls-files -co --exclude-standard | grep -E '(^|/)Dockerfile[^/]*$' || true); do
+  stages=" scratch "
+  # A last line without a newline at its end: read fills the words and still
+  # reports the end of the file, so the line is taken when a word is there.
+  while read -r word rest || [ -n "$word" ]; do
+    case $word in
+      [Ff][Rr][Oo][Mm]) ;;
+      *) continue ;;
+    esac
+    # The words of the line, one by one, without expanding a * in them.
+    set -f
+    # shellcheck disable=SC2086
+    set -- $rest
+    set +f
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --*) shift ;;
+        *) break ;;
+      esac
+    done
+    if [ $# -eq 0 ]; then
+      bad "a FROM line in $dockerfile names no image"
+      continue
+    fi
+    case $stages in
+      *" $1 "*) ;;
+      *) bases="$bases $1" ;;
+    esac
+    # The name after AS counts as a stage only for the lines below this one.
+    case ${2:-} in
+      [Aa][Ss]) stages="$stages${3:-} " ;;
+    esac
+  done <"$dockerfile"
+done
+# Only the Pin column counts. The other columns name images in their text,
+# such as `node` or `golang`, and that must not stand in for a pin.
+documented=$(awk -F'|' 'NF > 4 { print $3 }' docs/dependencies.md 2>/dev/null)
+for pin in $images $actions $bases; do
+  printf '%s\n' "$documented" | grep -q -F "\`$pin\`" ||
     bad "$pin is used but has no entry with that exact pin in docs/dependencies.md"
 done
 

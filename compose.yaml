@@ -1,5 +1,7 @@
 # The services the product runs on. `docker compose up` starts them without a
-# .env file. The api, the workers and the mock provider are not written yet.
+# .env file, creates the schema and fills an empty database with made-up
+# customers. It also runs the mock of the SMS and e-mail provider. The api and
+# the workers are not written yet.
 #
 # The PostgreSQL password and RabbitMQ's guest user are development defaults.
 # They protect nothing and are not meant to: PostgreSQL publishes no port, and
@@ -36,12 +38,94 @@ services:
       - "127.0.0.1:15672:15672"
     healthcheck:
       # Fails while the node runs but its listeners are closed, which a plain
-      # ping would report as healthy.
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # ping would report as healthy. It runs as the user of the broker: a
+      # check runs as root otherwise, and when it comes before the broker has
+      # written its cookie file, root writes that file and the broker cannot
+      # read it and stops. That happens when the broker starts slowly.
+      test: ["CMD", "gosu", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
-      timeout: 10s
+      # The check starts a runtime of its own, which takes long on a busy machine.
+      timeout: 30s
       retries: 12
+
+  # Runs once and exits: brings the database to the schema of this build.
+  migrate:
+    build: ./backend
+    # Build on every start. Without this Compose builds only when it has no
+    # image, and after a change to the source the old binary would run.
+    pull_policy: build
+    command: ["migrate"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # Runs once after migrate and exits: fills an empty database with made-up
+  # customers. On a database that has customers it changes nothing.
+  seed:
+    build: ./backend
+    pull_policy: build
+    command: ["seed"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  # The PostgreSQL of the mock provider: a server of its own, with a user that
+  # no service of the application is given. The provider stands in for a
+  # third party, and its record is what the sending code is checked against.
+  # On the application's server the application is the superuser and could
+  # write anywhere; here it cannot log in.
+  provider-db:
+    image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    environment:
+      POSTGRES_USER: provider
+      POSTGRES_PASSWORD: provider
+      POSTGRES_DB: provider
+    volumes:
+      - provider-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=provider", "--dbname=provider"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # Like the provider itself: after a restart of Docker both come back.
+    restart: unless-stopped
+
+  # The mock of the SMS and e-mail provider. docs/provider-contract.md says
+  # what the sending code may rely on. It publishes no port.
+  provider:
+    build: ./backend
+    pull_policy: build
+    command: ["provider"]
+    environment:
+      PROVIDER_DATABASE_URL: postgres://provider:provider@provider-db:5432/provider?sslmode=disable
+      # What can be set on the mock, taken from the environment of whoever
+      # starts the stack: PROVIDER_FAULTS=off docker compose up. Nothing has
+      # to be set; an empty value is the default.
+      PROVIDER_FAULTS: ${PROVIDER_FAULTS:-}
+      PROVIDER_RETRYABLE_RATE: ${PROVIDER_RETRYABLE_RATE:-}
+      PROVIDER_PERMANENT_RATE: ${PROVIDER_PERMANENT_RATE:-}
+      PROVIDER_THROTTLE_RATE: ${PROVIDER_THROTTLE_RATE:-}
+      PROVIDER_LOST_RATE: ${PROVIDER_LOST_RATE:-}
+      PROVIDER_SLOW_RATE: ${PROVIDER_SLOW_RATE:-}
+      PROVIDER_RETRY_AFTER: ${PROVIDER_RETRY_AFTER:-}
+    depends_on:
+      provider-db:
+        condition: service_healthy
+    healthcheck:
+      # The image has no shell and no curl, so the binary asks itself.
+      test: ["CMD", "/scc", "provider-health"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
 
 volumes:
   postgres-data:
+  provider-data:
   rabbitmq-data:

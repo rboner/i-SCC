@@ -20,10 +20,10 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 | File | Why it exists |
 | :- | :- |
 | `Makefile` | One place for the commands: `test`, `check`, `precommit`, `hooks`, `audit`. |
-| `scripts/check-backend.sh` | Go checks and the module audit from pinned images, so Go is not installed on the host. It starts the RabbitMQ that the Go tests talk to, from `compose.yaml`, and removes it. |
+| `scripts/check-backend.sh` | Go checks and the module audit from pinned images, so Go is not installed on the host. It starts the RabbitMQ and the PostgreSQL that the Go tests talk to, from `compose.yaml`, and removes them. |
 | `scripts/check-frontend.sh` | `npm ci` and the frontend's own four check scripts from a pinned Node image. |
 | `scripts/secret-scan.sh` | One pinned secret scanner for the hook and `make check`. It fails when the scan did not happen. |
-| `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool and every compose image. |
+| `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool, every compose image and every base image of a Dockerfile. |
 | `.claude/settings.json` | Denies agents the secret files and the usual destructive commands. It has no rule for `git push`: `CLAUDE.md` says what an agent may push. |
 | `.claude/agents/` | Three reviewers whose only tools are Read, Grep and Glob. |
 | `.claude/skills/review-change/` | How the working session hands a change to the reviewers. |
@@ -40,7 +40,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 - The secret scanner reads what git prints as a diff, with the key formats of its pinned version. It does not scan files that git treats as binary, and its own configuration skips some paths, `package-lock.json` among them.
 - `make frontend` runs whatever the four npm scripts say. It cannot tell a real linter from a script that prints a line, and a script that writes fixes repairs a copy and passes.
 - `make audit` reports a vulnerability only when non-test code can reach the affected function.
-- A `make test` that is killed cannot remove its RabbitMQ, which keeps running in a compose project named `scc-test-<pid>`. Later runs print its name and the command that removes it. They do not remove it, because they cannot tell it from the broker of a run that is still going. The name is unique among the processes of one machine, not across containers that share one Docker daemon.
+- A `make test` that is killed cannot remove its RabbitMQ and PostgreSQL, which keep running in a compose project named `scc-test-<pid>`. Later runs print its name and the command that removes it. They do not remove it, because they cannot tell it from the services of a run that is still going. The name is unique among the processes of one machine, not across containers that share one Docker daemon.
 - The check scripts have no tests in this tree. They were tested before the cut, and the tests are at the tag.
 - Nothing forces a review to happen, and a reviewer is an agent. The developer reading the diff is the check that counts.
 - The AI review in CI is advice, not a gate. It is one request to the Claude API without tools: the model gets the review contract, the title and the description of the pull request, and the diff, and the job posts its reply as a comment. The model cannot open a file, run a command or post by itself. There is no stored key: the job exchanges GitHub's identity token for a short-lived access token. The comments of a pull request are not sent, because on a public repository anyone can write one, and forks and drafts are skipped. What is left: the reply is posted unchanged, so text in a diff can still try to shape the comment; and the reviewer sees only the diff, not the code around it.
@@ -48,6 +48,6 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 
 ## Not run yet
 
-- The CI workflow has never run. On its first run, confirm four things: the job has Docker with Compose, the scan line says more than zero commits were scanned, a pull request with a fake key fails, and the job finishes inside its ten-minute limit although it downloads the Go, linter, Node and RabbitMQ images and builds with a cold cache. The `make audit` step has never run there either.
+- The CI workflow first ran on 2026-12-29, on the push of `main` and on pull request #1, and passed. The run with the broker step showed three of the four things that were to be confirmed: the job has Docker with Compose, the scan line said 68 commits, and the job took 2 minutes 18 seconds with nothing cached, inside its ten-minute limit. `make audit` ran there too. Not tried yet: that a pull request with a fake key fails.
 - `make frontend` has only run on a sample npm project: there is no frontend yet.
 - The AI review workflow first ran to the end on pull request #7, on 2026-12-29 UTC, and posted one comment in the format of the contract. Every run before that failed before the model answered. Not confirmed since the job became one API request: that a draft and a fork are skipped (a draft was skipped by the job as it was before), and what one run costs; the job prints the token counts of each run in its log. The trial of a leaked key that this line asked for no longer applies: the job has no stored key, and the model has no tools.
