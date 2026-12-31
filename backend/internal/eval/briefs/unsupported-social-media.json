@@ -1,0 +1,23 @@
+{
+  "name": "unsupported-social-media",
+  "kind": "partly_unsupported",
+  "table": "flag",
+  "why": "Who follows the shop somewhere else is not stored.",
+  "brief": "Son 45 günde elektronik alışverişi yapmış ve bizi Instagram'da takip eden müşterilere kulaklıklarda 500 TL indirim. Kod KULAK500.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "500 TL",
+    "code": "KULAK500",
+    "ends": ""
+  },
+  "flag": {
+    "core": "Instagram",
+    "within": "bizi Instagram'da takip eden müşterilere",
+    "verdicts": [
+      "unsupported"
+    ]
+  }
+}

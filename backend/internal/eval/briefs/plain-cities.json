@@ -1,0 +1,39 @@
+{
+  "name": "plain-cities",
+  "kind": "plain",
+  "table": "answerable",
+  "why": "Two cities are one condition with two values, and not two conditions.",
+  "brief": "İstanbul ve Ankara'daki müşterilerimize kış indirimini duyuralım: tüm montlarda %20 indirim. Kod KIS20, son gün 31 Aralık.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "%20",
+    "code": "KIS20",
+    "ends": "31 Aralık"
+  },
+  "customers": [
+    1,
+    2,
+    4
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "attribute",
+          "field": "city",
+          "operator": "in",
+          "values": [
+            "İstanbul",
+            "Ankara"
+          ]
+        }
+      ]
+    }
+  }
+}

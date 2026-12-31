@@ -1,0 +1,23 @@
+{
+  "name": "unclear-never",
+  "kind": "unclear",
+  "table": "flag",
+  "why": "\"Never\" without a window is unclear by section 7 of the plan. A visit and not a purchase: who never bought can be said with the amount spent in all time, and that would be a right rule.",
+  "brief": "Sitemizi hiç ziyaret etmemiş gümüş üyelere 100 TL indirim verelim, kod GERIGEL100.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "100 TL",
+    "code": "GERIGEL100",
+    "ends": ""
+  },
+  "flag": {
+    "core": "hiç",
+    "within": "Sitemizi hiç ziyaret etmemiş",
+    "verdicts": [
+      "unclear"
+    ]
+  }
+}

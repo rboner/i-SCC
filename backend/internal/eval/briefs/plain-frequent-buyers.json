@@ -1,0 +1,46 @@
+{
+  "name": "plain-frequent-buyers",
+  "kind": "plain",
+  "table": "answerable",
+  "why": "A window and a count that the brief gives in numbers, and two tiers.",
+  "brief": "Son 60 günde en az 3 kez alışveriş yapan gold ve platinum üyelerimize teşekkür etmek istiyoruz. Bir sonraki alışverişlerinde 250 TL indirim, kod TESEKKUR250.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "250 TL",
+    "code": "TESEKKUR250",
+    "ends": ""
+  },
+  "customers": [
+    3,
+    4
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "attribute",
+          "field": "loyalty_tier",
+          "operator": "in",
+          "values": [
+            "gold",
+            "platinum"
+          ]
+        },
+        {
+          "id": "c2",
+          "type": "event",
+          "event": "purchase",
+          "operator": "happened",
+          "within_days": 60,
+          "min_count": 3
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "name": "plain-age-and-spend",
+  "kind": "plain",
+  "table": "answerable",
+  "why": "Both bounds are included, one channel is named, and there is no offer: the amount belongs to the audience.",
+  "brief": "30 yaş ve üzeri, toplam harcaması en az 10.000 TL olan müşterilere sadece e-posta ile yeni koleksiyonu tanıtalım. Resmi bir dil kullanalım.",
+  "channels": [
+    "email"
+  ],
+  "offer": {
+    "discount": "",
+    "code": "",
+    "ends": ""
+  },
+  "customers": [
+    8,
+    10
+  ],
+  "reference": {
+    "scope": "filtered",
+    "rule": {
+      "match": "all",
+      "conditions": [
+        {
+          "id": "c1",
+          "type": "number",
+          "field": "age",
+          "operator": "at_least",
+          "value": 30
+        },
+        {
+          "id": "c2",
+          "type": "number",
+          "field": "lifetime_spend_try",
+          "operator": "at_least",
+          "value": 10000
+        }
+      ]
+    }
+  }
+}

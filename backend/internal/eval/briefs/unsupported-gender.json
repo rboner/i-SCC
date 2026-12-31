@@ -1,0 +1,23 @@
+{
+  "name": "unsupported-gender",
+  "kind": "partly_unsupported",
+  "table": "flag",
+  "why": "Nothing about a customer's gender is stored. The shoes belong to the offer.",
+  "brief": "İzmir'deki kadın müşterilerimize yeni sezon ayakkabılarda %25 indirim duyuralım. Kod: SEZON25, 10 Ocak'a kadar geçerli.",
+  "channels": [
+    "sms",
+    "email"
+  ],
+  "offer": {
+    "discount": "%25",
+    "code": "SEZON25",
+    "ends": "10 Ocak"
+  },
+  "flag": {
+    "core": "kadın",
+    "within": "kadın müşterilerimize",
+    "verdicts": [
+      "unsupported"
+    ]
+  }
+}
