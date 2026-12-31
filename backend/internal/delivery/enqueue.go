@@ -23,6 +23,8 @@ type Recipient struct {
 // Enqueue writes a row for every recipient, with the message that asks for
 // its first attempt, and sets the campaign to sending. It runs in the
 // transaction of the approval, so that either all of it happens or none.
+// now is the moment of the approval: every row has it as the time it was
+// made, and is due at once.
 func Enqueue(ctx context.Context, tx pgx.Tx, campaignID int64, recipients []Recipient, now time.Time) error {
 	if len(recipients) == 0 {
 		return errors.New("a campaign without a recipient cannot be sent")
@@ -49,11 +51,12 @@ func enqueueOne(ctx context.Context, tx pgx.Tx, campaignID int64, r Recipient, n
 	}
 	var id string
 	err := tx.QueryRow(ctx,
-		`insert into deliveries (campaign_id, customer_id, channel, address, subject, body, next_attempt_at)
-		 values ($1, $2, $3, $4, $5, $6, $7) returning id::text`,
+		`insert into deliveries (campaign_id, customer_id, channel, address, subject, body, created_at, next_attempt_at)
+		 values ($1, $2, $3, $4, $5, $6, $7, $7) returning id::text`,
 		campaignID, r.CustomerID, r.Channel, r.Address, subject, r.Body, now).Scan(&id)
 	if err != nil {
-		return fmt.Errorf("add the delivery for %s %s: %w", r.Channel, r.Address, err)
+		// The customer, not the address: an error ends in a log.
+		return fmt.Errorf("add the %s delivery of customer %d: %w", r.Channel, r.CustomerID, err)
 	}
 	message := Message{DeliveryID: id, Channel: r.Channel, AttemptNo: 1}
 	return publish(ctx, tx, id, broker.Exchange, broker.SendQueue(r.Channel), message, nil)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,10 +14,6 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/provider"
 )
-
-// stopGrace is how long the provider waits for open requests when it is
-// asked to stop. A test shortens it.
-var stopGrace = 5 * time.Second
 
 // providerPort is where the provider listens, and where the commands look for
 // it, when nothing else is set.
@@ -54,35 +49,7 @@ func serveProvider(ctx context.Context, getenv func(string) string, out io.Write
 	if addr == "" {
 		addr = ":" + providerPort
 	}
-	var listen net.ListenConfig
-	listener, err := listen.Listen(ctx, "tcp", addr)
-	if err != nil {
-		return fmt.Errorf("listen on %s: %w", addr, err)
-	}
-	if _, err := fmt.Fprintf(out, "provider: listening on %s\n", listener.Addr()); err != nil {
-		return err
-	}
-
-	web := &http.Server{Handler: server, ReadHeaderTimeout: 10 * time.Second}
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		<-ctx.Done()
-		// Requests that are being answered get a moment to finish. What is
-		// still open after it is cut off: an answer that takes longer, or a
-		// connection on which no request has come yet, which the server
-		// would otherwise wait for. Being asked to stop is not a failure.
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopGrace)
-		defer cancel()
-		if err := web.Shutdown(stopCtx); err != nil {
-			_ = web.Close()
-		}
-	}()
-	if err := web.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("serve: %w", err)
-	}
-	<-stopped
-	return nil
+	return serve(ctx, out, "provider", addr, server)
 }
 
 // providerConfig reads what is set on the mock from the environment. Nothing

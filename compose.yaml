@@ -1,7 +1,7 @@
 # The services the product runs on. `docker compose up` starts them without a
 # .env file, creates the schema and fills an empty database with made-up
-# customers. It also runs the mock of the SMS and e-mail provider. The api and
-# the workers are not written yet.
+# customers. It also runs the HTTP API, two workers and the mock of the SMS
+# and e-mail provider. There is no frontend yet.
 #
 # The PostgreSQL password and RabbitMQ's guest user are development defaults.
 # They protect nothing and are not meant to: PostgreSQL publishes no port, and
@@ -74,6 +74,36 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: "no"
+
+  # The HTTP API. It writes to PostgreSQL only; the workers carry on from
+  # there. On this machine it is at http://localhost:8080.
+  api:
+    build: ./backend
+    pull_policy: build
+    command: ["api"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+      AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+      # The names the API answers under next to localhost, with commas between
+      # them. A request sent to any other name is refused.
+      API_HOSTS: ${API_HOSTS:-}
+    ports:
+      # For this machine only. API_PORT chooses another port when 8080 is taken.
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      # After the seed, so that the first request finds the customers.
+      seed:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      # The image has no shell and no curl, so the binary asks itself: the
+      # database has the schema of this build, and the broker has the queues.
+      test: ["CMD", "/scc", "api-health"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
 
   # Publishes the outbox and sends what the queues hold. Two of them run: the
   # broker gives each queue to one, and the other takes over when that one

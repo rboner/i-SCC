@@ -3,6 +3,7 @@ package delivery
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -110,4 +111,28 @@ func TestTheDatabaseKeepsTheShapeOfADelivery(t *testing.T) {
 	refused("an SMS with a subject", checkViolation, "update deliveries set subject = 'Offer' where id = $1", ids[0])
 	refused("a channel that does not exist", checkViolation, "update deliveries set channel = 'push' where id = $1", ids[0])
 	refused("a pause for a channel that does not exist", checkViolation, "insert into channel_state (channel) values ('push')")
+}
+
+// An error ends in a log, and a log is no place for a phone number or an
+// e-mail address: an error of Enqueue names the customer.
+func TestAnErrorOfEnqueueNamesNoAddress(t *testing.T) {
+	ctx := context.Background()
+	conn, campaign := open(t)
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// The same address twice, which the table does not take.
+	twice := []Recipient{
+		{CustomerID: 1, Channel: broker.SMS, Address: phone, Body: "hello"},
+		{CustomerID: 1, Channel: broker.SMS, Address: phone, Body: "hello"},
+	}
+	err = Enqueue(ctx, tx, campaign, twice, t0)
+	if err == nil {
+		t.Fatal("an address was enqueued twice for one campaign")
+	}
+	if said := err.Error(); strings.Contains(said, phone) || !strings.Contains(said, "customer 1") {
+		t.Errorf("the error is %q, want the customer and not the address", said)
+	}
 }

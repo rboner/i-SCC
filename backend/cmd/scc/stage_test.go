@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -104,4 +106,52 @@ func (s *stage) approve() (campaign int64) {
 		s.t.Fatal(err)
 	}
 	return campaign
+}
+
+// serve starts the API on a port of the system's choice and returns its
+// address, what it ends with, and the way to stop it.
+func (s *stage) serve() (address string, served chan error, stop context.CancelFunc) {
+	s.t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	s.t.Cleanup(stop)
+	settings := map[string]string{"API_ADDR": "127.0.0.1:0"}
+	for name, value := range s.env {
+		settings[name] = value
+	}
+	out := &lines{}
+	served = make(chan error, 1)
+	go func() { served <- run(ctx, []string{"api"}, env(settings), out) }()
+	for deadline := time.Now().Add(30 * time.Second); address == ""; time.Sleep(20 * time.Millisecond) {
+		if line, _, found := strings.Cut(out.String(), "\n"); found {
+			address = strings.TrimPrefix(line, "api: listening on ")
+		}
+		select {
+		case err := <-served:
+			s.t.Fatalf("the API ended before it served: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatal("the API did not say where it listens")
+		}
+	}
+	return "http://" + address, served, stop
+}
+
+// ask makes a request to the API and returns the status and the body.
+func ask(t *testing.T, method, address, body string) (int, map[string]any) {
+	t.Helper()
+	request, err := http.NewRequest(method, address, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	var answer map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
+		t.Fatalf("%s %s: status %d, and an answer that is not JSON: %v", method, address, response.StatusCode, err)
+	}
+	return response.StatusCode, answer
 }

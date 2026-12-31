@@ -1,0 +1,127 @@
+// Package campaign holds what a marketer does with a campaign before it is
+// sent: a brief, the rule of its audience, a text for each channel, and the
+// approval, which writes the rows of the sending path.
+//
+// This is the plain form of it. The rule and the texts are written by a
+// person; the model that proposes them, the checks of a text, and the review
+// that an approval is bound to come later, and add to this without changing
+// what an approval writes.
+//
+// rule.go sets the audience and content.go a text, approve.go sends, with
+// recipients.go for who gets a message, and status.go reads a campaign.
+package campaign
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The errors a caller can do something about.
+var (
+	// ErrNotFound: there is no campaign with this id.
+	ErrNotFound = errors.New("there is no such campaign")
+	// ErrApproved: the campaign was approved, and nothing of it changes any more.
+	ErrApproved = errors.New("the campaign is approved, and nothing of it can be changed")
+	// ErrEmpty: nobody would get a message.
+	ErrEmpty = errors.New("nobody would get a message: a campaign without a recipient cannot be approved")
+	// ErrEveryone: the audience is every customer, and the approval did not say so.
+	ErrEveryone = errors.New("the audience is every customer: the approval has to say that this is meant")
+)
+
+// Invalid is a request that cannot be taken as it is, with what is wrong
+// with it, in words for the person who made it.
+type Invalid struct {
+	Problems []string
+}
+
+func (e *Invalid) Error() string { return strings.Join(e.Problems, "; ") }
+
+func invalid(format string, args ...any) error {
+	return &Invalid{Problems: []string{fmt.Sprintf(format, args...)}}
+}
+
+// storable says whether PostgreSQL can hold a text: it takes no NUL, and
+// nothing that is not UTF-8.
+func storable(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
+}
+
+// holdsNUL says whether a JSON text has the escape of a NUL in one of its
+// strings, which PostgreSQL does not take into a jsonb column.
+func holdsNUL(encoded []byte) bool {
+	for i := 0; i < len(encoded); i++ {
+		if encoded[i] != '\\' {
+			continue
+		}
+		if bytes.HasPrefix(encoded[i:], []byte(`\u0000`)) {
+			return true
+		}
+		i++ // what follows a backslash belongs to it
+	}
+	return false
+}
+
+// DB is a pool.
+type DB interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Create makes a campaign from a brief. It is a draft until it is approved.
+func Create(ctx context.Context, db DB, brief string) (id int64, err error) {
+	brief = strings.TrimSpace(brief)
+	if brief == "" {
+		return 0, invalid("a campaign needs a brief")
+	}
+	if !storable(brief) {
+		return 0, invalid("the brief holds a character that cannot be stored")
+	}
+	err = within(ctx, db, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "insert into campaigns (brief) values ($1) returning id", brief).Scan(&id)
+	})
+	return id, err
+}
+
+// draft locks a campaign and returns its brief. It fails when there is no
+// such campaign and when it is approved.
+func draft(ctx context.Context, tx pgx.Tx, id int64) (brief string, err error) {
+	var status string
+	err = tx.QueryRow(ctx, "select brief, status from campaigns where id = $1 for update", id).Scan(&brief, &status)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", ErrNotFound
+	case err != nil:
+		return "", fmt.Errorf("read campaign %d: %w", id, err)
+	case status != "draft":
+		return "", ErrApproved
+	}
+	return brief, nil
+}
+
+// within runs f in a transaction, and commits when f returns no error.
+func within(ctx context.Context, db DB, f func(pgx.Tx) error) error {
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() {
+		// After a commit this does nothing. It does not end with the caller's
+		// context, which may be over by now, and it has a limit of its own.
+		undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tx.Rollback(undo)
+	}()
+	if err := f(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
