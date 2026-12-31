@@ -282,9 +282,6 @@ func TestSentence(t *testing.T) {
 		Condition{ID: "c3", Type: Attribute, Field: "loyalty_tier", Operator: In, Values: []string{"gold", "platinum"}},
 		Condition{ID: "c4", Type: Number, Field: Age, Operator: AtMost, Value: number(25)},
 		Condition{ID: "c5", Type: Number, Field: LifetimeSpend, Operator: AtMost, Value: number(1250000)},
-		Condition{ID: "c4a", Type: Number, Field: Age, Operator: MoreThan, Value: number(40)},
-		Condition{ID: "c4b", Type: Number, Field: Age, Operator: LessThan, Value: number(18)},
-		Condition{ID: "c5a", Type: Number, Field: LifetimeSpend, Operator: MoreThan, Value: number(10000)},
 		Condition{ID: "c6", Type: Event, Event: CartAdd, Operator: Happened, WithinDays: days(3)},
 		Condition{ID: "c7", Type: Event, Event: Purchase, Operator: NotHappened, WithinDays: days(90), Category: "giyim"},
 		Condition{ID: "c8", Type: Event, Event: Visit, Operator: Happened, WithinDays: days(60), MinCount: count(3)},
@@ -303,9 +300,6 @@ func TestSentence(t *testing.T) {
 		"- sadakat seviyesi gold ya da platinum olanlar",
 		"- yaşı en çok 25 olanlar (25 dahil)",
 		"- toplam harcaması en çok 1.250.000 TL olanlar (1.250.000 TL dahil)",
-		"- 40 yaşından büyük olanlar (40 dahil değil)",
-		"- 18 yaşından küçük olanlar (18 dahil değil)",
-		"- toplam harcaması 10.000 TL'den fazla olanlar (10.000 TL dahil değil)",
 		"- son 3 günde (27 Aralık 2026 ve sonrası) en az 1 kez sepete ürün ekleyenler",
 		"- son 90 günde (1 Ekim 2026 ve sonrası) giyim kategorisinde hiç satın alma yapmayanlar",
 		"- son 60 günde (31 Ekim 2026 ve sonrası) en az 3 kez ziyaret edenler",
@@ -319,6 +313,32 @@ func TestSentence(t *testing.T) {
 
 	if got := Sentence(Segment{Scope: Everyone}, noon(t)); got != "Bütün müşteriler." {
 		t.Errorf("the sentence for everyone is %q", got)
+	}
+}
+
+// The marketer reads whether the number itself counts.
+func TestTheSentenceOfABoundThatIsLeftOut(t *testing.T) {
+	for want, c := range map[string]Condition{
+		"40 yaşından büyük olanlar (40 dahil değil)":                           {Field: Age, Operator: MoreThan, Value: number(40)},
+		"18 yaşından küçük olanlar (18 dahil değil)":                           {Field: Age, Operator: LessThan, Value: number(18)},
+		"toplam harcaması 10.000 TL'den fazla olanlar (10.000 TL dahil değil)": {Field: LifetimeSpend, Operator: MoreThan, Value: number(10000)},
+		"toplam harcaması 500 TL'den az olanlar (500 TL dahil değil)":          {Field: LifetimeSpend, Operator: LessThan, Value: number(500)},
+	} {
+		c.ID, c.Type = "c1", Number
+		if _, problems := Check(filtered(All, c)); len(problems) != 0 {
+			t.Errorf("%s: %v", want, problems)
+		}
+		if got := ConditionSentence(c, noon(t)); got != want {
+			t.Errorf("the sentence is %q, want %q", got, want)
+		}
+	}
+}
+
+// A stored answer of the model belongs to the check that let it through, which is
+// known by its source. What the check accepts has to be in that file.
+func TestTheSourceOfTheCheckHasItsOperators(t *testing.T) {
+	if !strings.Contains(CheckSource, "comparisons = ") {
+		t.Error("the operators that Check accepts are not in CheckSource")
 	}
 }
 

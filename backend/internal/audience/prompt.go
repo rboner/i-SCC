@@ -116,7 +116,7 @@ The values, with other names a brief may use:
 - A week is 7 days, a month 30, a year 365. A window has at most 365 days; a longer one is unsupported.
 - When the brief names no window, within_days is null: the system then assumes one and tells the marketer. Do not fill in a number yourself. But "hiç" without a window is unclear.
 - When the brief names no number of times, min_count is null.
-- The value of a number is the one that stands in the brief, never the one next to it. "en az N", "N ve üzeri", "N yaş üstü": at_least N. "en fazla N": at_most N. "N'den fazla", "N'den büyük", "N'nin üzerinde": more_than N. "N'den az", "N'den küçük", "N yaş altı", "N'nin altında": less_than N. min_count has no such word and includes its number: "3'ten fazla kez" is 4.
+- The value of a number is the one that stands in the brief, never the one next to it. "en az N", "N ve üzeri", "N yaş üstü": at_least N. "en fazla N": at_most N. "N'den fazla", "N'den büyük", "N'nin üstünde", "N'nin üzerinde", also of an age: more_than N. "N'den az", "N'den küçük", "N yaş altı", "N'nin altında": less_than N. min_count has no such word and includes its number: "3'ten fazla kez" is 4.
 
 # What the rule cannot say
 

@@ -94,7 +94,8 @@ func aboutNumbers(r Reading, c segment.Condition) []Warning {
 			if p.Role != RoleAudience || !slices.Contains(p.ConditionIDs, c.ID) {
 				return false
 			}
-			if c.Field == segment.LifetimeSpend {
+			// "Older than 40" is "at least 41", and it is not "more than 41".
+			if c.Field == segment.LifetimeSpend || c.Operator == segment.MoreThan || c.Operator == segment.LessThan {
 				said, _ := numbers(p.Text)
 				return said[n]
 			}

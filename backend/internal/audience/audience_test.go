@@ -411,6 +411,8 @@ func TestTheWarningsOfAReading(t *testing.T) {
 			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"more_than","value":10000}`), p("10.000 TL'den fazla harcayan müşteriler", "c1")), nil},
 		"an amount that was moved by one": {"10.000 TL'den fazla harcayan müşteriler",
 			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"at_least","value":10001}`), p("10.000 TL'den fazla harcayan müşteriler", "c1")), []string{AssumedNumber}},
+		"an age that was moved twice": {"40 yaşından büyük müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"age","operator":"more_than","value":41}`), p("40 yaşından büyük müşteriler", "c1")), []string{AssumedNumber}},
 		"an age that was moved by one": {"40 yaşından büyük müşteriler",
 			written(t, "filtered", all(`{"id":"c1","type":"number","field":"age","operator":"at_least","value":41}`), p("40 yaşından büyük müşteriler", "c1")), nil},
 		"an age":                           {"25 yaş ve üzeri", written(t, "filtered", all(`{"id":"c1","type":"number","field":"age","operator":"at_least","value":26}`), p("25 yaş ve üzeri", "c1")), []string{AssumedNumber}},

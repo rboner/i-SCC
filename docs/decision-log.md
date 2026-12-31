@@ -1067,11 +1067,11 @@ A rule for words is tried with the sentences that are there already, the example
 The developer was asked about three meanings of the rules by the auditing session, which passed the answers on. This one changes: "10.000 TL'den fazla" has to mean 10,000 < x. Until now the plan's section 7 held, that every bound is included, and the model wrote "at least 10,001". Somebody who had spent 10,000.50 was left out, and the README said so.
 
 - A number has two more operators, `more_than` and `less_than`, which are `>` and `<` in SQL. Alternative: fractions in the value, "at least 10,000.01". The sentence would then show a number that the brief does not have, and a kuruş is a fact about the column and not about the brief.
-- The model writes the number that stands in the brief, in every case. So for an amount the check of assumed numbers no longer lets the number beside it pass: "at least 10,001" for "10.000 TL'den fazla" is told. An age and a count are whole, "older than 40" can be "at least 41", and there the number beside it still passes.
-- "N'den az", "N'den küçük" and "N yaş altı" leave N out in the same way. That is the agent's reading of the same answer. "N yaş üstü" still includes N, as the plan has it, and "N'nin üzerinde" does not.
+- The model writes the number that stands in the brief, in every case. So for an amount the check of assumed numbers no longer lets the number beside it pass: "at least 10,001" for "10.000 TL'den fazla" is told. An age and a count are whole, "older than 40" can be "at least 41", and there the number beside it still passes, next to an operator that includes its bound. Check 8 of the plan let N-1 and N+1 pass for every number.
+- "N'den az", "N'den küçük" and "N yaş altı" leave N out in the same way. That is the agent's reading of the same answer. "N yaş üstü" still includes N, as the plan has it, and "N'nin üzerinde" and "N yaşın üstünde" do not.
 - `min_count` has no such operator. "3'ten fazla kez" is at least four times.
 - A rule that is stored with `at_least` reads and selects as before. A marketer changes the number on the page and not the operator, as before.
-- The mock knows "N TL'den fazla harcayan", "N TL'den az harcayan", "N yaşından büyük" and "N yaşından küçük" now. No brief of the eval says "fazla" of an amount, so how well Claude follows the new sentence of the prompt is not measured yet.
+- The mock knows "N TL'den fazla harcayan", "N TL'den az harcayan", both together, "N yaşından büyük" and "N yaşından küçük" now. It asks about "harcamayan", about "olmayan" behind a bound, and about an amount with kuruş. The first version read "harcamayan" as "harcayan", which is the other people; both reviewers found it. No brief of the eval says "fazla" of an amount, so how well Claude follows the new sentence of the prompt is not measured yet.
 
 The other two answers change nothing: "son 30 gün" stays whole days in Turkey, and without a window 30 days are assumed and told.
 
