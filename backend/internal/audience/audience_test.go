@@ -387,6 +387,8 @@ func TestTheWarningsOfAReading(t *testing.T) {
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "indirim, son gün 31 Aralıktadır", Role: RoleOffer}), Offer{Ends: "31 Aralık"}), nil},
 		"this Sunday's": {"Konya'daki müşterilere bu pazarki indirim",
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "bu pazarki indirim", Role: RoleOffer}), Offer{Ends: "pazar"}), nil},
+		"a month that begins another word": {"Konya'daki müşterilere aralıksız destek",
+			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "aralıksız destek", Role: RoleOffer}), Offer{Ends: "aralık"}), []string{OfferInvented}},
 		"a last day that begins a trade": {"Konya'daki müşterilere pazarlık payı",
 			offer(written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "pazarlık payı", Role: RoleOffer}), Offer{Ends: "pazar"}), []string{OfferInvented}},
 		"another day, whose number ends so": {"Konya'daki müşterilere hediye, 131 Aralığa kadar",

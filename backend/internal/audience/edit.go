@@ -134,7 +134,7 @@ func (r *Reading) askAgain(before Reading) (told []Warning) {
 		switch now := peopleIn(*r, p); {
 		case now == certainly:
 			r.Phrases[i].Verdict, r.Phrases[i].Note = Unclear, saysWho(p, r.Offer)
-		case now == perhaps && peopleIn(before, p) == nobody:
+		case now == perhaps && !slices.ContainsFunc(before.Warnings, func(w Warning) bool { return w.Kind == PeopleElsewhere && w.Value == p.Text }):
 			told = append(told, mayNameSomebody(p))
 		}
 	}
