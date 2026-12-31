@@ -29,7 +29,7 @@ func overreach(first, second answer, faults []Fault) string {
 	for _, f := range faults {
 		c.allow(f)
 	}
-	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theRoom, c.theUndecided} {
+	for _, look := range []func() string{c.outside, c.theConditions, c.thePhrases, c.theRoom, c.theUndecided, c.theMadeUp} {
 		if changed := look(); changed != "" {
 			return changed
 		}
@@ -282,6 +282,24 @@ func (c *correction) theUndecided() string {
 		if !ok || !undecided(c.second, q) {
 			return fmt.Sprintf("the phrase %q was for a person to decide about, and is not any more", p.Text)
 		}
+	}
+	return ""
+}
+
+// theMadeUp is the same for a made-up value that no phrase about the audience
+// pointed to: the phrase that it has now, or that stands in its place, is for a
+// person to decide about. Each such phrase stands for one condition.
+func (c *correction) theMadeUp() string {
+	for _, b := range c.before {
+		made := values(c.first.Rule, b.id)
+		if len(made) == 0 || slices.ContainsFunc(c.first.Criteria, func(p Phrase) bool { return p.Role == RoleAudience && slices.Contains(p.ConditionIDs, b.id) }) {
+			continue
+		}
+		at := slices.IndexFunc(c.rest, func(q Phrase) bool { return undecided(c.second, q) })
+		if at < 0 {
+			return fmt.Sprintf("the value %q was made up, and nobody is asked about it any more", made[0])
+		}
+		c.rest = slices.Delete(c.rest, at, at+1)
 	}
 	return ""
 }
