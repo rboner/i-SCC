@@ -27,13 +27,14 @@ type word struct {
 
 var (
 	aWord = regexp.MustCompile(`[\p{L}\d]+(?:['’][\p{L}\d]+)*`)
-	// The people themselves, "müşterilere", and words that do not say which.
-	folk   = regexp.MustCompile(`^(?:m[uü][sş]teri|[uü]ye|kullanici|ki[sş]iler|herkes)`)
-	little = regexp.MustCompile(`^(?:de[gğ]erli|sevgili|b[uü]t[uü]n|t[uü]m|ve|veya|ama|olup|i[cç]in)$`)
+	// The people themselves, "müşterilere", or that nobody follows: "için". And
+	// words that do not say which.
+	folk   = regexp.MustCompile(`^(?:m[uü][sş]teri|[uü]ye|kullanici|ki[sş]iler|herkes|i[cç]in$)`)
+	little = regexp.MustCompile(`^(?:de[gğ]erli|sevgili|sayin|kiymetli|b[uü]t[uü]n|t[uü]m|bu|ve|veya|ya|da|ama|olup)$`)
 	// "Samsun'daki", "bölgesindeki", "oturan", "indiren", and kinds of people.
-	which = regexp.MustCompile(`..[dt][ae]ki$|[lnry][ae]n$|^(?:sadik|yeni|eski|aktif|kadin|erkek|gen[cç]|emekli|[oö][gğ]renci|vip)$`)
-	// "Bursa'daki", "alışveriş yapan", "30 yaş üstü".
-	waits = regexp.MustCompile(`(?:[dt][ae]ki|[ae]n|[uü]st[uü]|alti)$`)
+	which = regexp.MustCompile(`..[dt][ae]ki$|[lnpry][ae]n$|^(?:sadik|yeni|eski|aktif|kadin|erkek|gen[cç]|emekli|[oö][gğ]renci|vip)$`)
+	// "Bursa'daki", "alışveriş yapan", "30 yaş üstü", "30 yaşından büyük".
+	waits = regexp.MustCompile(`(?:[dt][ae]ki|[ae]n|[uü]st[uü]|[uü]zeri|alti|b[uü]y[uü]k|k[uü][cç][uü]k)$`)
 )
 
 // fold makes small letters of a text, with one letter for the four ways to
@@ -49,7 +50,7 @@ func (r *reading) words() []word {
 		text := r.brief[at[0]:at[1]]
 		out = append(out, word{
 			from: at[0], to: at[1], is: fold(text), capital: unicode.IsUpper([]rune(text)[0]),
-			apart: strings.Trim(r.brief[end:at[0]], " \t\r") != "",
+			apart: strings.Trim(r.brief[end:at[0]], " \t\r\u00a0") != "",
 		})
 		end = at[1]
 	}
@@ -63,24 +64,27 @@ func (r *reading) beside() {
 		if f.role != "audience" {
 			continue
 		}
-		first := slices.IndexFunc(words, func(w word) bool { return w.from >= f.from })
+		first := slices.IndexFunc(words, func(w word) bool { return w.to > f.from })
 		next := first
 		for next < len(words) && words[next].from < f.to {
 			next++
 		}
 		// In front, past the little words: "Samsun'daki", or "Diyarbakır" when
-		// one of them was "ve" or "veya".
+		// one of them was "ve", "veya" or "ya da".
 		before, joined := first-1, false
 		for before >= 0 && !words[before+1].apart && little.MatchString(words[before].is) {
-			joined = joined || strings.HasPrefix(words[before].is, "ve")
+			joined = joined || strings.HasPrefix(words[before].is, "ve") || words[before].is == "ya"
 			before--
 		}
 		if before >= 0 && !words[before+1].apart && (which.MatchString(words[before].is) || joined && words[before].capital) {
 			r.take(words[before])
 		}
-		// Behind, when the phrase waits for somebody.
-		if last := words[next-1].is; next < len(words) && !words[next].apart && waits.MatchString(last) && !folk.MatchString(last) &&
-			!folk.MatchString(words[next].is) && !little.MatchString(words[next].is) {
+		// Behind, past the little words, when the phrase waits for somebody.
+		last := words[next-1].is
+		for next < len(words) && !words[next].apart && little.MatchString(words[next].is) {
+			next++
+		}
+		if next < len(words) && !words[next].apart && waits.MatchString(last) && !folk.MatchString(last) && !folk.MatchString(words[next].is) {
 			r.take(words[next])
 		}
 	}

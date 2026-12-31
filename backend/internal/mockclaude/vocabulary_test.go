@@ -34,13 +34,18 @@ func read(t *testing.T, brief string) (audience.Result, int, error) {
 // Two groups with "ya da" between them are more people than the two together
 // are. The mock joins with "all" only, so it asks.
 func TestTheMockAsksAboutAnOr(t *testing.T) {
-	for brief, want := range map[string]int{
-		"Konya'daki ya da gold üyelere yazalım.": 1, "Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere": 1,
-		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": 2,
+	for brief, want := range map[string][]string{
+		"Konya'daki ya da gold üyelere yazalım.":                              {"gold üyelere"},
+		"Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere":          {"30 yaş üstü müşterilere"},
+		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": {"gold üyelere", "30 yaş üstü müşterilere"},
 	} {
 		result, _, err := read(t, brief)
-		if open := audience.Open(result.Reading.Phrases, result.Reading.Segment); err != nil || result.Outcome != audience.NeedsDecision || len(open) != want {
-			t.Errorf("%q: %s, %+v, %v; want %d open", brief, result.Outcome, result.Reading.Phrases, err, want)
+		var open []string
+		for _, p := range audience.Open(result.Reading.Phrases, result.Reading.Segment) {
+			open = append(open, p.Text)
+		}
+		if err != nil || result.Outcome != audience.NeedsDecision || !slices.Equal(open, want) {
+			t.Errorf("%q: %s, open: %q, %v; want %q", brief, result.Outcome, open, err, want)
 		}
 	}
 }
@@ -194,14 +199,21 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		"Samsun'da oturan gold üyelere %10 indirim":        "oturan",
 		"Uygulamayı indiren 30 yaş altı müşterilere":       "indiren",
 		"Sadık gold üyelere %10 indirim":                   "Sadık",
+		"Yorum yapan gold üyelere %10 indirim":             "yapan",
+		"Samsun'daki\u00a0gold üyelere %10 indirim":        "Samsun'daki", // pasted from a page
 		// A name before "ve" or "veya".
 		"Diyarbakır ve İzmir'deki müşterilere %10 indirim.":   "Diyarbakır",
 		"Diyarbakır veya İzmir'deki müşterilere %10 indirim.": "Diyarbakır",
 		"Elmas ve gold üyelere %10 indirim.":                  "Elmas",
+		"Samsun ya da İzmir'deki müşterilere %10 indirim":     "Samsun",
 		// Behind it, when it waits for somebody.
 		"Bursa'daki öğrencilere %10 indirim.":                "öğrencilere",
 		"30 yaş üstü kadınlara %10 indirim.":                 "kadınlara",
 		"25 yaş altı öğrencilere %10 indirim.":               "öğrencilere",
+		"30 yaşından büyük kadınlara %10 indirim.":           "kadınlara",
+		"30 yaşından küçük öğrencilere %10 indirim.":         "öğrencilere",
+		"30 yaş ve üzeri kadınlara %10 indirim.":             "kadınlara",
+		"Bursa'daki tüm öğrencilere %10 indirim.":            "öğrencilere",
 		"Son 30 günde alışveriş yapan annelere %10 indirim.": "annelere",
 		"Bursa'daki kadın gold üyelere %10 indirim.":         "kadın",
 		// By the lists of the words themselves.
@@ -298,6 +310,10 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Bir kampanya hazırla ve herkese duyur.",
 		"Yeni kampanya ile gold üyelere teşekkür edelim.",
 		"Bu yıl da gold üyelere %10 indirim.",
+		"Sayın müşterilerimiz, gold üyelere %10 indirim.",
+		"30 yaş üstü için yeni ürünler geldi.",
+		// A name of the catalogue behind an apostrophe, at the end of the brief.
+		"Gold üyelere %10 indirim, yeni mağazamız Café d'İstanbul.",
 		"Her şey yeni. Gold üyelere %10 indirim.",
 		"Koleksiyon yeni ve\ngold üyelere duyuralım.",
 		"Bu yıl Anneler Günü da gold üyelere özel %10 indirim.",
