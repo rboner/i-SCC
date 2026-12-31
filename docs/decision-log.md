@@ -1054,6 +1054,13 @@ A rule for words is tried with the sentences that are there already, the example
 - Two redrives at the same time can leave a stale message behind, which the next one finds. The reviewer proposed a lock in PostgreSQL. The comment on `Clear` names the case, and there is no lock: the rows are right, and such a message is dropped at the claim when it is given back.
 - A row whose last call gave no reason has the kind of its result as the reason, and not the reason of the call before.
 
+### 2026-12-31 What the last AI reviews changed, and where the fixes go
+
+- The findings are fixed on top of the stack and not in the pull request they were reported on. Each push to a lower one starts another review of it, and every branch above it has to be merged and checked again. Alternative: each fix where it belongs, as in the rounds before. Three rounds of that cost most of a night.
+- When somebody goes on without a phrase, an offer that names the people of that phrase is asked about once more. Alternative: a warning. It would be one among several, and the offer goes to people it was not meant for.
+- "Online", "Net", "Site", "Link" and "Biz" with one capital are no endings of a link, so "Ornek.Net" passes. Alternative: to stop "başladı.Net fiyatlar", which people write more often. A test has the price.
+- A text that Claude declined says why only until the page is loaded again. The reason would need a column of its own. It is in the README under the limits.
+
 ### 2026-12-31 Taking code apart changed what it does, four times
 
 The agent split long functions and meant to change nothing. Four times it did, and every test that was there passed three of them.
@@ -1084,3 +1091,9 @@ A script now compares every declaration of every test file, and every line a bra
 Each push of the split branches brought an AI review, and most of their findings were gaps in the tests, or faults that a pull request higher up had closed already. For those of #19 and #20 the agent ran the proposed tests on the top branch first, and changed nothing. For one of #22 it looked at one file only and wrote a second list into the report of the eval, which #24 and #27 had in two parts. The merge upward showed it. There is one list now.
 
 The agent also ran checks, tests and breaks at the same time, next to two programs of the developer that copy files to a cloud. The load reached 104 on ten cores, and tests with a time limit failed that had passed before. Three rounds of checks were lost to that. The whole `make check` of each branch now runs on GitHub, and here only what a change touches.
+
+### 2026-12-31 The agent fixed a fault that was none, and brought one in with another fix
+
+The AI review of #21 said that the time limit of a stream stays on its connection, and proposed a test. The agent wrote the change and the test together. Only when the change was taken back did it show that the test passed without it: `net/http` takes the limit off by itself. The proposed test has to run on the code as it is, before anything is changed.
+
+The endings that may follow the name of a day were a list from memory, without "-dır" and "-daki". "Son gün 31 Aralıktır" had passed until then and was told as made up. The next AI review found it. A list that replaces a rule has to be tried on what the rule had let through.
