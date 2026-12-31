@@ -100,3 +100,12 @@ func TestAnAmountOfTheAudienceIsNoOffer(t *testing.T) {
 		t.Errorf("%v, %v; want it told as made up", faults, r.Warnings)
 	}
 }
+
+func TestAnAmountInsideALargerOne(t *testing.T) {
+	const brief = "Konya'daki müşterilere 1.500 TL alışverişe indirim"
+	a := written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "1.500 TL alışverişe indirim", Role: RoleOffer})
+	a.Offer = Offer{Discount: "1.500 TL alışverişe 500 TL indirim"}
+	if r, faults := check(a, brief); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
+		t.Errorf("%v, %v; want the 500 TL told as made up", faults, r.Warnings)
+	}
+}
