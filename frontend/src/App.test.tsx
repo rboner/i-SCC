@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ beforeEach(() => {
   asked = [];
   answers = {
     'GET /api/mode': () => Response.json({ llm_mode: 'mock', key_set: false }),
-    'GET /api/catalog': () => Response.json({ values: {}, most: {}, text: {} }),
+    'GET /api/catalog': () => Response.json({ values: {}, brief: 2000, most: {}, text: {} }),
     'GET /api/campaigns': () =>
       Response.json({
         campaigns: [
@@ -57,6 +57,16 @@ it('begins a campaign from an example and has its brief read', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
   expect(await screen.findByText(/geçerli bir kural çıkmadı/)).toBeInTheDocument();
   expect(asked.filter((c) => c.startsWith('POST'))).toEqual(['POST /api/campaigns', 'POST /api/campaigns/9/audience']);
+});
+
+it('says that a brief is too long before it is sent', async () => {
+  at('/');
+  const brief = screen.getByRole('textbox', { name: 'Brief' });
+  fireEvent.change(brief, { target: { value: 'ş'.repeat(2001) } });
+  expect(await screen.findByText(/en fazla 2\.000 karakter olabilir, bu 2\.001/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeDisabled();
+  fireEvent.change(brief, { target: { value: 'ş'.repeat(2000) } });
+  expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
 });
 
 it('has a word for an address that is none', async () => {

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 
 import { ApiError } from './api';
-import { explain } from './words';
+import { explain, tooLong } from './words';
 
 // The codes of backend/internal/api. A new one belongs here and in words.ts.
 const CODES =
@@ -10,4 +10,11 @@ const CODES =
 it('has words of its own for every code of the API', () => {
   const titles = CODES.split(' ').map((code) => explain(new ApiError(409, code, '')).title);
   expect(new Set([...titles, explain(new ApiError(500, 'failed', '')).title]).size).toBe(titles.length + 1);
+});
+
+it('counts a brief as the server does: whole characters, without the space around them', () => {
+  expect(tooLong(` ${'ş'.repeat(1998)}😀😀\n`, { brief: 2000 })).toBeUndefined();
+  expect(tooLong('ş'.repeat(2001), { brief: 2000 })).toBe('Brief en fazla 2.000 karakter olabilir, bu 2.001 karakter.');
+  // Until the limit is known the server is the one that says no.
+  expect(tooLong('ş'.repeat(2001), undefined)).toBeUndefined();
 });

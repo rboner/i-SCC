@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/rboner/i-SCC/backend/internal/campaign"
 )
 
 // code checks the word by which a page knows what went wrong.
@@ -100,7 +102,7 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	settings := b.expect("the catalogue", "GET", "/api/catalog", "", http.StatusOK)
 	values, _ := settings["values"].(map[string]any)
 	measured, _ := settings["text"].(map[string]any)
-	if cities, _ := values["city"].([]any); len(values) != 4 || len(cities) == 0 || measured["sms"] != float64(160) || measured["subject"] != float64(80) || measured["first_name"] != "{{first_name}}" ||
+	if cities, _ := values["city"].([]any); len(values) != 4 || len(cities) == 0 || measured["sms"] != float64(160) || measured["subject"] != float64(80) || measured["first_name"] != "{{first_name}}" || settings["brief"] != float64(campaign.MaxBrief) ||
 		fmt.Sprint(settings["most"]) != "map[age:120 min_count:1000 within_days:365]" {
 		t.Errorf("the catalogue: %v", settings)
 	}

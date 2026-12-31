@@ -53,6 +53,8 @@ type Result struct {
 	Refused string
 	// Problems say, for Unusable and Failed, what was wrong.
 	Problems []string
+	// Cause is, for Failed, the code of what was wrong with the last answer.
+	Cause string
 }
 
 // Call is one call to the model, for the table llm_calls.
@@ -75,7 +77,7 @@ func Understand(ctx context.Context, m llm.Model, cfg Config, brief string, reco
 		return Result{}, err
 	}
 	if first.ended != "" {
-		return Result{Outcome: first.ended, Refused: first.refused, Problems: first.problems}, nil
+		return Result{Outcome: first.ended, Refused: first.refused, Problems: first.problems, Cause: first.cause}, nil
 	}
 	if len(first.faults) == 0 {
 		return Result{Outcome: outcome(first.reading), Reading: first.reading}, nil
@@ -139,6 +141,7 @@ type reply struct {
 	ended    Outcome
 	refused  string
 	problems []string
+	cause    string
 }
 
 func (a *asker) ask(question string) (reply, error) {
@@ -167,7 +170,7 @@ func (a *asker) ask(question string) (reply, error) {
 	case ended.Refused:
 		return reply{ended: Refused, refused: ended.Kind}, nil
 	case ended.Problem != "":
-		return reply{ended: Failed, problems: []string{ended.Problem}}, nil
+		return reply{ended: Failed, problems: []string{ended.Problem}, cause: ended.Code}, nil
 	}
 	return r, nil
 }

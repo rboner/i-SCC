@@ -22,6 +22,18 @@ func TestWhatIsNoBrief(t *testing.T) {
 	if _, err := campaign.Create(ctx, conn, "a\x00b"); !wrong(err) {
 		t.Errorf("a brief with a NUL: %v", err)
 	}
+	// Letters are counted and not bytes, and the space around them is not.
+	most := strings.Repeat("ş", campaign.MaxBrief)
+	id, err := campaign.Create(ctx, conn, "  "+most+"\n")
+	if err != nil {
+		t.Fatalf("the longest brief: %v", err)
+	}
+	if _, err := campaign.Create(ctx, conn, most+"ş"); !wrong(err) || !strings.Contains(problem(err), "2001 characters") {
+		t.Errorf("a brief that is too long: %v", err)
+	}
+	if err := campaign.SetBrief(ctx, conn, id, most+"ş"); !wrong(err) {
+		t.Errorf("another brief that is too long: %v", err)
+	}
 }
 
 func TestWhatIsNoAudience(t *testing.T) {

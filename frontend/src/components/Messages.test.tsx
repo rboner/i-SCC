@@ -7,6 +7,7 @@ import { Messages } from './Messages';
 
 const catalog: Catalog = {
   values: {},
+  brief: 2000,
   most: { age: 120, within_days: 365, min_count: 1000 },
   text: {
     sms: 160,

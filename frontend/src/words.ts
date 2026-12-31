@@ -1,4 +1,4 @@
-import { ApiError, type Audience, type Campaign, type Channel, type Role, type State } from './api';
+import { ApiError, type Audience, type Campaign, type Catalog, type Channel, type Role, type State } from './api';
 
 const numbers = new Intl.NumberFormat('tr-TR');
 
@@ -98,6 +98,13 @@ export const EXAMPLES: { name: string; brief: string }[] = [
   { name: 'Herkes', brief: 'Bütün müşterilere %10 indirim, kod HERKES10.' },
   { name: 'Küçük kitle', brief: "Eskişehir'deki platin üyelere 250 TL indirim, kod ESK250." },
 ];
+
+/** What to say about a brief that is longer than the server takes, counted as it counts. */
+export function tooLong(brief: string, catalog: Pick<Catalog, 'brief'> | undefined): string | undefined {
+  const letters = Array.from(brief.trim()).length;
+  if (!catalog || letters <= catalog.brief) return undefined;
+  return `Brief en fazla ${count(catalog.brief)} karakter olabilir, bu ${count(letters)} karakter.`;
+}
 
 /** Whether an audience has a rule to run, or is every customer. */
 export const ruled = (audience: Audience) => audience.segment.scope === 'everyone' || !!audience.segment.rule;

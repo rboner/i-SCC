@@ -18,10 +18,19 @@ import { Link as RouterLink, useNavigate } from 'react-router';
 import { api } from '../api';
 import { Failure } from '../components/Failure';
 import { useLoaded } from '../useLoaded';
-import { count, day, EXAMPLES, STATUS } from '../words';
+import { count, day, EXAMPLES, STATUS, tooLong } from '../words';
 
 // As many as the API lists.
 const LISTED = 100;
+
+// The whole brief is a click away, and one long brief must not hide the others.
+const THREE_LINES = {
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 3,
+  overflow: 'hidden',
+  overflowWrap: 'anywhere',
+};
 
 /** Every campaign, and the place where a new one begins. */
 export function CampaignList() {
@@ -53,7 +62,7 @@ export function CampaignList() {
                 {value.campaigns.map((c) => (
                   <TableRow key={c.id} hover>
                     <TableCell sx={{ maxWidth: 520 }}>
-                      <Link component={RouterLink} to={`/kampanya/${c.id}`} underline="hover">
+                      <Link component={RouterLink} to={`/kampanya/${c.id}`} underline="hover" sx={THREE_LINES}>
                         {c.brief}
                       </Link>
                     </TableCell>
@@ -76,6 +85,8 @@ function NewCampaign() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const navigate = useNavigate();
+  const { value: catalog } = useLoaded(api.catalog, 'catalog');
+  const length = tooLong(brief, catalog);
 
   const start = async () => {
     setBusy(true);
@@ -109,6 +120,8 @@ function NewCampaign() {
           minRows={3}
           fullWidth
           sx={{ bgcolor: 'background.paper' }}
+          error={length !== undefined}
+          helperText={length}
           slotProps={{ input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } } }}
         />
         <Stack direction="row" sx={{ mt: 1.5, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
@@ -118,7 +131,12 @@ function NewCampaign() {
           {EXAMPLES.map((x) => (
             <Chip key={x.name} label={x.name} size="small" variant="outlined" onClick={() => setBrief(x.brief)} />
           ))}
-          <Button type="submit" variant="contained" disabled={busy || brief.trim() === ''} sx={{ ml: 'auto' }}>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={busy || brief.trim() === '' || length !== undefined}
+            sx={{ ml: 'auto' }}
+          >
             Kitleyi bul
           </Button>
         </Stack>

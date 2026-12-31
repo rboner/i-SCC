@@ -35,6 +35,9 @@ type Session struct {
 	room     int64 // the limit of the next answer, once one was cut off
 }
 
+// CutOff is the code of an answer that was longer than its limit.
+const CutOff = "cut_off"
+
 // Ended is how a question ended that has no answer to read. The zero value
 // says that there was one.
 type Ended struct {
@@ -42,8 +45,10 @@ type Ended struct {
 	// and may be empty.
 	Refused bool
 	Kind    string
-	// Problem says why there is no answer, also not the second time.
+	// Problem says why there is no answer, also not the second time, and Code
+	// is its word in the table llm_calls.
 	Problem string
+	Code    string
 }
 
 // Ask asks and hands a whole answer to read, which returns the codes of what
@@ -68,7 +73,7 @@ func (s *Session) Ask(ctx context.Context, r Request, read func(text string) (co
 			s.Record(call)
 		}
 
-		var problem string
+		var problem, code string
 		switch {
 		case err != nil:
 			done("no_answer")
@@ -82,26 +87,26 @@ func (s *Session) Ask(ctx context.Context, r Request, read func(text string) (co
 			done("refused")
 			return Ended{Refused: true, Kind: got.Refused}, nil
 		case got.StopReason == MaxTokens:
-			done("cut_off")
-			problem = "the answer was cut off at its limit"
+			code, problem = CutOff, "the answer was cut off at its limit"
+			done(code)
 			s.room = 2 * r.MaxTokens
 		case got.StopReason == SchemaFailed:
-			done("schema_failed")
-			problem = "the answer did not get into the form that was asked for"
+			code, problem = "schema_failed", "the answer did not get into the form that was asked for"
+			done(code)
 		case got.StopReason != EndTurn:
 			done("unexpected_stop")
-			return Ended{Problem: fmt.Sprintf("the answer ended with %q", got.StopReason)}, nil
+			return Ended{Problem: fmt.Sprintf("the answer ended with %q", got.StopReason), Code: "unexpected_stop"}, nil
 		default:
 			codes, err := read(got.Text)
 			if err == nil {
 				done(codes...)
 				return Ended{}, nil
 			}
-			done("not_json")
-			problem = err.Error()
+			code, problem = "not_json", err.Error()
+			done(code)
 		}
 		if s.repeated {
-			return Ended{Problem: problem}, nil
+			return Ended{Problem: problem, Code: code}, nil
 		}
 		s.repeated = true
 		if s.Again != nil {

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -9,6 +9,7 @@ import { CampaignPage } from './CampaignPage';
 
 const catalog: Catalog = {
   values: { city: ['Bursa', 'Ankara'] },
+  brief: 2000,
   most: { age: 120, within_days: 365, min_count: 1000 },
   text: {
     sms: 160,
@@ -194,6 +195,25 @@ describe('the brief', () => {
     open({ read: true });
     expect(await screen.findByText(/Claude bu brief'i okumayı reddetti/)).toBeInTheDocument();
     expect(times('POST /api/campaigns/1/audience')).toBe(1);
+  });
+
+  it.each([
+    ['cut_off', /Cevap yarıda kaldı/],
+    ['schema_failed', /Cevap beklenen biçimde gelmedi/],
+  ])('says why there was no whole answer: %s', async (cause, says) => {
+    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+    answers['POST /api/campaigns/1/audience'] = () =>
+      Response.json({ ...nothing, outcome: 'failed', cause, current: true });
+    open({ read: true });
+    expect(await screen.findByText(says)).toBeInTheDocument();
+  });
+
+  it('is not saved when it is too long', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Brief' }), { target: { value: 'ş'.repeat(2001) } });
+    expect(await screen.findByText(/en fazla 2\.000 karakter olabilir/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeDisabled();
   });
 
   it('is not read when somebody only looks', async () => {
