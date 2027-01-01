@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/rboner/i-SCC/backend/internal/content"
 )
 
 // code checks the word by which a page knows what went wrong.
@@ -58,6 +60,31 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	if len(left) != 1 || changed["left_count"] != float64(1) || changed["joined_count"] != float64(0) || !strings.Contains(fmt.Sprint(left[0]), "name:") {
 		t.Errorf("the difference: %v", refused)
 	}
+	// Each kind of difference has its own words in the answer.
+	differs := func(what string, change func(), want string) {
+		t.Helper()
+		body := b.reviewed(`{}`)
+		change()
+		refused := b.expect(what, "POST", "/api/campaigns/1/approve", body, http.StatusConflict)
+		changed, _ := refused["changed"].(map[string]any)
+		joined, _ := changed["joined"].([]any)
+		if got := fmt.Sprintf("%v left, %v joined, %d by name, %v texts, edited %v", changed["left_count"], changed["joined_count"], len(joined), changed["texts"], changed["edited"]); got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
+	do := func(sql string) func() {
+		return func() {
+			t.Helper()
+			if _, err := b.db.Exec(context.Background(), sql); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	differs("somebody has come", do("update channel_consents set allowed = true"), "0 left, 1 joined, 1 by name, 0 texts, edited false")
+	differs("a name", do("update customers set first_name = 'Derya' where id = 1"), "0 left, 0 joined, 0 by name, 1 texts, edited false")
+	differs("the offer", func() {
+		b.expect("another offer", "PUT", "/api/campaigns/1/segment", strings.TrimSuffix(rule, "}")+`, "offer": {"discount": "%5", "code": "", "ends": ""}}`, http.StatusOK)
+	}, "0 left, 0 joined, 0 by name, 0 texts, edited true")
 	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	settings := b.expect("the catalogue", "GET", "/api/catalog", "", http.StatusOK)
 	values, _ := settings["values"].(map[string]any)
@@ -65,6 +92,12 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	if cities, _ := values["city"].([]any); len(values) != 4 || len(cities) == 0 || measured["sms"] != float64(160) || measured["subject"] != float64(80) || measured["first_name"] != "{{first_name}}" ||
 		fmt.Sprint(settings["most"]) != "map[age:120 min_count:1000 within_days:365]" {
 		t.Errorf("the catalogue: %v", settings)
+	}
+	// What the page counts along with is what the system adds.
+	for name, want := range map[string]string{"neutral": content.Neutral, "opt_out": content.OptOut, "store": content.Store} {
+		if measured[name] != want {
+			t.Errorf("the page is told that %s is %q, want %q", name, measured[name], want)
+		}
 	}
 	all := b.expect("the list", "GET", "/api/campaigns", "", http.StatusOK)
 	if entries, _ := all["campaigns"].([]any); len(entries) != 1 || !strings.Contains(fmt.Sprint(entries[0]), "status:sending") {

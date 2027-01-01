@@ -162,19 +162,20 @@ func written(ctx context.Context, tx pgx.Tx, id int64, channels map[string]Count
 // Changed says that what would be sent now is not what the review showed.
 // Nothing is sent then.
 type Changed struct {
-	// Left are people who were in the review and would get no message now,
-	// and Joined those who would get one and were not. Each list has the
-	// first twenty, and the number says how many there are.
+	// Left are the messages that were in the review and would not go out
+	// now, and Joined those that would and were not, each by who gets it: a
+	// customer with two channels can be there twice. Each list has the first
+	// twenty, and the number says how many there are.
 	Left, Joined           []Person
 	LeftCount, JoinedCount int
-	// Texts is how many people would get another text.
+	// Texts is how many people would get another text, on one channel or both.
 	Texts int
 	// Edited says that somebody changed the audience, the offer or a text.
 	Edited bool
 }
 
 func (e *Changed) Error() string {
-	return fmt.Sprintf("the campaign is not what the review showed: %d messages less, %d more, %d with another text", e.LeftCount, e.JoinedCount, e.Texts)
+	return fmt.Sprintf("the campaign is not what the review showed: %d messages less, %d more, another text for %d people", e.LeftCount, e.JoinedCount, e.Texts)
 }
 
 // Person is somebody who gets a message, as a marketer sees them.
@@ -184,7 +185,7 @@ type Person struct {
 	Channel  string `json:"channel"`
 }
 
-// namesInAnError is how many people an error names.
+// namesInAnError is how many messages an error names, by who gets them.
 const namesInAnError = 20
 
 // changed says how two lists of recipients differ.
@@ -192,15 +193,17 @@ func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) err
 	out := &Changed{Edited: edited}
 	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
 	was, is := map[string]who{}, map[string]who{}
+	texts := map[int64]bool{}
 	for _, w := range before {
 		was[key(w)] = w
 	}
 	for _, w := range now {
 		is[key(w)] = w
 		if old, there := was[key(w)]; there && old.Text != w.Text {
-			out.Texts++
+			texts[w.Customer] = true
 		}
 	}
+	out.Texts = len(texts)
 	missing := func(from []who, in map[string]who) (some []Person, n int, err error) {
 		some = []Person{}
 		for _, w := range from {
