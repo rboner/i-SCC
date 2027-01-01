@@ -87,7 +87,14 @@ func (b *bench) accepted(id, channel, address, subject, body string) {
 
 func (b *bench) request(id, channel, address, result string) {
 	b.t.Helper()
-	b.do(b.record, "insert into requests (arrived_at, channel, key, address, result, status) values (now() - interval '10 seconds', $1, $2, $3, $4, 200)", channel, id, address, result)
+	b.requestAt(-10*time.Second, id, channel, address, result)
+}
+
+// requestAt is a request that arrived some time from now. The campaign was
+// approved a minute ago and has just ended.
+func (b *bench) requestAt(from time.Duration, id, channel, address, result string) {
+	b.t.Helper()
+	b.do(b.record, "insert into requests (arrived_at, channel, key, address, result, status) values ($1, $2, $3, $4, $5, 200)", time.Now().Add(from), channel, id, address, result)
 }
 
 func (b *bench) run() (Report, error) {
@@ -97,7 +104,7 @@ func (b *bench) run() (Report, error) {
 func TestTwoRecordsThatAgree(t *testing.T) {
 	b := start(t)
 	r, err := b.run()
-	if err != nil || !r.OK() || len(r.Checks) != 6 {
+	if err != nil || !r.OK() || len(r.Checks) != 7 {
 		t.Fatalf("%+v, %v", r, err)
 	}
 	if r.States["sent"] != 2 || r.States["dead"] != 2 || r.States["failed"] != 1 || r.States["skipped"] != 1 {
@@ -132,11 +139,19 @@ func TestADifferenceIsFound(t *testing.T) {
 		"sent with another subject":            {func(b *bench) { b.do(b.app, "update deliveries set subject = 'Selam' where id = $1", sent) }, 1, sent + " was accepted with other words"},
 		"accepted, and it failed here":         {func(b *bench) { b.accepted(failed, "sms", "905321110003", "", "Merhaba") }, 2, failed + " is failed and was accepted"},
 		"accepted, and the mark is missing":    {func(b *bench) { b.do(b.app, "update deliveries set maybe_delivered = false where id = $1", lost) }, 2, lost + " is dead and was accepted"},
-		"an address that got two":              {func(b *bench) { b.request(replayed, "sms", "905321110002", "accepted") }, 3, replayed + " and " + replayed},
+		// The provider took the message of one row for the address of another.
+		"an address that got two": {func(b *bench) { b.do(b.record, "update requests set address = '905321110002' where key = $1", lost) }, 3, replayed + " and " + lost},
 		"a message that never left": {func(b *bench) {
 			b.do(b.app, "insert into outbox (delivery_id, exchange, routing_key, payload) values ($1, 'notifications', 'send.sms', '{}')", skipped)
 		}, 4, skipped + " waits for send.sms"},
 		"a dead letter that is gone": {func(b *bench) { b.depth["sms"] = 1 }, 5, "dlq.sms has 1 messages for 2 dead rows"},
+		// Accepted under a key that is no row here: a repeat that did not
+		// keep its key, a message by hand, and an id in another spelling,
+		// which is another message to the provider.
+		"a second message under another key": {func(b *bench) { b.request("by-hand", "sms", "905321110002", "accepted") }, 6, `"by-hand" was accepted for an address of the campaign by "sms"`},
+		"a message to somebody else":         {func(b *bench) { b.request("99999999-0000-4000-8000-000000000001", "sms", "905329999999", "accepted") }, 6, `99999999-0000-4000-8000-000000000001" was accepted for another address`},
+		"an id in another spelling":          {func(b *bench) { b.request("{"+sent+"}", "email", "1@example.com", "accepted") }, 6, `"{` + sent + `}" was accepted for an address of the campaign`},
+		"a key that would forge the report":  {func(b *bench) { b.request("x\n  ok     everything", "sms", "a", "accepted") }, 6, `"x\n  ok     everything" was accepted`},
 	} {
 		b := start(t)
 		c.change(b)
@@ -168,6 +183,19 @@ func TestWhatIsNoDifference(t *testing.T) {
 	b.depth["sms"] = 50
 	if r, err := b.run(); err != nil || !r.OK() {
 		t.Errorf("with old messages in the queue: %+v, %v", r, err)
+	}
+	// What the provider took for a row of the other campaign, for an address
+	// that this one has too, and what it took before and after this one.
+	b.do(b.app, "insert into deliveries (id, campaign_id, customer_id, channel, address, body, next_attempt_at) values ('00000000-0000-4000-8000-00000000000a', 2, 2, 'sms', '905321110002', 'x', now())")
+	b.request("00000000-0000-4000-8000-00000000000a", "sms", "905321110002", "accepted")
+	b.requestAt(-time.Hour, "before", "sms", "905321110002", "accepted")
+	b.requestAt(time.Hour, "after", "sms", "905321110002", "accepted")
+	// And what it refused, under whatever key.
+	for _, result := range []string{"outage", "rate_limited", "permanent_error", "replayed"} {
+		b.request("no message", "sms", "905321110002", result)
+	}
+	if r, err := b.run(); err != nil || !r.OK() {
+		t.Errorf("with messages that are not of this campaign: %+v, %v", r, err)
 	}
 }
 
