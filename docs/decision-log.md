@@ -1317,8 +1317,18 @@ The developer asked that the reviews of every open pull request are acted on wit
 - **A price with a point and "₺" is read where no day could be**: "99.90 ₺ 3 taksit", "149.05 ₺", "₺99.90". "10.01 ₺500" stays a day.
 - **A comment with a blocking finding that was discarded stays open until the merge** (#31), because nobody but the session has looked at that decision.
 
+**A second round came while the first was being applied.**
+
+Every push starts a review of every pull request above it, so eight more came in the same night, with fifteen findings. Seven were closed already by the commits above, and two asked for code that came with #27. Two of the other six were a word in `DECISIONS.md` and one in `CLAUDE.md`. The rest:
+
+- "Bursa'daki gold üyelere %20" with the rule "Bursa or gold" went on with a warning. Side by side, two names of different fields narrow each other, so the offer is for fewer than the rule takes. It stops now. "Bursa'daki veya gold üyelere" and "Bursa'daki, gold üyelere" stay two groups.
+- The approval of a campaign to nearly everyone wrote down how many customers there were at its own moment. That is a number nobody had seen. The review keeps the sentence with its numbers, and the approval writes down that one.
+- A last day that ends at "24:00" had no hour for the comparison.
+- "Konya'dakilerden özür dileyelim" made the mock stop to ask about "özür". An ending that says "from them" belongs to people who are named already.
+
 **Agent mistakes.**
 
 - The agent said that `make check` had passed on a state of #27, and told two reviewers so. It had read the result of an older run with the same name; the run itself had failed, at the test of an early message (14 ms, B2). The script moves old results away before it starts now. Two more old results lay there, and were seen by their date.
 - It answered the reviews of #26 before the branch was pushed: the push stood behind a comparison of commit names with seven letters, and git writes eight since today.
 - Of the fixes for #24 and #27, three had a fault of their own that the next reviewers found: two numbers in one warning that ran together, "10 Ocak/18:00" that was no day any more, and a year that went away with the telephone number behind it.
+- A command that was meant to stop one leftover test of its own would have stopped every Go container on the machine, those of another session too. The permission check refused it. Another one did not match the program it was written for and said nothing, so an outdated run went on beside new tests for a quarter of an hour. A run is stopped by its own number since then, and its containers by the name of their network.
