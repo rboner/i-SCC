@@ -88,12 +88,12 @@ func (c *checking) rule(s segment.Segment) (checked segment.Segment, unknown map
 	return checked, unknown
 }
 
-// quotes is check 3: every phrase stands in the brief.
+// quotes is check 3: every phrase stands in the brief, in whole words.
 func (c *checking) quotes(brief string) {
 	text := spell(brief)
 	for i, p := range c.Criteria {
-		if text.find(spell(p.Text), 0) < 0 {
-			c.fault(notInBrief, i, "", "criteria[%d]: %q does not stand in the brief letter by letter", i, p.Text)
+		if text.quoted(spell(p.Text), 0) < 0 {
+			c.fault(notInBrief, i, "", "criteria[%d]: %q does not stand in the brief letter by letter and in whole words", i, p.Text)
 		}
 	}
 }

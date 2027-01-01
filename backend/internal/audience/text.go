@@ -68,6 +68,20 @@ func (s spelled) find(phrase spelled, from int) int {
 	return -1
 }
 
+// quoted returns where a phrase stands in a brief in whole words, at or after
+// from, or -1. "Alışveriş yap" does not stand in "alışveriş yapmayanlara": what
+// is left of the word can turn the phrase into its opposite. What follows an
+// apostrophe is an ending, and "İstanbul" stands in "İstanbul'daki".
+func (s spelled) quoted(phrase spelled, from int) int {
+	cut := func(at int) bool { return s.inWord(at-1, false) && s.inWord(at, false) }
+	for i := s.find(phrase, from); i >= 0; i = s.find(phrase, i+1) {
+		if !cut(i) && !cut(i+len(phrase.letters)) {
+			return i
+		}
+	}
+	return -1
+}
+
 // cover returns, for each letter of a brief, whether one of the phrases
 // takes it. A phrase that stands in the brief twice takes the first place
 // that is not taken yet, so two phrases with the same words take both.
@@ -76,7 +90,7 @@ func cover(brief spelled, phrases []string) []bool {
 	for _, p := range phrases {
 		phrase := spell(p)
 		first, place := -1, -1
-		for i := brief.find(phrase, 0); i >= 0; i = brief.find(phrase, i+1) {
+		for i := brief.quoted(phrase, 0); i >= 0; i = brief.quoted(phrase, i+1) {
 			if first < 0 {
 				first = i
 			}
