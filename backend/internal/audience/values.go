@@ -245,12 +245,13 @@ func added(discount, text string) []string {
 	return out
 }
 
-// inLine puts words that are told into one line. Two words for a number that stood
+// inLine puts words that are told into one line. Two numbers in words that stood
 // apart do so there as well: "on, beş" and not "on beş", which is another number.
 func inLine(words []string) string {
+	isNumber := func(word string) bool { return spell(word).stems()[0].number > 0 }
 	var out strings.Builder
 	for i, w := range words {
-		if i > 0 && len(spell(words[i-1]+" "+w).stems()) == 1 {
+		if i > 0 && isNumber(words[i-1]) && isNumber(w) {
 			out.WriteString(",")
 		}
 		if i > 0 {
