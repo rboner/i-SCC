@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"maps"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +42,28 @@ func TestWhoReadsABrief(t *testing.T) {
 	ask, err = asker(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high"}), nil)
 	if err != nil || ask.As != "another-model" || ask.Mode() != "real" || ask.Config.Model != "another-model" || ask.Config.Effort != "high" {
 		t.Errorf("another model: %+v, %v", ask, err)
+	}
+}
+
+// The page shows who reads the briefs, and whether a key is there. The API that
+// is started says it from its own settings. No brief is read, so no request goes
+// to the real Claude.
+func TestTheAPISaysWhoReads(t *testing.T) {
+	s := newStage(t)
+	for _, c := range []struct {
+		mode, key string
+		want      map[string]any
+	}{
+		{"mock", "", map[string]any{"llm_mode": "mock", "key_set": false}},
+		{"mock", "a-key", map[string]any{"llm_mode": "mock", "key_set": true}},
+		{"real", "a-key", map[string]any{"llm_mode": "real", "key_set": true}},
+	} {
+		s.env["LLM_MODE"], s.env["ANTHROPIC_API_KEY"] = c.mode, c.key
+		api, _, stop := s.serve()
+		if status, got := ask(t, "GET", api+"/api/mode", ""); status != http.StatusOK || !maps.Equal(got, c.want) {
+			t.Errorf("LLM_MODE %q and the key %q: status %d, %v; want %v", c.mode, c.key, status, got, c.want)
+		}
+		stop()
 	}
 }
 
