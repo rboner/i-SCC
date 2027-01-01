@@ -454,3 +454,41 @@ func TestTwoValuesTheCatalogueDoesNotHave(t *testing.T) {
 		t.Errorf("%s, %+v, %v", result.Outcome, result.Reading.Phrases, err)
 	}
 }
+
+// The model made up a value and forgot whose it is. Its correction must not
+// turn the value into a real one without anybody being asked.
+func TestAMadeUpValueWithoutAPhraseStaysOne(t *testing.T) {
+	const about = "Konya'daki elmas üyelere yazalım."
+	diamond := strings.Replace(silver, "silver", "elmas", 1)
+	first := written(t, "filtered", all(konya, diamond), p("Konya'daki", "c1"), p("elmas üyelere"))
+	for what, c := range map[string]struct {
+		second answer
+		want   Outcome
+	}{
+		"it became a real one":  {written(t, "filtered", all(konya, strings.Replace(silver, "silver", "platinum", 1)), p("Konya'daki", "c1"), p("elmas üyelere", "c2")), Unusable},
+		"it has its phrase now": {written(t, "filtered", all(konya, diamond), p("Konya'daki", "c1"), p("elmas üyelere", "c2")), NeedsDecision},
+		"the phrase is open":    {written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "elmas üyelere", Role: RoleAudience, Verdict: Unclear}), NeedsDecision},
+	} {
+		if result, _, _, err := understand(t, about, text(t, first), text(t, c.second)); err != nil || result.Outcome != c.want {
+			t.Errorf("%s: %s, %q, %v; want %s", what, result.Outcome, result.Problems, err, c.want)
+		}
+	}
+	// A phrase of another role pointed to it. That is nobody to ask.
+	platinum := strings.Replace(silver, "silver", "platinum", 1)
+	offered := written(t, "filtered", all(konya, diamond), p("Konya'daki", "c1"), Phrase{Text: "elmas üyelere", Role: RoleOffer, ConditionIDs: []string{"c2"}})
+	mapped := written(t, "filtered", all(konya, platinum), p("Konya'daki", "c1"), p("elmas üyelere", "c2"))
+	if result, _, _, err := understand(t, about, text(t, offered), text(t, mapped)); err != nil || result.Outcome != Unusable {
+		t.Errorf("behind an offer: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	// Two of them: one that is asked about does not stand for the other.
+	atlantis := strings.Replace(konya, "Konya", "Atlantis", 1)
+	two := written(t, "filtered", all(atlantis, diamond), p("Atlantis'teki"), p("elmas üyelere"))
+	one := written(t, "filtered", all(strings.Replace(konya, "Konya", "Bursa", 1), diamond), p("Atlantis'teki", "c1"), p("elmas üyelere", "c2"))
+	if result, _, _, err := understand(t, "Atlantis'teki elmas üyelere yazalım.", text(t, two), text(t, one)); err != nil || result.Outcome != Unusable {
+		t.Errorf("one of two: %s, %v; want the correction refused", result.Outcome, err)
+	}
+	both := written(t, "filtered", all(atlantis, diamond), p("Atlantis'teki", "c1"), p("elmas üyelere", "c2"))
+	if result, _, _, err := understand(t, "Atlantis'teki elmas üyelere yazalım.", text(t, two), text(t, both)); err != nil || result.Outcome != NeedsDecision {
+		t.Errorf("both are asked about: %s, %q, %v", result.Outcome, result.Problems, err)
+	}
+}

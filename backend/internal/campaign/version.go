@@ -98,7 +98,7 @@ func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r 
 	var same bool
 	err = tx.QueryRow(ctx,
 		`select exists (select 1 from campaigns c join segment_versions s on s.id = c.current_segment_version_id
-		                where c.id = $1 and s.rule = $2::jsonb and s.offer = $3::jsonb)`, id, parts.rule, parts.offer).Scan(&same)
+		                where c.id = $1 and s.rule is not distinct from $2::jsonb and s.offer = $3::jsonb)`, id, parts.rule, parts.offer).Scan(&same)
 	if err != nil {
 		return 0, fmt.Errorf("compare the audience of campaign %d with the one before: %w", id, err)
 	}

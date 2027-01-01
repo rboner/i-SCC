@@ -46,13 +46,13 @@ func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channel
 		if err != nil {
 			return err
 		}
-		before := r.Segment
-		checked = audience.Edited(before, checked, r.Phrases)
+		before := r
+		checked = audience.Edited(before.Segment, checked, r.Phrases)
 		r.Segment, r.Channels = checked, channels
 		if offer != nil {
 			r.Offer = *offer
 		}
-		r.Warnings = audience.Carry(r.Warnings, before, checked, r.Offer)
+		r.Warnings = audience.Carry(before, r, brief)
 		version, err = writeVersion(ctx, tx, id, hashOf(brief), r, nil, true)
 		return err
 	})

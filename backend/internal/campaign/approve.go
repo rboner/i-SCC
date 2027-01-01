@@ -76,9 +76,12 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 			approval.Channels[channel] = counts
 			// Once more, for the people of this moment: somebody with a
 			// longer name may have come to the audience since the text was
-			// written.
-			if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil {
-				return err
+			// written. A text that nobody gets fits everybody: without names it
+			// would be measured with the neutral one.
+			if len(chosen) > 0 {
+				if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil {
+					return err
+				}
 			}
 			for _, p := range chosen {
 				subject, body := content.Render(texts[channel], p.name)

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 )
 
 // happened is one event of a stream.
@@ -182,6 +184,30 @@ func TestATextThatIsNotWritten(t *testing.T) {
 		t.Errorf("a model with no room: %v", last)
 	}
 	if said := b.log.String(); !strings.Contains(said, "529") {
+		t.Errorf("the log does not say why: %q", said)
+	}
+}
+
+// The text breaks a rule, and its correction cannot be asked for. The page has
+// that text, so it is not told that none could be written.
+func TestATextWhoseCorrectionCannotBeAskedFor(t *testing.T) {
+	b := startWith(t, func(r mockclaude.Request) mockclaude.Reply {
+		if strings.Contains(r.User, "Write it again") {
+			return mockclaude.Reply{Status: http.StatusUnauthorized}
+		}
+		return mockclaude.Marketing(r)
+	})
+	b.ready("İstanbul'daki müşterilere %10 indirim. mock:uzun")
+	_, events := b.listen(context.Background(), "/api/campaigns/1/content/sms/generate", never)
+	if len(events) == 0 {
+		t.Fatal("no event at all")
+	}
+	last := events[len(events)-1]
+	reason, _ := last.data["reason"].(string)
+	if body, _ := last.data["body"].(string); last.kind != "final" || last.data["outcome"] != "faulty" || body == "" || !strings.Contains(reason, "correction") || strings.Contains(reason, "401") {
+		t.Errorf("a correction that cannot be asked for: %v", last)
+	}
+	if said := b.log.String(); !strings.Contains(said, "401") {
 		t.Errorf("the log does not say why: %q", said)
 	}
 }
