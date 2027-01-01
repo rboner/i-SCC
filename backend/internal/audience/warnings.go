@@ -236,6 +236,7 @@ func anotherWord(value, after []rune) bool {
 var longerWords = [][2]string{
 	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
 	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pa"}, {"aralık", "sız"}, {"aralık", "lı"},
+	{"ocak", "lı"}, // "4 ocaklı"
 }
 
 func cartPair(days int) Warning {

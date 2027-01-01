@@ -53,6 +53,11 @@ func TestTheProgressOfACampaign(t *testing.T) {
 	do("update channel_state set paused_until = case channel when 'sms' then $1::timestamptz else $2::timestamptz end", until, now.Add(-time.Second))
 	do("insert into deliveries (campaign_id, customer_id, channel, address, body, next_attempt_at) values ($1, 101, 'email', 'a@example.com', 'x', $2)", id, now)
 
+	// Another campaign goes out at the same time, and none of its rows count.
+	next := ready(t, conn)
+	do(`insert into deliveries (campaign_id, customer_id, channel, address, body, state, last_error, maybe_delivered, attempts, last_attempt_at, next_attempt_at, finished_at)
+	    select $1, customer_id, channel, address, body, state, last_error, maybe_delivered, attempts, last_attempt_at, next_attempt_at - interval '1 hour', finished_at from deliveries where campaign_id = $2`, next, id)
+
 	p, err = campaign.ReadProgress(ctx, conn, id, now)
 	if err != nil {
 		t.Fatal(err)
