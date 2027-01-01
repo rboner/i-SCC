@@ -2,6 +2,8 @@ package writer
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
@@ -292,6 +294,34 @@ func TestTheVersionOfTheTextPrompt(t *testing.T) {
 	if v := PromptVersion(); len(v) != 12 || v != PromptVersion() || v == audience.PromptVersion() {
 		t.Errorf("the version is %q", v)
 	}
+	// It is made of everything the model is sent: two calls with another prompt
+	// would be counted as one otherwise.
+	parts := promptParts()
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	if PromptVersion() != hex.EncodeToString(sum[:])[:12] {
+		t.Error("the version is not made of what is sent")
+	}
+	full := Order{Channel: "sms", Audience: "a", Offer: audience.Offer{Discount: "b", Code: "c", Ends: "d"}, About: []string{"e"}, Tone: []string{"f"}}
+	mail := full
+	mail.Channel = "email"
+	for what, sent := range map[string]string{
+		"the system text": System(), "the question for an SMS": Question(full), "the question for an e-mail": Question(mail),
+		"the correction of an SMS": repairQuestion(full, "g", []content.Problem{{Text: "h"}}), "the correction of an e-mail": repairQuestion(mail, "g", []content.Problem{{Text: "h"}}),
+		"the schema of an SMS": schemaOf(t, "sms"), "the schema of an e-mail": schemaOf(t, "email"),
+	} {
+		if !slices.Contains(parts, sent) {
+			t.Errorf("the version does not depend on %s", what)
+		}
+	}
+}
+
+func schemaOf(t *testing.T, channel string) string {
+	t.Helper()
+	encoded, err := json.Marshal(Schema(channel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
 }
 
 // Nobody waits any more, and nothing is asked again.

@@ -266,6 +266,13 @@ func decode(channel, answer string) (content.Text, error) {
 // PromptVersion changes with every letter the model is sent that does not
 // come from a campaign.
 func PromptVersion() string {
+	sum := sha256.Sum256([]byte(strings.Join(promptParts(), "\x00")))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// promptParts is everything that the model is sent for a text, with something in
+// the place of what differs from campaign to campaign.
+func promptParts() []string {
 	parts := []string{System()}
 	for _, channel := range []string{broker.SMS, broker.Email} {
 		schema, err := json.Marshal(Schema(channel))
@@ -276,8 +283,7 @@ func PromptVersion() string {
 		full := Order{Channel: channel, Audience: "a", Offer: audience.Offer{Discount: "b", Code: "c", Ends: "d"}, About: []string{"e"}, Tone: []string{"f"}}
 		parts = append(parts, string(schema), Question(full), repairQuestion(full, "g", []content.Problem{{Text: "h"}}))
 	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
-	return hex.EncodeToString(sum[:])[:12]
+	return parts
 }
 
 // Question is the changing part of the prompt.
