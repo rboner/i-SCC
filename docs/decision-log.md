@@ -1237,3 +1237,23 @@ The last AI review of #20 had two findings. Both are fixed here, above the stack
 On a machine that was busy with other work, a test that waits for two workers failed once, and the tests of `cmd/scc` once reached the limit of 3 minutes. Another session measured both. The agent proposed a limit of 10 minutes and to run `internal/system` after the other packages. The developer decided to leave both as they are. On such a machine `make test` can fail without a fault in the code.
 
 Rule: when a list takes the place of a wider condition, every form that the wider one took gets a test first.
+
+### 2027-01-01 What today's reviews found in the whole stack
+
+The pushes of this day started a new AI review on ten pull requests. The session that wrote the plan tried their findings at the end of the stack, and the agent wrote a failing test for each that was left. They are fixed here and not in the pull requests they are about, which had been checked and wait for the merge.
+
+- **The mock asks where it is not sure.** It read "Gold olmayanlar hariç" as everybody but gold, and a comma in front of "ya da" made an "and" of an "or". The agent's first patches were lists of what may go on. Six readers without the agent's reasons then looked for sentences that the patches get wrong. They found 70, and said of 33 that the patches had made them: with one, "Bu hafta Samsun hariç herkese" went to everybody. So the rules are the other way round now. Any "or" in the same part of a sentence, a "hariç" that can be about two phrases, and "herkese değil" without another group are questions. What a question too many costs is a click. Of the 42 sentences that were about the mock it gets 38 right now, and 19 before this day's work. Two of the other four are asked about without need, "telefondan ya da bilgisayardan siteye girenlere". Two go on with a warning only: "1.000 TL'den az veya 10.000 TL'den fazla harcayan", where the first amount is taken for the offer, and "hiçbir ayakkabı satın almayan", where the shoes are told as unused.
+- **"Itibaren" stays a question.** A review called it a needless one in "yarından itibaren gold üyelere". The same word says from which age, tier or day somebody counts, "18 yaşından itibaren", and there the rule would be for everybody.
+- **A text is looked at with a name in it.** "{{first_name}}.com" was no link, and was one in the message.
+- **A text that nobody gets stops nobody.** When the last consent for SMS was withdrawn, the text was measured with the neutral name, and one that did not fit it stopped the e-mails as well.
+- **"500 TL" does not stand in "1.500 TL"** for the texts either. The check of the brief knew that already.
+- **Numbers.** "3 al 2 öde" and "üç al iki öde" are the same, and "on iki taksit" is 12. "99.90 TL" was read as 90 TL. "1/2 fiyatına" is no day, and a row of sizes is no number to call. "1.500,75 TL" says neither 1500 nor 1501: a rule takes whole lira only, so the rounded number is told. A test had the 1500 written down as right, without a reason, and was changed.
+- **"Kodu 3GÜN geçerli" has no code, and "kod: 20YIL" has one.** The colon decides. Without it "kod 20YIL" is missed.
+
+Not changed: a correction may still turn "silver üyelere" without its condition into other text. A person is told these words and has to accept that. To refuse it would refuse the same for "kampanya", which is allowed on purpose. A test holds the warning.
+
+Four lines could be taken out without a test that failed: what the page is told when a correction cannot be asked for, that an open phrase of the offer stays open in a correction, which bounds the prompt says include their number, and an offer with kuruş in the mock. They have tests now.
+
+"How often Claude leaves such a word out is not known before the eval has run with a key", says the entry about the words next to a phrase. It has run. In its 42 answers a word was left out seven times, "var" six times and "hatırlatma" once. Neither says who is meant. No brief of the eval was written to provoke it, so the question is not closed.
+
+Rule: a pattern that lets something pass without a question is tried on sentences by somebody who did not write it, before the reviews and not by them.
