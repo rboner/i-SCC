@@ -207,14 +207,24 @@ func checkWords(t Text) []Problem {
 	if len(others) > 0 {
 		out = append(out, problem(OtherVariable, "Yalnızca %s kullanılabilir; metinde şu da var: %s", FirstName, strings.Join(others, ", ")))
 	}
-	if found := markup.FindString(both); found != "" {
-		out = append(out, problem(Markup, "Metin HTML içeremez: %s", found))
+	// What stands right next to the variable stands next to a name in the
+	// message: "{{first_name}}.com" is a link.
+	sent := strings.ReplaceAll(both, FirstName, someName)
+	written := func(found string) string {
+		return strings.TrimSpace(strings.ReplaceAll(found, someName, FirstName))
 	}
-	if found := link.FindString(both); found != "" {
-		out = append(out, problem(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", strings.TrimSpace(found)))
+	if found := markup.FindString(sent); found != "" {
+		out = append(out, problem(Markup, "Metin HTML içeremez: %s", written(found)))
+	}
+	if found := link.FindString(sent); found != "" {
+		out = append(out, problem(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", written(found)))
 	}
 	return out
 }
+
+// someName takes the place of the variable while a text is looked at. It has
+// the letters of a name and is no word that a text would have.
+const someName = "Firstnamehere"
 
 // checkLength measures a text for every recipient as they get it.
 func checkLength(t Text, names []string) []Problem {
@@ -291,6 +301,7 @@ var twoAmounts = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+ ?- ?\d{1,3}(?:\.\d{3})
 // can ask for one that is not the shop's.
 func Compare(t Text, offer audience.Offer) []Warning {
 	var out []Warning
+	offer.Discount, offer.Ends = strings.TrimSpace(offer.Discount), strings.TrimSpace(offer.Ends)
 	text := norm.NFC.String(t.Subject + " . " + t.Body)
 	// Neither a day with its hour nor the digits of a code are a number to call.
 	rest := wordOrCode.ReplaceAllString(glued.ReplaceAllString(audience.WithoutDays(text), "${1} ${2}${3}"), "#")
@@ -309,7 +320,10 @@ func Compare(t Text, offer audience.Offer) []Warning {
 		}
 	}
 	for _, v := range offered {
-		if !audience.Holds(said, v) && !audience.StandsIn(text, v) && (v != "%50" || !sameHalf) {
+		// What a code looks like is only guessed in a text, so it is looked for.
+		// "500 TL" is not: it would stand in "1.500 TL".
+		told := audience.Holds(said, v) || !isAmount(v) && audience.StandsIn(text, v)
+		if !told && (v != "%50" || !sameHalf) {
 			out = append(out, left(v))
 		}
 	}
@@ -339,6 +353,12 @@ func Compare(t Text, offer audience.Offer) []Warning {
 		}
 	}
 	return once
+}
+
+// isAmount says whether a value of an offer is a percentage or an amount, in the
+// form that audience.OfferValues gives them, and no code.
+func isAmount(value string) bool {
+	return strings.HasPrefix(value, "%") || strings.HasSuffix(value, " TL")
 }
 
 func left(value string) Warning {
