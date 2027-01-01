@@ -161,5 +161,5 @@ func stillWrong(w Warning, was Offer, now Reading, brief string) []Warning {
 	if len(words) == 0 {
 		return nil
 	}
-	return []Warning{madeUp(strings.Join(words, " "))}
+	return []Warning{madeUp(inLine(words))}
 }

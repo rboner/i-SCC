@@ -360,3 +360,16 @@ func TestADemandIsNotLostInACorrection(t *testing.T) {
 		}
 	}
 }
+
+// A group whose condition the model forgot may become "something else" in the
+// correction. The rule is for more people then, so the person is told which words
+// say nothing about the audience any more.
+func TestAGroupThatBecameSomethingElseIsTold(t *testing.T) {
+	first := written(t, "filtered", all(konya), p("Konya'daki", "c1"), p("silver üyelere"))
+	second := written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "silver üyelere", Role: RoleOther})
+	result, _, _, err := understand(t, "Konya'daki silver üyelere duyuralım.", text(t, first), text(t, second))
+	told := slices.ContainsFunc(result.Reading.Warnings, func(w Warning) bool { return w.Kind == OtherText && w.Value == "silver üyelere" })
+	if err != nil || result.Outcome != Ready || !told {
+		t.Errorf("%s, %+v, %v; want the words told", result.Outcome, result.Reading.Warnings, err)
+	}
+}
