@@ -89,14 +89,17 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"indirim kodunuzu yaz20 olarak duyuralım":         {"yaz20"},
 		"3gün kodunuz yaz20":                              {"yaz20"},
 		// The code stood in front of the word, so what follows is none.
-		"KIS20 kodunu iphone15 alanlara gönderelim":          {"KIS20"},
-		"KIS20 kodunuz iphone15 modellerinde geçerli":        {"KIS20"},
-		"KIS20 kodu A50 modellerinde geçerli":                {"KIS20"},
-		"bu kupon koduyla iphone15 modellerinde %20 indirim": {"%20"},
-		"iPhone15 kodu yaz20":                                {"yaz20"},
-		"KIS20 ve kodunuz yaz20":                             {"KIS20", "yaz20"},
-		"kuponumuz kupon20 ile":                              {"kupon20"},
-		"şu kodla: YAZLIK":                                   {"YAZLIK"},
+		"KIS20 kodunu iphone15 alanlara gönderelim":           {"KIS20"},
+		"KIS20 kodunuz iphone15 modellerinde geçerli":         {"KIS20"},
+		"KIS20 indirim kodunuz iphone15 modellerinde geçerli": {"KIS20"},
+		"KIS20 kupon kodunuz iphone15 modellerinde geçerli":   {"KIS20"},
+		"KIS20 geldi, indirim kodunuz yaz20":                  {"KIS20", "yaz20"},
+		"KIS20 kodu A50 modellerinde geçerli":                 {"KIS20"},
+		"bu kupon koduyla iphone15 modellerinde %20 indirim":  {"%20"},
+		"iPhone15 kodu yaz20":                                 {"yaz20"},
+		"KIS20 ve kodunuz yaz20":                              {"KIS20", "yaz20"},
+		"kuponumuz kupon20 ile":                               {"kupon20"},
+		"şu kodla: YAZLIK":                                    {"YAZLIK"},
 	} {
 		if got := offers(text); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", text, got, want)

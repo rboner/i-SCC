@@ -400,8 +400,10 @@ func codes(text string) []string {
 		default:
 			switch {
 			case beforeACode.MatchString(last), slices.Contains(behindACode, last):
-				announced = !inFront // in "KIS20 kodunuz iphone15 modellerinde" it has been said
+				// In "KIS20 kupon kodunuz iphone15 modellerinde" the code has been said.
+				announced, lastIsCode = !inFront, inFront
 			case last == "indirim": // "kodu ... indirim" is still about the code
+				lastIsCode = inFront
 			default:
 				announced = false
 			}
