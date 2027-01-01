@@ -56,6 +56,26 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"indirim kuponu 50liralık":                        {"50 TL"},
 		"kupon %20lik indirim":                            {"%20"},
 		"KIS20 koduyla iPhone15 modellerinde %20 indirim": {"%20", "KIS20"},
+		"Kodu 3GÜN geçerli":                               nil,
+		"Kod 30GÜN geçerli":                               nil,
+		"KODU 3GUN GEÇERLİ":                               nil,
+		"Kodu 2HAFTA geçerli":                             nil,
+		"Kodu 30GÜNLÜK":                                   nil,
+		"kodu 24saat geçerli":                             nil,
+		"Kodu 24SAAT geçerli":                             nil,
+		"kodu 3kez kullanılabilir":                        nil,
+		"kodu 5kişiye gönderelim":                         nil,
+		"kod: 20YIL":                                      {"20YIL"}, // the colon says that it is the code
+		"kodunuz: 24SAAT":                                 {"24SAAT"},
+		"kod : 7gun":                                      {"7gun"},
+		"kod: 7gün":                                       {"7gün"},
+		"Not: kodu 3GÜN geçerli":                          nil,
+		"kod:KIS20, saat 10:30":                           {"KIS20"},
+		"kodu: SMS ile":                                   nil,
+		"SEPET10 KODU İLE %10 İNDİRİM":                    {"%10", "SEPET10"},
+		"KIS20 koduyla TÜM ürünlerde":                     {"KIS20"},
+		"kod 20AYRICALIK":                                 {"20AYRICALIK"}, // begins like "20 ay"
+		"kod 3GÜNEŞ":                                      {"3GÜNEŞ"},
 		"indirim kodunuz yaz20":                           {"yaz20"},
 		"kodun yaz20":                                     {"yaz20"},
 		"kodum: yaz20":                                    {"yaz20"},
@@ -136,6 +156,23 @@ func TestWordsThatTheOfferAdds(t *testing.T) {
 		{"çanak ve %10 indirim", "%10 indirim ve çanta", "çanta"},
 		{"çay ve %10 indirim", "%10 indirim ve çanta", "çanta"},
 		{"Bursa'ya özel %10 indirim", "Bursa’ya özel %10 indirim", ""},
+		// A number in words, on either side and of two words.
+		{"3 al 2 öde, %10 indirim", "%10 indirim ve üç al iki öde", ""},
+		{"3 al 2 öde, %10 indirim", "%10 indirim ve beş al iki öde", "beş"},
+		{"%20 indirim ve on iki taksit", "%20 indirim ve 12 taksit", ""},
+		{"%20 indirim ve 12 taksit", "%20 indirim ve on iki taksit", ""},
+		{"%20 indirim ve on iki taksit", "%20 indirim ve 2 taksit", "2"},
+		{"%20 indirim ve 2 taksit", "%20 indirim ve on iki taksit", "on iki"},
+		{"%20 indirim ve on iki taksit", "%20 indirim ve on iki taksit", ""},
+		{"%20 indirim ve yüz beş puan", "%20 indirim ve 105 puan", ""},
+		// Words for a number that are other words as well.
+		{"1.000 TL altına %10, üstüne %20 indirim", "1.000 TL altı %10, üstü %20 indirim", ""},
+		{"yüze özel bakım ürünlerinde %20 indirim", "yüz bakım ürünlerinde %20 indirim", ""},
+		{"%10 indirim ve 1.500 puan hediye", "%10 indirim ve 1500 puan hediye", ""},
+		{"%10 indirim ve 1.500 puan hediye", "%10 indirim ve 500 puan hediye", "500"},
+		{"3 ürün seçip sepete ekleyene %20 indirim", "3 ürün seç, %20 indirim", ""},
+		// Four letters in common, and no ending behind them.
+		{"montlarda %20 indirim", "%20 indirim ve montaj", "montaj"},
 	} {
 		a := written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: c.brief, Role: RoleOffer})
 		a.Offer = Offer{Discount: c.discount}

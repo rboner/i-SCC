@@ -349,7 +349,12 @@ func TestTheNumbersOfAPhrase(t *testing.T) {
 		"en az üç kez":                                      {3},
 		"%20 indirimle 2 kez":                               {2},
 		"ayakkabı alan, ayrıca Aydın":                       nil,
-		"1.500,75 TL":                                       {1500},
+		"1.500,75 TL":                                       nil, // a rule takes whole lira only, and a rounded one was not said
+		"1.500,00 TL":                                       {1500},
+		"1500.50 TL":                                        nil,
+		"son 1,5 yılda":                                     nil,
+		"son 2,5 ayda":                                      nil,
+		"son bir buçuk yılda":                               {1},
 	} {
 		if got := slices.Sorted(maps.Keys(wholeNumbers(phrase))); !slices.Equal(got, want) {
 			t.Errorf("%q: %v, want %v", phrase, got, want)
@@ -444,6 +449,10 @@ func TestTheWarningsOfAReading(t *testing.T) {
 			written(t, "filtered", all(konya, bought), p("Konya'daki 20 yıllık", "c1"), p("son günlerde 3 kez alanlara", "c3")), []string{AssumedNumber}},
 		"more than an amount": {"10.000 TL'den fazla harcayan müşteriler",
 			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"more_than","value":10000}`), p("10.000 TL'den fazla harcayan müşteriler", "c1")), nil},
+		"an amount whose kuruş were left out": {"1.500,75 TL'den fazla harcayan müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"more_than","value":1500}`), p("1.500,75 TL'den fazla harcayan müşteriler", "c1")), []string{AssumedNumber}},
+		"an amount with no kuruş": {"1.500,00 TL'den fazla harcayan müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"more_than","value":1500}`), p("1.500,00 TL'den fazla harcayan müşteriler", "c1")), nil},
 		"an amount that was moved by one": {"10.000 TL'den fazla harcayan müşteriler",
 			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"at_least","value":10001}`), p("10.000 TL'den fazla harcayan müşteriler", "c1")), []string{AssumedNumber}},
 		"an age that was moved twice, downwards": {"40 yaşından küçük müşteriler",
