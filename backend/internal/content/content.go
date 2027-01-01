@@ -127,6 +127,9 @@ const (
 	TooLong       = "too_long"
 )
 
+// small are the endings of an address that are words of their own as well.
+const small = `net|biz|dev|online|site|link`
+
 var (
 	// Whatever looks like a variable: a pair of braces, or a single one that
 	// was meant to be one. A brace has no other use in such a text.
@@ -137,9 +140,10 @@ var (
 	// of the endings an address here would have. "1.500 TL" and "vb." are
 	// none. \b and [a-z] know the letters of ASCII only: with them
 	// "ayakkabı.com" is no link, and "indirim.Coşkuyla" is one that ends in
-	// ".Co". So a letter is any letter here. "Biz" is "we", and begins many a
-	// sentence, so that ending counts in small letters only.
-	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:com|net|org|info|(?-i:biz)|io|co|app|dev|me|ly|gl|tr|shop|store|online|site|xyz|link|example)(?:$|[^\p{L}\p{N}])`)
+	// ".Co". So a letter is any letter here. "Biz" is "we", and
+	// "Online", "Net", "Dev", "Site" and "Link" begin a sentence too: with one
+	// capital in front they are an ending only when a path follows.
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)/)`)
 )
 
 // unusable says whether a character is none for a message. PostgreSQL takes
@@ -203,14 +207,24 @@ func checkWords(t Text) []Problem {
 	if len(others) > 0 {
 		out = append(out, problem(OtherVariable, "Yalnızca %s kullanılabilir; metinde şu da var: %s", FirstName, strings.Join(others, ", ")))
 	}
-	if found := markup.FindString(both); found != "" {
-		out = append(out, problem(Markup, "Metin HTML içeremez: %s", found))
+	// What stands right next to the variable stands next to a name in the
+	// message: "{{first_name}}.com" is a link.
+	sent := strings.ReplaceAll(both, FirstName, someName)
+	written := func(found string) string {
+		return strings.TrimSpace(strings.ReplaceAll(found, someName, FirstName))
 	}
-	if found := link.FindString(both); found != "" {
-		out = append(out, problem(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", strings.TrimSpace(found)))
+	if found := markup.FindString(sent); found != "" {
+		out = append(out, problem(Markup, "Metin HTML içeremez: %s", written(found)))
+	}
+	if found := link.FindString(sent); found != "" {
+		out = append(out, problem(Link, "Metin link içeremez, mağaza linkini sistem ekler: %s", written(found)))
 	}
 	return out
 }
+
+// someName takes the place of the variable while a text is looked at. It has
+// the letters of a name and is no word that a text would have.
+const someName = "Firstnamehere"
 
 // checkLength measures a text for every recipient as they get it.
 func checkLength(t Text, names []string) []Problem {
@@ -278,6 +292,7 @@ var phone = regexp.MustCompile(`\+?\(?\d(?:(?:[ ()./-]{0,2}|\) - )\d){9,}|\b444(
 // that is not the shop's.
 func Compare(t Text, offer audience.Offer) []Warning {
 	out := []Warning{}
+	offer.Discount, offer.Ends = strings.TrimSpace(offer.Discount), strings.TrimSpace(offer.Ends)
 	text := norm.NFC.String(t.Subject + " . " + t.Body)
 	// Neither a day with its hour nor the digits of a code are a number to call.
 	for _, number := range phone.FindAllString(wordOrCode.ReplaceAllString(audience.WithoutDays(text), "#"), -1) {
@@ -291,7 +306,9 @@ func Compare(t Text, offer audience.Offer) []Warning {
 		}
 	}
 	for _, v := range offered {
-		if !audience.Holds(said, v) && !audience.StandsIn(text, v) {
+		// What a code looks like is only guessed in a text, so it is looked for.
+		// "500 TL" is not: it would stand in "1.500 TL".
+		if !audience.Holds(said, v) && (isAmount(v) || !audience.StandsIn(text, v)) {
 			out = append(out, left(v))
 		}
 	}
@@ -310,10 +327,40 @@ func Compare(t Text, offer audience.Offer) []Warning {
 	if offer.Ends != "" && len(audience.Days(offer.Ends)) == 0 && !audience.Mentioned(text, offer.Ends) {
 		out = append(out, left(offer.Ends))
 	}
-	if offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: offer.Discount})) == 0 && !audience.Mentioned(text, offer.Discount) {
-		out = append(out, left(offer.Discount))
+	if offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: offer.Discount})) == 0 {
+		if !audience.Mentioned(text, offer.Discount) {
+			out = append(out, left(offer.Discount))
+		}
+		return out
+	}
+	// Next to a number only what promises something more: "%20 indirim ve
+	// ücretsiz kargo". The other words are free, "%20 indirim" and "%20 kaçmaz".
+	for _, words := range promises {
+		if word := oneOf(offer.Discount, words); word != "" && oneOf(text, words) == "" {
+			out = append(out, left(word))
+		}
 	}
 	return out
+}
+
+// promises are words for something that an offer gives. Those of one row say the
+// same.
+var promises = [][]string{{"ücretsiz", "bedava"}, {"hediye"}}
+
+// oneOf returns the first of some words that stands in a text, or nothing.
+func oneOf(text string, words []string) string {
+	for _, w := range words {
+		if audience.Mentioned(text, w) {
+			return w
+		}
+	}
+	return ""
+}
+
+// isAmount says whether a value of an offer is a percentage or an amount, in the
+// form that audience.OfferValues gives them, and no code.
+func isAmount(value string) bool {
+	return strings.HasPrefix(value, "%") || strings.HasSuffix(value, " TL")
 }
 
 func left(value string) Warning {
