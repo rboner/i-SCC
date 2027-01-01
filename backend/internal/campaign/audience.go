@@ -92,14 +92,6 @@ type Asker struct {
 	As string
 }
 
-// Mode says who answers: "mock", or "real" for Claude.
-func (a Asker) Mode() string {
-	if a.As == "mock" {
-		return "mock"
-	}
-	return "real"
-}
-
 // SetBrief gives a draft another brief. What was worked out from the old one
 // is no longer the campaign's: neither the audience nor the texts.
 func SetBrief(ctx context.Context, db DB, id int64, brief string) error {
@@ -201,7 +193,7 @@ func (ask Asker) read(ctx context.Context, db Pool, id int64, brief string, fres
 	}
 	asking, cancel := context.WithTimeout(ctx, MaxReading)
 	defer cancel()
-	result, err = audience.Understand(asking, ask.Model, ask.Config, brief, func(c audience.Call) { writeCall(ctx, db, ask, c) })
+	result, err = audience.Understand(asking, ask.Model, ask.Config, brief, func(c llm.Call) { logCall(ctx, db, ask.Log, "audience", ask.As, audience.PromptVersion(), c) })
 	if err != nil {
 		return result, false, &NoAnswer{err: err}
 	}
@@ -265,11 +257,11 @@ func DropPhrase(ctx context.Context, db DB, id, version int64, index int, now ti
 	return written, view(after, now), nil
 }
 
-// writeCall writes one call to the model into llm_calls. The table is for
+// logCall writes one call to the model into llm_calls. The table is for
 // counting, and a row that cannot be written is no reason to throw an answer
 // away. It is written also when the caller has gone in the meantime: the
 // call was made and paid for.
-func writeCall(ctx context.Context, db Pool, ask Asker, c audience.Call) {
+func logCall(ctx context.Context, db Pool, log *slog.Logger, step, model, prompt string, c llm.Call) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	var stop *string
@@ -281,9 +273,9 @@ func writeCall(ctx context.Context, db Pool, ask Asker, c audience.Call) {
 	}
 	_, err := db.Exec(ctx,
 		`insert into llm_calls (step, model, prompt_version, attempt, stop_reason, error_codes, input_tokens, output_tokens, latency_ms)
-		 values ('audience', $1, $2, $3, $4, $5, $6, $7, $8)`,
-		ask.As, audience.PromptVersion(), c.Attempt, stop, c.Codes, c.InputTokens, c.OutputTokens, c.Took.Milliseconds())
-	if err != nil && ask.Log != nil {
-		ask.Log.Warn("a call to the model was not written down", "error", err)
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		step, model, prompt, c.Attempt, stop, c.Codes, c.InputTokens, c.OutputTokens, c.Took.Milliseconds())
+	if err != nil && log != nil {
+		log.Warn("a call to the model was not written down", "error", err)
 	}
 }

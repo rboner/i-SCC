@@ -22,6 +22,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/rboner/i-SCC/backend/internal/content"
 )
 
 // The errors a caller can do something about.
@@ -122,4 +124,19 @@ func within(ctx context.Context, db DB, f func(pgx.Tx) error) error {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
+}
+
+// asInvalid returns the problems of a text as an error, or nil without any.
+func asInvalid(problems []content.Problem) error {
+	if len(problems) == 0 {
+		return nil
+	}
+	wrong := &Invalid{}
+	for _, p := range problems {
+		if p.Example != "" {
+			p.Text += " En uzun örnek: " + p.Example
+		}
+		wrong.Problems = append(wrong.Problems, p.Text)
+	}
+	return wrong
 }

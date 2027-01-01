@@ -3,6 +3,7 @@ package campaign_test
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -11,7 +12,6 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/segment"
-	"github.com/rboner/i-SCC/backend/internal/store"
 )
 
 // From a brief with a phrase that cannot be a condition to an approval: the
@@ -338,10 +338,11 @@ func TestAnOfferFromBeforeIsTheSameOffer(t *testing.T) {
 	if _, err := conn.Exec(ctx, "update segment_versions set offer = '{}'"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(ctx, "delete from schema_migrations where name like '0004%'"); err != nil {
+	migration, err := os.ReadFile("../store/migrations/0004_an_offer_has_its_three_fields.sql")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Migrate(ctx, conn); err != nil {
+	if _, err := conn.Exec(ctx, string(migration)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, nil, now); err != nil {

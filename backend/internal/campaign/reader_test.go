@@ -101,7 +101,7 @@ func problem(err error) string {
 func texts(t *testing.T, conn *pgx.Conn, id int64) {
 	t.Helper()
 	for channel, subject := range map[string]string{broker.SMS: "", broker.Email: "Offer"} {
-		if _, err := campaign.SetContent(context.Background(), conn, id, channel, subject, "hello"); err != nil {
+		if _, err := campaign.SetContent(context.Background(), conn, id, channel, subject, "hello", now); err != nil {
 			t.Fatal(err)
 		}
 	}

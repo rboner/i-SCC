@@ -1,0 +1,276 @@
+package content
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/rboner/i-SCC/backend/internal/audience"
+	"github.com/rboner/i-SCC/backend/internal/broker"
+)
+
+func codes(problems []Problem) []string {
+	var out []string
+	for _, p := range problems {
+		out = append(out, p.Code)
+	}
+	return out
+}
+
+func sms(body string) Text { return Text{Channel: broker.SMS, Body: body} }
+func mail(subject, body string) Text {
+	return Text{Channel: broker.Email, Subject: subject, Body: body}
+}
+
+// A message as its customer gets it: the name or the neutral word for it in
+// every place of the variable, and what the system adds.
+func TestRender(t *testing.T) {
+	subject, body := Render(sms("Merhaba {{first_name}}, {{first_name}}!"), " Ayşe ")
+	if subject != "" || body != "Merhaba Ayşe, Ayşe!"+OptOut {
+		t.Errorf("an SMS: %q, %q", subject, body)
+	}
+	subject, body = Render(mail("{{first_name}}, size özel", "Merhaba {{first_name}}"), "")
+	if subject != Neutral+", size özel" || body != "Merhaba "+Neutral+Store {
+		t.Errorf("an e-mail without a name: %q, %q", subject, body)
+	}
+}
+
+// What stops a text, each with its code, and what looks like it and does not.
+func TestWhatStopsAText(t *testing.T) {
+	const fine = "Merhaba {{first_name}}, %20 indirim başladı."
+	for what, c := range map[string]struct {
+		text Text
+		want []string
+	}{
+		"an SMS in order":                     {sms(fine), nil},
+		"an e-mail in order":                  {mail("Kış indirimi", fine+"\n\nBekleriz."), nil},
+		"nothing":                             {sms(""), []string{Empty}},
+		"no subject":                          {mail("", fine), []string{NoSubject}},
+		"an SMS with a subject":               {Text{broker.SMS, "Konu", fine}, []string{NeedlessSubj}},
+		"a subject of two lines":              {mail("Kış\nindirimi", fine), []string{SubjectBreak}},
+		"a subject with a separator of lines": {mail("Kış\u2028indirimi", fine), []string{SubjectBreak}},
+		"a NUL":                               {sms("a\x00b"), []string{Unstorable}},
+		"bytes that are no letter":            {sms("a\xff"), []string{Unstorable}},
+		"another variable":                    {sms("Merhaba {{city}}"), []string{OtherVariable}},
+		"a variable with a space":             {sms("Merhaba {{ first_name }}"), []string{OtherVariable}},
+		"a variable in capitals":              {sms("Merhaba {{First_Name}}"), []string{OtherVariable}},
+		"half a variable":                     {sms("Merhaba {{first_name}"), []string{OtherVariable}},
+		"one brace":                           {sms("Merhaba {first_name}"), []string{OtherVariable}},
+		"a variable in the subject":           {mail("{{city}} için", fine), []string{OtherVariable}},
+		"a tag":                               {mail("Konu", "<b>Merhaba</b>"), []string{Markup}},
+		"a tag that is not closed":            {mail("Konu", "Merhaba <img src=x"), []string{Markup}},
+		"an entity":                           {mail("Konu", "Merhaba &nbsp;"), []string{Markup}},
+		"a comment":                           {mail("Konu", "a <!-- b -->"), []string{Markup}},
+		"a link":                              {sms("Tıklayın: https://ornek.com/x"), []string{Link}},
+		"a link with www":                     {sms("www.ornek.org adresinde"), []string{Link}},
+		"a link without either":               {sms("ornek.com.tr adresinde"), []string{Link}},
+		"a name with an ending":               {sms("Hemen ornek.com adresine"), []string{Link}},
+		"a name that ends in ı":               {sms("Hemen ayakkabı.com adresine"), []string{Link}},
+		"a name that ends in ş":               {sms("alışveriş.com'da"), []string{Link}},
+		"www in capitals":                     {sms("(WWW.ORNEK.TR)"), []string{Link}},
+		"no space after the point":            {sms("Büyük indirim.Coşkuyla bekliyoruz"), nil},
+		"no space, and then Biz":              {sms("İndirim başladı.Biz hazırız"), nil},
+		"no space, and then Online":           {sms("İndirim başladı.Online mağazamıza bekleriz"), nil},
+		"no space, and then Dev":              {sms("Kış geldi.Dev indirim başladı"), nil},
+		"no space, and then Net":              {sms("İndirim başladı.Net fiyatlar"), nil},
+		"no space, and then Site":             {sms("İndirim başladı.Site açıldı"), nil},
+		"no space, and then Link":             {sms("İndirim başladı.Link aşağıda"), nil},
+		"one capital, and a path":             {sms("Magaza.Online/kis adresinde"), []string{Link}},
+		"a name that ends in dev":             {sms("ornek.dev adresinde"), []string{Link}},
+		"a name in capitals that ends in BIZ": {sms("ORNEK.BIZ adresinde"), []string{Link}},
+		// The price of those: it could be a name as well.
+		"a name with one capital behind the point": {sms("Ornek.Net adresinde"), nil},
+		"a name in capitals":                       {sms("ORNEK.NET adresinde"), []string{Link}},
+		"a name that ends in online":               {sms("ornek.online adresinde"), []string{Link}},
+		"a name that ends in biz":                  {sms("ornek.biz adresinde"), []string{Link}},
+		"a short link":                             {sms("bit.ly/abc"), []string{Link}},
+		"another scheme":                           {sms("app://open"), []string{Link}},
+		"an ending behind the variable":            {sms("Merhaba {{first_name}}.com"), []string{Link}},
+		"an ending behind it in the subject":       {mail("{{first_name}}.com.tr", fine), []string{Link}},
+		"a scheme behind the variable":             {sms("{{first_name}}://x"), []string{Link}},
+		"a tag with the variable":                  {mail("Konu", "Merhaba <{{first_name}}>"), []string{Markup}},
+		"an entity with the variable":              {mail("Konu", "Siz&{{first_name}};"), []string{Markup}},
+		"a sentence behind the variable":           {sms("Merhaba {{first_name}}.Dev indirim başladı, {{first_name}}."), nil},
+		"a sign that is no tag":                    {sms("3 < 5, siz & biz, saat 10:30"), nil},
+		"points that are no link":                  {sms("1.500 TL, vb. ürünler, No.5. Son gün 31.12."), nil},
+	} {
+		if got := codes(Check(c.text, nil)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", what, got, c.want)
+		}
+		// What somebody gets breaks the same rules as what was written.
+		sent := c.text
+		sent.Subject, sent.Body = strings.ReplaceAll(sent.Subject, FirstName, "Ayse"), strings.ReplaceAll(sent.Body, FirstName, "Ayse")
+		if got := codes(Check(sent, nil)); !slices.Equal(got, c.want) {
+			t.Errorf("%s, with a name in it: %q, want %q", what, got, c.want)
+		}
+	}
+}
+
+// A person reads what is wrong in the words of the text, with its variable.
+func TestAProblemNamesTheVariable(t *testing.T) {
+	problems := Check(sms("Merhaba {{first_name}}.com"), nil)
+	if len(problems) != 1 || !strings.HasSuffix(problems[0].Text, ": {{first_name}}.com") {
+		t.Errorf("%+v", problems)
+	}
+}
+
+// The length is that of the whole message, with the line the system adds and
+// the name of each recipient, counted in letters and not in bytes.
+func TestTheLengthIsMeasuredForEveryRecipient(t *testing.T) {
+	// The numbers of the brief, written out: the rest of this test counts
+	// with the constants and would not notice other ones.
+	if MaxSMS != 160 || MaxSubject != 80 {
+		t.Errorf("an SMS has %d letters and a subject %d, want 160 and 80", MaxSMS, MaxSubject)
+	}
+	room := MaxSMS - utf8.RuneCountInString(OptOut)
+	if got := Check(sms(strings.Repeat("ş", room)), nil); len(got) != 0 {
+		t.Errorf("160 letters: %+v", got)
+	}
+	if got := Check(sms(strings.Repeat("ş", room+1)), nil); !slices.Equal(codes(got), []string{TooLong}) {
+		t.Errorf("161 letters: %+v", got)
+	}
+	// Fits "Can" and the neutral greeting, and neither of two longer names.
+	text := sms(strings.Repeat("a", room-utf8.RuneCountInString(Neutral)) + FirstName)
+	names := []string{"Can", "", "Muhammed Abdurrahman", "Can", "Ayşegül Zübeyde Nur"}
+	got := Check(text, names)
+	if len(got) != 1 || got[0].Affected != 2 || !strings.HasSuffix(got[0].Example, "Muhammed Abdurrahman"+OptOut) {
+		t.Errorf("two of five are too long: %+v", got)
+	}
+	if got := Check(text, []string{"Can", ""}); len(got) != 0 {
+		t.Errorf("without the two: %+v", got)
+	}
+	// An e-mail is measured by its subject, and its body has a limit of its own.
+	if got := Check(mail(strings.Repeat("ş", MaxSubject), "x"), nil); len(got) != 0 {
+		t.Errorf("a subject of 80 letters: %+v", got)
+	}
+	if got := Check(mail(strings.Repeat("ş", MaxSubject+1), "x"), nil); !slices.Equal(codes(got), []string{TooLong}) {
+		t.Errorf("a subject of 81 letters: %+v", got)
+	}
+	if got := Check(mail("x", strings.Repeat("ş", MaxBody+1)), nil); !slices.Equal(codes(got), []string{TooLong}) {
+		t.Errorf("a body of 5001 letters: %+v", got)
+	}
+	if n := Longest([]string{"Can", "Muhammed Abdurrahman"}); n != 20 {
+		t.Errorf("the longest name has %d letters, want 20", n)
+	}
+	if n := Longest(nil); n != utf8.RuneCountInString(Neutral) {
+		t.Errorf("without a name the longest is %d letters, want those of the neutral greeting", n)
+	}
+	if Budget(broker.SMS) != room || Budget(broker.Email) != MaxSubject {
+		t.Errorf("the room: %d and %d", Budget(broker.SMS), Budget(broker.Email))
+	}
+}
+
+// One letter is one letter, however it was typed, and nothing else is
+// changed: a Turkish letter is not replaced to save room.
+func TestTidy(t *testing.T) {
+	got := Tidy(mail(" Kıs\u0327 ", "\r\nbir\r\niki \n"))
+	if got.Subject != "Kış" || got.Body != "bir\niki" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A text against its offer, in both directions. Neither stops the text.
+func TestCompare(t *testing.T) {
+	offer := audience.Offer{Discount: "%20 indirim", Code: "kis-20"}
+	for text, want := range map[string][]string{
+		"%20 indirim, kod kis-20":             nil,
+		"yüzde 20 indirim için KIS-20":        nil,
+		"%20 indirim":                         {OfferLeft + " kis-20"},
+		"%30 indirim, kod KIS-20":             {NotOffered + " %30", OfferLeft + " %20"},
+		"%100 pamuk, %20 indirim, kis-20":     {NotOffered + " %100"},
+		"%20 indirim, kis-20. Kodunuz: BAHAR": {NotOffered + " BAHAR"},
+		"%20 indirim, kis-20. KODUNUZ BAHAR":  {NotOffered + " BAHAR"},
+		"500 TL ve %20 indirim, kod BAHAR50":  {NotOffered + " 500 TL", NotOffered + " BAHAR50", OfferLeft + " kis-20"},
+	} {
+		var got []string
+		for _, w := range Compare(sms(text), offer) {
+			got = append(got, w.Code+" "+w.Value)
+			if w.Text == "" {
+				t.Errorf("%q: a warning without words", text)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	if got := Compare(mail("%20 indirim", "Kod: kis-20"), offer); len(got) != 0 {
+		t.Errorf("an e-mail with its offer in two places: %+v", got)
+	}
+}
+
+// The last day of an offer, and one without a number, are looked for by their
+// words. An amount is none of another one, and a code is found as it is written.
+func TestCompareTheRestOfTheOffer(t *testing.T) {
+	until, free := audience.Offer{Ends: "31 Aralık"}, audience.Offer{Discount: "ücretsiz kargo"}
+	for _, c := range []struct {
+		text  string
+		offer audience.Offer
+		want  []string
+	}{
+		{"Son gün 31 Aralık.", until, nil},
+		{"31 ARALIK'a kadar", until, nil},
+		{"31 aralığa kadar", until, nil},
+		{"Son gün 15 Ocak.", until, []string{OfferLeft + " 31 Aralık"}},
+		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 31 Aralık"}},
+		{"Pazartesi gününe kadar", audience.Offer{Ends: "pazar günü"}, []string{OfferLeft + " pazar günü"}},
+		{"Ücretsiz kargoyla gelir", free, nil},
+		{"Kapınıza gelir", free, []string{OfferLeft + " ücretsiz kargo"}},
+		{"%20 kaçmaz", audience.Offer{Discount: "%20 indirim"}, nil},
+		// Next to a number the words that promise something are looked for.
+		{"%20 indirim sizi bekliyor", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz"}},
+		{"%20 indirim, kargo da bedava", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, nil},
+		{"500 TL üzeri ücretsiz kargo", audience.Offer{Discount: "500 TL üzeri ücretsiz kargo"}, nil},
+		{"100 TL indirim", audience.Offer{Discount: "100 TL indirim ve kahve hediye"}, []string{OfferLeft + " hediye"}},
+		{"Merhaba", audience.Offer{Discount: " ", Ends: " "}, nil},
+		{"100 TL indirim, hediyeniz hazır", audience.Offer{Discount: "100 TL indirim ve kahve hediye"}, nil},
+		{"1.500 TL indirim sizi bekliyor", audience.Offer{Discount: "500 TL indirim"}, []string{NotOffered + " 1500 TL", OfferLeft + " 500 TL"}},
+		{"500 TL indirim", audience.Offer{Discount: "500 TL indirim"}, nil},
+		{"%20,5 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " %20.5", OfferLeft + " %20"}},
+		{"yaz20 ile alın", audience.Offer{Code: "YAZ20"}, nil},
+	} {
+		var got []string
+		for _, w := range Compare(sms(c.text), c.offer) {
+			got = append(got, w.Code+" "+w.Value)
+			if !strings.Contains(w.Text, w.Value) {
+				t.Errorf("%q: the words %q do not name %q", c.text, w.Text, w.Value)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
+// How many parts an SMS is charged as. One Turkish letter that is not in the
+// alphabet of GSM is enough to halve the room.
+func TestParts(t *testing.T) {
+	for _, c := range []struct {
+		body string
+		want int
+	}{
+		{"", 1}, {strings.Repeat("a", 160), 1}, {strings.Repeat("a", 161), 2}, {strings.Repeat("a", 306), 2}, {strings.Repeat("a", 307), 3},
+		{strings.Repeat("ü", 160), 1}, {strings.Repeat("ş", 70), 1}, {strings.Repeat("ş", 71), 2}, {strings.Repeat("a", 134) + "ş", 3},
+		{strings.Repeat("€", 80), 1}, {strings.Repeat("€", 81), 2}, {strings.Repeat("😀", 35), 1}, {strings.Repeat("😀", 36), 2},
+	} {
+		if got := Parts(c.body); got != c.want {
+			t.Errorf("%d letters of %.4q: %d parts, want %d", utf8.RuneCountInString(c.body), c.body, got, c.want)
+		}
+	}
+}
+
+// What cannot be stored is taken out, and nothing else is.
+func TestStorable(t *testing.T) {
+	if got := Storable("a\x00ş\x1b\xff\n\tb "); got != "aş\n\tb " {
+		t.Errorf("%q", got)
+	}
+}
+
+// The line that ends an SMS costs no letter more than it has: a message
+// without a Turkish letter of its own is one part.
+func TestTheOptOutLineIsCheap(t *testing.T) {
+	_, body := Render(sms("Merhaba {{first_name}}, "+strings.Repeat("a", 100)), "Can")
+	if n := Parts(body); n != 1 {
+		t.Errorf("%d parts, want one: %q", n, body)
+	}
+}

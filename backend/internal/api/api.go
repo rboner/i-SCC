@@ -37,11 +37,17 @@ type Mode struct {
 	KeySet bool `json:"key_set"`
 }
 
+// Models are who reads a brief and who writes a text.
+type Models struct {
+	Reader campaign.Asker
+	Author campaign.Author
+	Mode   Mode
+}
+
 // Server answers the requests. Use New.
 type Server struct {
 	db    DB
-	ask   campaign.Asker
-	mode  Mode
+	by    Models
 	ready func(context.Context) error
 	log   *slog.Logger
 	now   func() time.Time
@@ -49,10 +55,9 @@ type Server struct {
 
 // New returns the handler of the API. ready is what /readyz asks: it returns
 // an error while the process should get no requests. hosts are the names the
-// API is reached under, next to localhost, 127.0.0.1 and ::1. ask is the
-// model that reads a brief.
-func New(db DB, ask campaign.Asker, mode Mode, ready func(context.Context) error, log *slog.Logger, hosts ...string) http.Handler {
-	s := &Server{db: db, ask: ask, mode: mode, ready: ready, log: log, now: time.Now}
+// API is reached under, next to localhost, 127.0.0.1 and ::1.
+func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, hosts ...string) http.Handler {
+	s := &Server{db: db, by: by, ready: ready, log: log, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/campaigns", s.create)
 	mux.HandleFunc("GET /api/campaigns/{id}", s.read)
@@ -61,8 +66,9 @@ func New(db DB, ask campaign.Asker, mode Mode, ready func(context.Context) error
 	mux.HandleFunc("POST /api/campaigns/{id}/phrases/{index}/drop", s.dropPhrase)
 	mux.HandleFunc("PUT /api/campaigns/{id}/segment", s.segment)
 	mux.HandleFunc("PUT /api/campaigns/{id}/content/{channel}", s.content)
+	mux.HandleFunc("POST /api/campaigns/{id}/content/{channel}/generate", s.generate)
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", s.approve)
-	mux.HandleFunc("GET /api/mode", func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, s.mode) })
+	mux.HandleFunc("GET /api/mode", func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, s.by.Mode) })
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
 
@@ -172,7 +178,7 @@ func (s *Server) audience(w http.ResponseWriter, r *http.Request) {
 	if !s.decode(w, r, &request) {
 		return
 	}
-	reading, err := campaign.ReadBrief(r.Context(), s.db, s.ask, id, request.Fresh, s.now())
+	reading, err := campaign.ReadBrief(r.Context(), s.db, s.by.Reader, id, request.Fresh, s.now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -242,7 +248,7 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 	if !s.decode(w, r, &request) {
 		return
 	}
-	version, err := campaign.SetContent(r.Context(), s.db, id, r.PathValue("channel"), request.Subject, request.Body)
+	version, err := campaign.SetContent(r.Context(), s.db, id, r.PathValue("channel"), request.Subject, request.Body, s.now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -328,7 +334,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
 		answer(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrApproved), errors.Is(err, campaign.ErrMoved):
+	case errors.Is(err, campaign.ErrApproved), errors.Is(err, campaign.ErrMoved), errors.Is(err, campaign.ErrWriting):
 		answer(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	case errors.Is(err, campaign.ErrEmpty), errors.Is(err, campaign.ErrEveryone):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "problems": []string{err.Error()}})

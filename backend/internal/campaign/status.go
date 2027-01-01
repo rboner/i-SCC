@@ -31,6 +31,8 @@ type Status struct {
 	Version int64 `json:"version,omitempty"`
 	// Audience is what the brief was read as, or a person wrote.
 	Audience *View `json:"audience,omitempty"`
+	// Texts has the texts of each channel that has one.
+	Texts map[string]ChannelTexts `json:"texts"`
 	// Deliveries has, for each channel, how many rows are in which state.
 	Deliveries map[string]map[string]int `json:"deliveries"`
 }
@@ -44,8 +46,8 @@ type Reader interface {
 // with a question for the campaign and another for its rows, an approval
 // between the two would give a draft that has rows.
 func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, error) {
-	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}}
-	var rule, criteria, offer, warnings []byte
+	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}, Texts: map[string]ChannelTexts{}}
+	var rule, criteria, offer, warnings, texts []byte
 	var version *int64
 	// Every row has the moment of the approval as the time it was made.
 	var approved *time.Time
@@ -56,10 +58,16 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		                  from (select by_state.channel, jsonb_object_agg(by_state.state, by_state.n) as states
 		                        from (select d.channel, d.state, count(*) as n from deliveries d
 		                              where d.campaign_id = c.id group by d.channel, d.state) by_state
-		                        group by by_state.channel) by_channel), '{}')
+		                        group by by_state.channel) by_channel), '{}'),
+		        (select jsonb_agg(jsonb_build_object('channel', t.channel, 'version', t.id, 'status', t.status, 'origin', t.origin,
+		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems) order by t.status = 'generating', t.id)
+		         from (select v.*, coalesce(v.id in (c.current_sms_content_version_id, c.current_email_content_version_id), false) as current,
+		                      row_number() over (partition by v.channel order by v.id desc) as age
+		               from content_versions v where v.campaign_id = c.id) t
+		         where t.current or t.age = 1 or t.status = 'generating')
 		 from campaigns c
 		 left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1`, id).
-		Scan(&s.Brief, &s.Status, &version, &rule, &criteria, &offer, &warnings, &s.Channels, &approved, &s.Deliveries)
+		Scan(&s.Brief, &s.Status, &version, &rule, &criteria, &offer, &warnings, &s.Channels, &approved, &s.Deliveries, &texts)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return s, ErrNotFound
@@ -67,7 +75,7 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		return s, fmt.Errorf("read campaign %d: %w", id, err)
 	}
 	if version == nil {
-		return s, nil
+		return s, addTexts(&s, texts, audience.Offer{}, now)
 	}
 	asOf := now
 	if s.Status != "draft" && approved != nil {
@@ -87,5 +95,5 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		seen.Rule = ""
 	}
 	s.Version, s.Rule, s.Audience = *version, seen.Rule, &seen
-	return s, nil
+	return s, addTexts(&s, texts, reading.Offer, now)
 }

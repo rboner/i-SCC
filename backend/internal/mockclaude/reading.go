@@ -209,6 +209,7 @@ func (r *reading) channelsAndTone() {
 		r.channels = []string{"sms", "email"}
 	}
 	r.add(toneWords, func([]string) (found, bool) { return found{role: "tone"}, true })
+	r.add(signalWords, func([]string) (found, bool) { return found{role: "tone"}, true })
 }
 
 // unknown is for what is left: whoever it is, the mock does not know them.

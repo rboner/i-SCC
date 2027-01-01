@@ -4,26 +4,24 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/content"
 )
-
-// FirstName is the one variable a text may hold.
-const FirstName = "{{first_name}}"
 
 // SetContent gives a draft its text for one channel, as a new version that
 // belongs to the current rule. An e-mail has a subject, an SMS has none.
 //
-// Only what the sending path cannot do without is checked here. The rules of
-// a text, its length and what it may hold, are not written yet.
-func SetContent(ctx context.Context, db DB, id int64, channel, subject, body string) (version int64, err error) {
-	subject, body = strings.TrimSpace(subject), strings.TrimSpace(body)
-	if err := checkContent(channel, subject, body); err != nil {
-		return 0, err
+// It passes the same rules as a text of the model, measured for the people
+// the rule selects now. A text that breaks one is not stored.
+func SetContent(ctx context.Context, db DB, id int64, channel, subject, body string, now time.Time) (version int64, err error) {
+	if channel != broker.SMS && channel != broker.Email {
+		return 0, invalid("%q is not a channel", channel)
 	}
+	text := content.Tidy(content.Text{Channel: channel, Subject: subject, Body: body})
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		if _, err := draft(ctx, tx, id); err != nil {
 			return err
@@ -32,26 +30,17 @@ func SetContent(ctx context.Context, db DB, id int64, channel, subject, body str
 		if err != nil {
 			return err
 		}
-		version, err = writeContent(ctx, tx, id, segmentVersion, channel, subject, body)
+		names, err := namesNow(ctx, tx, id, channel, now)
+		if err != nil {
+			return err
+		}
+		if err := asInvalid(content.Check(text, names)); err != nil {
+			return err
+		}
+		version, err = writeContent(ctx, tx, id, segmentVersion, text)
 		return err
 	})
 	return version, err
-}
-
-func checkContent(channel, subject, body string) error {
-	switch {
-	case channel != broker.SMS && channel != broker.Email:
-		return invalid("%q is not a channel", channel)
-	case body == "":
-		return invalid("the text is empty")
-	case channel == broker.SMS && subject != "":
-		return invalid("an SMS has no subject")
-	case channel == broker.Email && subject == "":
-		return invalid("an e-mail needs a subject")
-	case !storable(subject) || !storable(body):
-		return invalid("the text holds a character that cannot be stored")
-	}
-	return nil
 }
 
 // versionFor returns the version of the rule that a text for a channel is
@@ -74,22 +63,20 @@ func versionFor(ctx context.Context, tx pgx.Tx, id int64, channel string) (int64
 }
 
 // writeContent adds a version of a text and makes it the current one.
-func writeContent(ctx context.Context, tx pgx.Tx, id, segmentVersion int64, channel, subject, body string) (version int64, err error) {
+func writeContent(ctx context.Context, tx pgx.Tx, id, segmentVersion int64, text content.Text) (version int64, err error) {
 	var subjectOrNone *string
-	if channel == broker.Email {
-		subjectOrNone = &subject
+	if text.Channel == broker.Email {
+		subjectOrNone = &text.Subject
 	}
 	err = tx.QueryRow(ctx,
 		`insert into content_versions (campaign_id, segment_version_id, channel, status, subject, body, origin)
 		 values ($1, $2, $3, 'ready', $4, $5, 'human') returning id`,
-		id, segmentVersion, channel, subjectOrNone, body).Scan(&version)
+		id, segmentVersion, text.Channel, subjectOrNone, text.Body).Scan(&version)
 	if err != nil {
-		return 0, fmt.Errorf("write the %s text of campaign %d: %w", channel, id, err)
+		return 0, fmt.Errorf("write the %s text of campaign %d: %w", text.Channel, id, err)
 	}
-	// The name of the column is one of two fixed words, never a value of the caller.
-	column := map[string]string{broker.SMS: "current_sms_content_version_id", broker.Email: "current_email_content_version_id"}[channel]
-	if _, err := tx.Exec(ctx, "update campaigns set "+column+" = $2 where id = $1", id, version); err != nil {
-		return 0, fmt.Errorf("make the %s text the current one of campaign %d: %w", channel, id, err)
+	if _, err := tx.Exec(ctx, "update campaigns set "+column(text.Channel)+" = $2 where id = $1", id, version); err != nil {
+		return 0, fmt.Errorf("make the %s text the current one of campaign %d: %w", text.Channel, id, err)
 	}
 	return version, nil
 }

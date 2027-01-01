@@ -10,6 +10,7 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -55,7 +56,7 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 		}
 		// In the order of the channels, so that a campaign without its texts
 		// is told the same thing every time.
-		texts := map[string]text{}
+		texts := map[string]content.Text{}
 		for _, channel := range channels {
 			if texts[channel], err = c.text(ctx, tx, channel); err != nil {
 				return err
@@ -68,12 +69,24 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 		}
 		var recipients []delivery.Recipient
 		for _, channel := range channels {
-			counts, chosen, err := reach(ctx, tx, channel, ids, texts[channel])
+			counts, chosen, err := reach(ctx, tx, channel, ids)
 			if err != nil {
 				return fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)
 			}
 			approval.Channels[channel] = counts
-			recipients = append(recipients, chosen...)
+			// Once more, for the people of this moment: somebody with a
+			// longer name may have come to the audience since the text was
+			// written. A text that nobody gets fits everybody: without names it
+			// would be measured with the neutral one.
+			if len(chosen) > 0 {
+				if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil {
+					return err
+				}
+			}
+			for _, p := range chosen {
+				subject, body := content.Render(texts[channel], p.name)
+				recipients = append(recipients, delivery.Recipient{CustomerID: p.customer, Channel: channel, Address: p.address, Subject: subject, Body: body})
+			}
 		}
 		if len(recipients) == 0 {
 			return ErrEmpty
@@ -140,17 +153,15 @@ func (c approvable) audience(ctx context.Context, tx pgx.Tx) (people segment.Seg
 	return people, reading.Channels, nil
 }
 
-type text struct{ subject, body string }
-
 // text returns the current text of a channel. A text is stale when the rule is
 // another one than the rule it was written for. The channels of the campaign
 // are not part of that: a channel can be switched off and on again.
-func (c approvable) text(ctx context.Context, tx pgx.Tx, channel string) (text, error) {
+func (c approvable) text(ctx context.Context, tx pgx.Tx, channel string) (content.Text, error) {
 	version := c.content[channel]
 	if version == nil {
-		return text{}, invalid("the campaign has no %s text yet", channel)
+		return content.Text{}, invalid("the campaign has no %s text yet", channel)
 	}
-	var t text
+	t := content.Text{Channel: channel}
 	var forThisRule bool
 	var status string
 	var subject *string
@@ -160,15 +171,15 @@ func (c approvable) text(ctx context.Context, tx pgx.Tx, channel string) (text, 
 		 join segment_versions w on w.id = t.segment_version_id
 		 join segment_versions cur on cur.id = $2
 		 where t.id = $1`, *version, *c.segmentVersion).
-		Scan(&forThisRule, &status, &subject, &t.body)
+		Scan(&forThisRule, &status, &subject, &t.Body)
 	if err != nil {
-		return text{}, fmt.Errorf("read the %s text of campaign %d: %w", channel, c.id, err)
+		return content.Text{}, fmt.Errorf("read the %s text of campaign %d: %w", channel, c.id, err)
 	}
 	if !forThisRule || status != "ready" {
-		return text{}, invalid("the %s text was not written for the current audience", channel)
+		return content.Text{}, invalid("the %s text was not written for the current audience", channel)
 	}
 	if subject != nil {
-		t.subject = *subject
+		t.Subject = *subject
 	}
 	return t, nil
 }

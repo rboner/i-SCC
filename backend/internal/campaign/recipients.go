@@ -3,16 +3,14 @@ package campaign
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/rboner/i-SCC/backend/internal/delivery"
+	"github.com/rboner/i-SCC/backend/internal/segment"
 )
-
-// Neutral is what stands for the first name when there is none to use: the
-// customer has none, or the address is one that several customers have.
-const Neutral = "Değerli müşterimiz"
 
 // Counts says, for one channel, what became of the customers the rule
 // selects.
@@ -46,15 +44,15 @@ func (c Counts) MarshalJSON() ([]byte, error) {
 	return json.Marshal(all(c))
 }
 
-// reach returns, for one channel, the recipients among the customers of an
-// audience, each with the text as that customer gets it.
+// reach returns, for one channel, who of the customers of an audience gets a
+// message, and with which name.
 //
 // An address gets one message: of several customers with one address, the
 // one with the lowest id stands for it. The first name is used when the
 // customer has one and the address belongs to nobody else, in the whole
 // table and not only in this audience: a message to a number that two
 // people share must not greet one of them by name.
-func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64, t text) (Counts, []delivery.Recipient, error) {
+func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64) (Counts, []person, error) {
 	counts := Counts{Matched: len(ids)}
 	rows, err := tx.Query(ctx,
 		`with holders as (
@@ -71,7 +69,7 @@ func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64, t text) 
 	}
 	defer rows.Close()
 	seen := map[string]bool{}
-	var recipients []delivery.Recipient
+	var people []person
 	for rows.Next() {
 		var customer int64
 		var address, reason, firstName string
@@ -88,28 +86,58 @@ func reach(ctx context.Context, tx pgx.Tx, channel string, ids []int64, t text) 
 			counts.Duplicate++
 		default:
 			seen[address] = true
-			recipients = append(recipients, t.to(customer, channel, address, greeting(firstName, holders)))
+			name := ""
+			if holders == 1 {
+				name = strings.TrimSpace(firstName)
+			}
+			people = append(people, person{customer, address, name})
 		}
 	}
-	counts.Sending = len(recipients)
-	return counts, recipients, rows.Err()
+	counts.Sending = len(people)
+	return counts, people, rows.Err()
 }
 
-// greeting is the name a message uses for a customer.
-func greeting(firstName string, holders int) string {
-	if name := strings.TrimSpace(firstName); name != "" && holders == 1 {
-		return name
-	}
-	return Neutral
+// person is somebody who gets a message.
+type person struct {
+	customer int64
+	address  string
+	name     string // to greet with, and empty for the neutral word
 }
 
-// to is the message of one customer: the text with the name in its place.
-func (t text) to(customer int64, channel, address, name string) delivery.Recipient {
-	return delivery.Recipient{
-		CustomerID: customer,
-		Channel:    channel,
-		Address:    address,
-		Subject:    strings.ReplaceAll(t.subject, FirstName, name),
-		Body:       strings.ReplaceAll(t.body, FirstName, name),
+func greetings(people []person) []string {
+	names := make([]string, len(people))
+	for i, p := range people {
+		names[i] = p.name
 	}
+	return names
+}
+
+// namesNow returns the names a text of a draft would greet with if it went
+// out now. A rule that cannot be run has nobody: whether it can is not a
+// question about the text.
+func namesNow(ctx context.Context, tx pgx.Tx, id int64, channel string, now time.Time) ([]string, error) {
+	var rule []byte
+	err := tx.QueryRow(ctx, "select s.rule from campaigns c join segment_versions s on s.id = c.current_segment_version_id where c.id = $1", id).Scan(&rule)
+	if err != nil {
+		return nil, fmt.Errorf("read the rule of campaign %d: %w", id, err)
+	}
+	if rule == nil {
+		return nil, nil
+	}
+	var s segment.Segment
+	if err := json.Unmarshal(rule, &s); err != nil {
+		return nil, fmt.Errorf("the stored rule of campaign %d cannot be read: %w", id, err)
+	}
+	if _, problems := segment.Check(s); len(problems) > 0 {
+		return nil, nil
+	}
+	ids, err := segment.Audience(ctx, tx, s, now)
+	if err != nil {
+		return nil, fmt.Errorf("work out the audience of campaign %d: %w", id, err)
+	}
+	_, people, err := reach(ctx, tx, channel, ids)
+	if err != nil {
+		return nil, fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)
+	}
+	return greetings(people), nil
 }

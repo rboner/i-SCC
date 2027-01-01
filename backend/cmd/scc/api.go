@@ -19,6 +19,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 	"github.com/rboner/i-SCC/backend/internal/store"
+	"github.com/rboner/i-SCC/backend/internal/writer"
 )
 
 // apiPort is where the API listens, and where its healthcheck looks for it, when
@@ -39,7 +40,7 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	if err != nil {
 		return err
 	}
-	ask, err := asker(getenv, log)
+	by, err := models(getenv, log)
 	if err != nil {
 		return err
 	}
@@ -74,12 +75,16 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	if err != nil {
 		return err
 	}
+	// A text that a process before this one was writing will not be finished.
+	if err := campaign.GiveUpWriting(ctx, pool); err != nil {
+		return err
+	}
 	// The names the API is reached under, next to localhost, when it has any.
 	var hosts []string
 	if names := getenv("API_HOSTS"); names != "" {
 		hosts = strings.Split(names, ",")
 	}
-	return serve(ctx, out, "api", addr, api.New(pool, ask, api.Mode{LLM: ask.Mode(), KeySet: getenv("ANTHROPIC_API_KEY") != ""}, ready, log, hosts...))
+	return serve(ctx, out, "api", addr, api.New(pool, by, ready, log, hosts...))
 }
 
 // The two modes of LLM_MODE.
@@ -113,28 +118,31 @@ func llmSettings(getenv func(string) string) (key, address, as string, err error
 	}
 }
 
-// asker returns the model that reads a brief.
-func asker(getenv func(string) string, log *slog.Logger) (campaign.Asker, error) {
-	ask := campaign.Asker{Config: audience.DefaultConfig(), Log: log}
-	if model := getenv("CLAUDE_AUDIENCE_MODEL"); model != "" {
-		ask.Config.Model = model
-	}
-	if effort := getenv("CLAUDE_AUDIENCE_EFFORT"); effort != "" {
-		ask.Config.Effort = effort
+// models returns who reads a brief and who writes a text.
+func models(getenv func(string) string, log *slog.Logger) (api.Models, error) {
+	reader, author := campaign.Asker{Config: audience.DefaultConfig(), Log: log}, campaign.Author{Config: writer.DefaultConfig(), Log: log}
+	for name, to := range map[string]*string{
+		"CLAUDE_AUDIENCE_MODEL": &reader.Config.Model, "CLAUDE_AUDIENCE_EFFORT": &reader.Config.Effort,
+		"CLAUDE_TEXT_MODEL": &author.Config.Model, "CLAUDE_TEXT_EFFORT": &author.Config.Effort,
+	} {
+		if value := getenv(name); value != "" {
+			*to = value
+		}
 	}
 	key, address, as, err := llmSettings(getenv)
 	if err != nil {
-		return ask, err
+		return api.Models{}, err
 	}
-	if ask.As = as; as == "" {
-		ask.As = ask.Config.Model
+	mode := api.Mode{LLM: mockMode, KeySet: getenv("ANTHROPIC_API_KEY") != ""}
+	if reader.As, author.As = as, as; as == "" {
+		reader.As, author.As, mode.LLM = reader.Config.Model, author.Config.Model, realMode
 	}
 	claude, err := llm.New(key, address)
 	if err != nil {
-		return ask, err
+		return api.Models{}, err
 	}
-	ask.Model = claude
-	return ask, nil
+	reader.Model, author.Model = claude, claude
+	return api.Models{Reader: reader, Author: author, Mode: mode}, nil
 }
 
 // serveLLMMock runs the stand-in for the Claude API until ctx ends.

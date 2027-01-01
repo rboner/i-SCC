@@ -53,10 +53,10 @@ func aboutText(r Reading, brief string) []Warning {
 // offered.
 func aboutOffer(r Reading, brief string) []Warning {
 	var out []Warning
-	offered := offerValues(r.Offer)
+	offered := OfferValues(r.Offer)
 	said := aboutNobody(r, brief)
 	for _, value := range offers(said) {
-		if !holds(offered, value) {
+		if !Holds(offered, value) {
 			out = append(out, Warning{Kind: OfferMissing, Value: value, Text: fmt.Sprintf("Brief'te geçiyor ama teklifte yok: %s", value)})
 		}
 	}
@@ -71,14 +71,14 @@ func aboutOffer(r Reading, brief string) []Warning {
 	for _, value := range offered {
 		// What a code looks like is only guessed in a brief, so it is looked for.
 		// "500 TL" is not: it would stand in "1.500 TL".
-		if !holds(inBrief, value) && (value != strings.TrimSpace(r.Offer.Code) || !standsAlone(said, value)) {
+		if !Holds(inBrief, value) && (value != strings.TrimSpace(r.Offer.Code) || !StandsIn(said, value)) {
 			invented(value)
 		}
 	}
 	if ends := r.Offer.Ends; ends != "" && !beginsIn(said, ends) {
 		invented(ends)
 	}
-	if discount := r.Offer.Discount; discount != "" && len(offerValues(Offer{Discount: discount})) == 0 && !beginsIn(said, discount) {
+	if discount := r.Offer.Discount; discount != "" && len(OfferValues(Offer{Discount: discount})) == 0 && !beginsIn(said, discount) {
 		invented(discount)
 	}
 	return out
@@ -133,27 +133,40 @@ func aboutNumbers(r Reading, c segment.Condition) []Warning {
 	return out
 }
 
-// offerValues returns the values an offer holds: the percentages and the
+// outside returns a brief without the stretches that some phrases take.
+func outside(brief string, phrases []string) string {
+	text := spell(brief)
+	taken := cover(text, phrases)
+	out := slices.Clone(text.original)
+	for i, at := range text.at {
+		if taken[i] {
+			out[at] = '.' // a mark that belongs to no value
+		}
+	}
+	return string(out)
+}
+
+// OfferValues returns the values an offer holds: the percentages and the
 // amounts in its words, and its code as it is written. What a code looks
 // like is only guessed in a brief, where nothing says which word it is.
-func offerValues(o Offer) []string {
+func OfferValues(o Offer) []string {
 	values := offers(o.Discount + " . " + o.Ends)
-	if code := strings.TrimSpace(norm.NFC.String(o.Code)); code != "" && !holds(values, code) {
+	if code := strings.TrimSpace(norm.NFC.String(o.Code)); code != "" && !Holds(values, code) {
 		values = append(values, code)
 	}
 	return values
 }
 
-// holds says whether a value is in a list, written with small letters or
+// Holds says whether a value is in a list, written with small letters or
 // with capitals.
-func holds(list []string, value string) bool {
+func Holds(list []string, value string) bool {
 	return slices.ContainsFunc(list, func(v string) bool { return plain(v) == plain(value) })
 }
 
-// standsAlone says whether a value stands in a text as words of their own.
-func standsAlone(brief, value string) bool { return standsIn(brief, value, false) }
+// StandsIn says whether a value stands in a text as words of their own.
+func StandsIn(brief, value string) bool { return standsIn(brief, value, false) }
 
-// beginsIn is standsAlone for words that may have one more ending in the text:
+// beginsIn is StandsIn for words that may have one more ending in the text:
 // "pazar günü" stands in "pazar gününe kadar", and "31 aralık" in "31 aralığa
 // kadar". "Pazar" does not stand in "pazartesi", nor "ocak 3" in "ocak 31".
 func beginsIn(brief, value string) bool {
@@ -222,15 +235,6 @@ var longerWords = [][2]string{
 	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pa"}, {"aralık", "sız"}, {"aralık", "lı"},
 }
 
-// outside returns a brief without the stretches that some phrases take.
-func outside(brief string, phrases []string) string {
-	text := spell(brief)
-	taken := cover(text, phrases)
-	out := slices.Clone(text.original)
-	for i, at := range text.at {
-		if taken[i] {
-			out[at] = '.' // a mark that belongs to no value
-		}
-	}
-	return string(out)
-}
+// Mentioned says whether words stand in a text, where they may have one more
+// ending: "ücretsiz kargo" is mentioned in "ücretsiz kargoyla".
+func Mentioned(text, words string) bool { return beginsIn(text, words) }

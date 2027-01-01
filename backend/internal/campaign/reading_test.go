@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
@@ -79,7 +78,7 @@ func TestALateAnswerDoesNotTakeThePlaceOfAPerson(t *testing.T) {
 			return err
 		}, "human", true},
 		"another text": {func(id int64) error {
-			_, err := campaign.SetContent(ctx, other, id, broker.SMS, "", "a new text")
+			_, err := campaign.SetContent(ctx, other, id, broker.SMS, "", "a new text", now)
 			return err
 		}, "human", true},
 		"another brief": {func(id int64) error { return campaign.SetBrief(ctx, other, id, "another brief") }, "", false},
@@ -238,13 +237,8 @@ func TestEveryCallIsWrittenDown(t *testing.T) {
 
 // A caller that went away in the middle leaves a call behind that was paid for.
 func TestACallIsWrittenDownWhenItsCallerHasGone(t *testing.T) {
-	conn, database := openAt(t)
+	conn, pool := openPool(t)
 	id := draftWith(t, conn, brief)
-	pool, err := pgxpool.New(context.Background(), database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := halfKnown(t)

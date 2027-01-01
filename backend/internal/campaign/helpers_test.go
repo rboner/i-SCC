@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
@@ -88,10 +89,10 @@ func ready(t *testing.T, conn *pgx.Conn) int64 {
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "Merhaba {{first_name}}, indirim başladı."); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "Merhaba {{first_name}}, indirim başladı.", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.SetContent(ctx, conn, id, broker.Email, "{{first_name}}, size özel", "Merhaba {{first_name}}!"); err != nil {
+	if _, err := campaign.SetContent(ctx, conn, id, broker.Email, "{{first_name}}, size özel", "Merhaba {{first_name}}!", now); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -199,4 +200,17 @@ func nothingWritten(t *testing.T, conn *pgx.Conn) {
 	if n := count(t, conn, "select (select count(*) from deliveries) + (select count(*) from outbox) + (select count(*) from campaigns where status <> 'draft')"); n != 0 {
 		t.Errorf("the refused approvals left %d rows, messages or campaigns that are not drafts", n)
 	}
+}
+
+// openPool returns the database of open as one connection and as a pool, for
+// a test whose caller goes away: a connection goes with its caller.
+func openPool(t *testing.T) (*pgx.Conn, *pgxpool.Pool) {
+	t.Helper()
+	conn, database := openAt(t)
+	pool, err := pgxpool.New(context.Background(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return conn, pool
 }

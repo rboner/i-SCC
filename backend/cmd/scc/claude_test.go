@@ -8,42 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rboner/i-SCC/backend/internal/api"
 	"github.com/rboner/i-SCC/backend/internal/audience"
 )
-
-// Who reads a brief is said by LLM_MODE and by nothing else. A key alone does
-// not spend money, a real mode without a key does not become the mock, and
-// the real key never goes to the mock. No request is made here.
-func TestWhoReadsABrief(t *testing.T) {
-	const mock = "http://127.0.0.1:1"
-	for what, c := range map[string]struct {
-		env              map[string]string
-		key, address, as string
-		says             string
-	}{
-		"nothing said":             {map[string]string{"LLM_MOCK_URL": mock}, "the-mock-needs-no-key", mock, "mock", ""},
-		"mock":                     {map[string]string{"LLM_MODE": "mock", "LLM_MOCK_URL": mock}, "the-mock-needs-no-key", mock, "mock", ""},
-		"mock, and there is a key": {map[string]string{"LLM_MODE": "mock", "LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "the-mock-needs-no-key", mock, "mock", ""},
-		"only a key":               {map[string]string{"LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "the-mock-needs-no-key", mock, "mock", ""},
-		"real":                     {map[string]string{"LLM_MODE": "real", "LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "a-key", "", "", ""},
-		"real without a key":       {map[string]string{"LLM_MODE": "real", "LLM_MOCK_URL": mock}, "", "", "", "ANTHROPIC_API_KEY is not set"},
-		"mock without an address":  {map[string]string{}, "", "", "", "LLM_MOCK_URL is not set"},
-		"a mode that nobody knows": {map[string]string{"LLM_MODE": "Real", "ANTHROPIC_API_KEY": "a-key"}, "", "", "", "want mock or real"},
-	} {
-		key, address, as, err := llmSettings(env(c.env))
-		if key != c.key || address != c.address || as != c.as || (err == nil) != (c.says == "") || err != nil && !strings.Contains(err.Error(), c.says) {
-			t.Errorf("%s: key %q, address %q, name %q, %v", what, key, address, as, err)
-		}
-	}
-	ask, err := asker(env(map[string]string{"LLM_MOCK_URL": mock}), nil)
-	if err != nil || ask.As != "mock" || ask.Mode() != "mock" || ask.Model == nil || ask.Config.Model != "claude-opus-5-6" {
-		t.Errorf("the mock: %+v, %v", ask, err)
-	}
-	ask, err = asker(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high"}), nil)
-	if err != nil || ask.As != "another-model" || ask.Mode() != "real" || ask.Config.Model != "another-model" || ask.Config.Effort != "high" {
-		t.Errorf("another model: %+v, %v", ask, err)
-	}
-}
 
 // The page shows who reads the briefs, and whether a key is there. The API that
 // is started says it from its own settings. No brief is read, so no request goes
@@ -83,11 +50,11 @@ func TestTheMockOfClaudeServes(t *testing.T) {
 			address = strings.TrimPrefix(line, "llm-mock: listening on ")
 		}
 	}
-	ask, err := asker(env(map[string]string{"LLM_MOCK_URL": "http://" + address}), nil)
+	by, err := models(env(map[string]string{"LLM_MOCK_URL": "http://" + address}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := audience.Understand(ctx, ask.Model, ask.Config, "Bursa'daki gold üyelerimize yazalım.", func(audience.Call) {})
+	result, err := audience.Understand(ctx, by.Reader.Model, by.Reader.Config, "Bursa'daki gold üyelerimize yazalım.", func(audience.Call) {})
 	if err != nil || result.Outcome != audience.Ready {
 		t.Errorf("a brief read by the mock at %q: %+v, %v", address, result, err)
 	}
@@ -99,5 +66,43 @@ func TestTheMockOfClaudeServes(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the mock did not stop when its context ended")
+	}
+}
+
+// Who answers is said by LLM_MODE and by nothing else. A key alone does
+// not spend money, a real mode without a key does not become the mock, and
+// the real key never goes to the mock. No request is made here.
+func TestWhoAnswers(t *testing.T) {
+	const mock = "http://127.0.0.1:1"
+	for what, c := range map[string]struct {
+		env              map[string]string
+		key, address, as string
+		says             string
+	}{
+		"nothing said":             {map[string]string{"LLM_MOCK_URL": mock}, "the-mock-needs-no-key", mock, "mock", ""},
+		"mock":                     {map[string]string{"LLM_MODE": "mock", "LLM_MOCK_URL": mock}, "the-mock-needs-no-key", mock, "mock", ""},
+		"mock, and there is a key": {map[string]string{"LLM_MODE": "mock", "LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "the-mock-needs-no-key", mock, "mock", ""},
+		"only a key":               {map[string]string{"LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "the-mock-needs-no-key", mock, "mock", ""},
+		"real":                     {map[string]string{"LLM_MODE": "real", "LLM_MOCK_URL": mock, "ANTHROPIC_API_KEY": "a-key"}, "a-key", "", "", ""},
+		"real without a key":       {map[string]string{"LLM_MODE": "real", "LLM_MOCK_URL": mock}, "", "", "", "ANTHROPIC_API_KEY is not set"},
+		"mock without an address":  {map[string]string{}, "", "", "", "LLM_MOCK_URL is not set"},
+		"a mode that nobody knows": {map[string]string{"LLM_MODE": "Real", "ANTHROPIC_API_KEY": "a-key"}, "", "", "", "want mock or real"},
+	} {
+		key, address, as, err := llmSettings(env(c.env))
+		if key != c.key || address != c.address || as != c.as || (err == nil) != (c.says == "") || err != nil && !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: key %q, address %q, name %q, %v", what, key, address, as, err)
+		}
+	}
+	by, err := models(env(map[string]string{"LLM_MOCK_URL": mock}), nil)
+	if err != nil || by.Reader.As != "mock" || by.Author.As != "mock" || by.Mode != (api.Mode{LLM: "mock"}) || by.Reader.Model == nil || by.Author.Model == nil {
+		t.Errorf("the mock: %+v, %v", by, err)
+	}
+	by, err = models(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key"}), nil)
+	if err != nil || by.Reader.As != "claude-opus-5-6" || by.Reader.Config.Effort != "medium" || by.Author.As != "claude-sonnet-5-6" || by.Author.Config.Effort != "medium" || by.Mode != (api.Mode{LLM: "real", KeySet: true}) {
+		t.Errorf("Claude: %+v, %v", by, err)
+	}
+	by, err = models(env(map[string]string{"LLM_MODE": "real", "ANTHROPIC_API_KEY": "a-key", "CLAUDE_AUDIENCE_MODEL": "another-model", "CLAUDE_AUDIENCE_EFFORT": "high", "CLAUDE_TEXT_MODEL": "a-third", "CLAUDE_TEXT_EFFORT": "low"}), nil)
+	if err != nil || by.Reader.As != "another-model" || by.Reader.Config.Model != "another-model" || by.Reader.Config.Effort != "high" || by.Author.As != "a-third" || by.Author.Config.Model != "a-third" || by.Author.Config.Effort != "low" {
+		t.Errorf("other models: %+v, %v", by, err)
 	}
 }

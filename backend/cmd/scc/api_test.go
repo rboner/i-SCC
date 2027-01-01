@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -28,13 +29,24 @@ func TestFromTheAPIToTheProvider(t *testing.T) {
 	for _, step := range []struct{ method, path, body string }{
 		{"POST", "/api/campaigns", `{"brief": "Bütün müşterilerimize %20 indirim, kod BAHAR20."}`},
 		{"POST", "/api/campaigns/1/audience", `{}`},
-		{"PUT", "/api/campaigns/1/content/sms", `{"body": "Merhaba {{first_name}}"}`},
 		{"PUT", "/api/campaigns/1/content/email", `{"subject": "Size özel", "body": "Merhaba {{first_name}}"}`},
-		{"POST", "/api/campaigns/1/approve", `{"everyone": true}`},
 	} {
 		if status, answer := ask(t, step.method, api+step.path, step.body); status != http.StatusOK && status != http.StatusCreated {
 			t.Fatalf("%s %s: status %d, %v", step.method, step.path, status, answer)
 		}
+	}
+	// The SMS is written by the model, the e-mail above by a person.
+	stream, err := http.Post(api+"/api/campaigns/1/content/sms/generate", "application/json", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := io.ReadAll(stream.Body)
+	_ = stream.Body.Close()
+	if err != nil || !strings.Contains(string(written), "event: final") || !strings.Contains(string(written), "BAHAR20") {
+		t.Fatalf("the SMS: %s, %v", written, err)
+	}
+	if status, answer := ask(t, "POST", api+"/api/campaigns/1/approve", `{"everyone": true}`); status != http.StatusOK {
+		t.Fatalf("the approval: status %d, %v", status, answer)
 	}
 	var campaign map[string]any
 	sent := func(channel string) float64 {
@@ -241,5 +253,27 @@ func TestTheAPIAnswersUnderTheNamesItIsGiven(t *testing.T) {
 		if response.StatusCode != want {
 			t.Errorf("a campaign that does not exist, asked for under the name %s: status %d, want %d", host, response.StatusCode, want)
 		}
+	}
+}
+
+// A text that was being written when the API was killed will not come. The
+// next API says so when it starts, and not two minutes later.
+func TestTheAPIGivesUpTextsOfAProcessBeforeIt(t *testing.T) {
+	s := newStage(t)
+	ctx := context.Background()
+	db := testdb.Connect(t, s.env["DATABASE_URL"])
+	var id int64
+	if err := db.QueryRow(ctx, "insert into campaigns (brief) values ('x') returning id").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `with v as (insert into segment_versions (campaign_id, brief_hash, rule, channels, criteria, offer, origin, schema_version, catalog_version)
+		values ($1, 'x', null, '{sms}', '[]', '{}', 'human', '1', '1') returning id)
+		insert into content_versions (campaign_id, segment_version_id, channel, status, origin) select $1, id, 'sms', 'generating', 'model' from v`, id); err != nil {
+		t.Fatal(err)
+	}
+	s.serve()
+	var state string
+	if err := db.QueryRow(ctx, "select status from content_versions").Scan(&state); err != nil || state != "failed" {
+		t.Errorf("the text of the process before is %q, %v", state, err)
 	}
 }
