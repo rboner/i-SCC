@@ -50,17 +50,17 @@ func readBrief(brief string) string {
 	return r.answer()
 }
 
-// askAboutOr: the mock joins its conditions with "all". Two of them with an
-// "or" between them mean more people than that, so the second one is asked
-// about.
+// askAboutOr: the mock joins its conditions with "all". One with an "or" in front
+// of it, and another group before that, mean more people than the two together,
+// so it is asked about. Between them may stand what the mock took for an offer.
 func (r *reading) askAboutOr() {
-	has := make([]bool, len(r.all))
+	group := -1 // where the last group ends
 	for i, f := range r.all {
-		has[i] = len(f.conditions) > 0
-	}
-	for i := 1; i < len(r.all); i++ {
-		if has[i-1] && has[i] && orWords.MatchString(r.brief[r.all[i-1].to:r.all[i].from]) {
+		if len(f.conditions) > 0 && group >= 0 && orWords.MatchString(r.brief[group:f.from]) {
 			r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
+		}
+		if len(f.conditions) > 0 || f.everyone {
+			group = f.to
 		}
 	}
 }
@@ -124,19 +124,30 @@ func (r *reading) audience() {
 	r.add(everyoneWords, func([]string) (found, bool) { return found{role: "audience", everyone: true}, true })
 }
 
-// turnedAround looks for a "no" right behind a phrase about the audience, such as
-// "30 yaş üstü hariç" and "Bursa'da yaşamayanlara". The phrase was read as the
-// opposite of what it says, so it is a question now and no condition.
+// turnedAround looks for a "no" that the phrase it belongs to was read without,
+// and that makes the opposite of it: "30 yaş üstü hariç", "Bursa'da yaşamayanlara",
+// "hariç: gold üyeler". The phrase is a question then and no condition. "Herkese
+// değil" says so only when nobody else is named.
 func (r *reading) turnedAround() {
 	known := len(r.all)
 	r.add(noWords, func([]string) (found, bool) { return unclear("Mock bu olumsuz ifadeyi okuyamıyor.") })
 	no := slices.Clone(r.all[known:])
 	r.all = r.all[:known]
+	named := slices.ContainsFunc(r.all, func(f found) bool { return len(f.conditions) > 0 })
 	for i, f := range r.all {
+		if len(f.conditions) == 0 && (!f.everyone || named) {
+			continue
+		}
 		for _, n := range no {
-			if len(f.conditions) > 0 && f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from]) {
-				n.from = f.from
-				r.all[i] = n
+			if f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from]) || n.to <= f.from && label.MatchString(r.brief[n.to:f.from]) {
+				r.all[i], r.all[i].from, r.all[i].to = n, min(f.from, n.from), max(f.to, n.to)
+			}
+		}
+		// The "hariç" of a phrase right behind this one is about both: "Bursa'daki
+		// gold üyeler hariç", "Bursa'dakiler ve gold üyeler hariç".
+		for _, g := range r.all[:known] {
+			if f.to <= g.from && len(g.conditions) > 0 && excepts.MatchString(r.brief[g.from:g.to]) && together.MatchString(r.brief[f.from:g.from]) {
+				r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock bu “hariç”in neyi kapsadığını bilemiyor."
 			}
 		}
 	}
@@ -179,6 +190,9 @@ func listed(field string, name *regexp.Regexp) meaning {
 		c := segment.Condition{Type: segment.Attribute, Field: field, Operator: segment.In}
 		if excludes.MatchString(m[0]) {
 			c.Operator = segment.NotIn
+		}
+		if notThem.MatchString(m[0]) && excepts.MatchString(m[0]) {
+			return unclear("Mock iki olumsuz ifadeyi birlikte okuyamıyor.") // "gold olmayanlar hariç" are the gold ones
 		}
 		for _, n := range name.FindAllString(m[0], -1) {
 			if value, ok := catalog.Resolve(field, n); ok && !slices.Contains(c.Values, value) {

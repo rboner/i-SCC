@@ -57,6 +57,7 @@ func between(s, from, to string) string {
 }
 
 const (
+	or     = `(?:ya(?: )?da|ve(?: )?ya|yahut)` // also as people misspell it
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
 	folks  = `(?:müşteri|üye|kullanıcı)(?:l[ae]r\p{L}*|[mydns]\p{L}*)?` // and not "üyelik"
@@ -65,12 +66,17 @@ const (
 	amount = `([\d.]+(?:,\d+)?) TL`
 	spend  = `harca(\p{L}+)` + who
 	lately = `(?:son \d+ )?` // "son 7 günde sepetini terk eden" is one phrase
+	// A time that an offer leaves out, and no people: "hafta sonu", "pazar
+	// günleri", "31 Aralık". The words are whole: "Bayrampaşa" is a place.
+	moments = `(?:(?:pazar|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi)(?:l[ae]r(?:ı|i))?|` +
+		`ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık|` +
+		`(?:hafta)?(?:sonu|sonları)|hafta(?: )?içi|(?:gün|saat|ay|hafta|gece|akşam|tatil|bayram|tarih)(?:ı|i|ü|sı|si)?(?:l[ae]r(?:ı|i)?)?|yılbaşı|bugün|yarın)`
 	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
 var (
 	cartWords     = turkish(window + `sepet\p{L}*((?: \p{L}+){0,3}?) (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
-	purchaseWords = turkish(window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
+	purchaseWords = turkish(window + times + `(hiç |hiç(?: )?bir (?:şey |ürün )?|hiçbirşey )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = turkish(window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	notThem       = turkish(` olmayan`)
 	ageOver       = turkish(`(\d+) yaş(?: ve)? (?:üstü|üzeri)\p{L}*` + are)
@@ -86,25 +92,32 @@ var (
 	negated       = turkish(`^m[ae](?:y[ae]n|miş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
 	// nothing was bought at all, or nothing was put into the cart.
-	noCart        = turkish(` (?:hiç|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
+	noCart        = turkish(` (?:hiç(?:bir (?:şey|ürün))?|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
 	everyoneWords = turkish(`(?:bütün|tüm) ` + folks + `|herkes\p{L}*`)
 	offerWords    = turkish(`((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):?\s*([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = turkish(`son gün (\d+ \p{L}+)`)
 	channelWords  = turkish(`(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = turkish(manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
-	orWords       = turkish(`^\s*(?:ya da|veya)\s*$`)
-	signalWords   = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
-	peopleWords   = turkish(lately + `[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:` + folks + `|kişil[ae]r\p{L}*)`)
+	// An "or" in the same part of a sentence as the phrase behind it: "ya da son
+	// bir ayda alışveriş yapan". A mark or a new line ends what it is about.
+	orWords     = turkish(`(?:^|[^\p{L}])` + or + `(?:[^\p{L}\d]*$|[^\p{L}\d]+(?:[^,.;:!?\n]|\d[.,]\d)*$)`)
+	signalWords = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
+	peopleWords = turkish(lately + `[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:` + folks + `|kişil[ae]r\p{L}*)`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`) // "Samsun'dakilere"
-	exceptWords    = turkish(`\p{L}+(?:['’]\p{L}+)? hariç`)      // "çalışanlarımız hariç"
-	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
-	onlyPeople     = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* )*$`) // between a phrase and its "no"
-	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
-	goods          = turkish(`^(?:\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
+	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                                // "Samsun'dakilere"
+	exceptWords    = turkish(`(?:hafta içi|\p{L}+(?:['’]\p{L}+)?) (?:haricinde|hariç|dışında)`) // "çalışanlarımız hariç"
+	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*|` +
+		`(?:gönder|yolla|yaz|at|git|ilet|duyur)m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)`)
+	onlyPeople = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
+	label      = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
+	// A phrase that goes on with the one behind it: "Bursa'daki", "Bursa'dakiler ve".
+	together      = turkish(`(?:k(?:ı|i)|[ae]n|,? (?:ve|` + or + `)) $`)
+	categoryWords = turkish(strings.Join(everyName(catalog.Category), "|"))
+	// Of an offer, and no people: what it is not for, and when it does not hold.
+	goods = turkish(`^(?:` + moments + ` |bun|\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|` + strings.Join(everyName(catalog.Category), "|") + `)`)
 )
 
 // everyName returns the values of a field and their other names, ready to be
@@ -143,7 +156,7 @@ const (
 func names(field, ending string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)` + ending
-	return turkish(one + `(?:(?:,| ve| veya| ya da)? ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
+	return turkish(one + `(?:(?:,| ve| ` + or + `)? ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
 		turkish(`(?:` + strings.Join(all, "|") + `)`)
 }
 
@@ -202,6 +215,7 @@ const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
+	excepts             = turkish(excluded + `$`)
 	cityWords, cityName = names(catalog.City, townEnding)
 	tierWords, tierName = names(catalog.LoyaltyTier, ending)
 )
