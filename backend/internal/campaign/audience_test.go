@@ -312,6 +312,23 @@ func TestWhatIsWrongWithTheOfferStaysTold(t *testing.T) {
 	}
 }
 
+// Two phrases are open and there is no rule yet. A decision about one of them
+// changes neither the rule nor the offer, and a text that was written stays.
+func TestADecisionKeepsTheTextsWithoutARule(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief)
+	reading := readBrief(t, conn, answering(t, "filtered", nil, phrase("Oradaki", "audience", "unsupported"),
+		phrase("podcast dinleyen müşterilere", "audience", "unsupported"), phrase("%10 indirim", "offer", "mapped")), id)
+	texts(t, conn, id)
+	if _, _, err := campaign.DropPhrase(ctx, conn, id, reading.Version, 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is not null", id) != 1 {
+		t.Error("one of two open phrases was decided about, and the text is gone")
+	}
+}
+
 // A draft from before has an offer without fields. The migration writes them,
 // so the same offer is the same one afterwards.
 func TestAnOfferFromBeforeIsTheSameOffer(t *testing.T) {
