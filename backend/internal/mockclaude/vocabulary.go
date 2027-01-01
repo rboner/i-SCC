@@ -50,7 +50,7 @@ func between(s, from, to string) string {
 const (
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
-	who    = `(?: (?:müşteri|üye|kullanıcı)\p{L}*)?` + excluded + `?`
+	who    = `(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`
 )
 
 var (
@@ -73,10 +73,9 @@ var (
 	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
-	doingWords = regexp.MustCompile(`(?i)(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-	// A "no" that nothing took turns what was taken into its opposite: "Bursa'da
-	// yaşamayanlara".
-	noWords       = regexp.MustCompile(`(?i)\p{L}+m[ae]y[ae]n(?:l[ae]r\p{L}*)?`)
+	doingWords    = regexp.MustCompile(`(?i)(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
+	noWords       = regexp.MustCompile(`(?i)har[iıİI][çc]\p{L}*|d[iıİI]ş[iıİI]nda\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
+	onlyPeople    = regexp.MustCompile(`(?i)^ +(?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* +)*$`) // between a phrase and its "no"
 	categoryWords = regexp.MustCompile(`(?i)` + strings.Join(everyName(catalog.Category), "|"))
 )
 
@@ -100,13 +99,13 @@ func everyName(field string) []string {
 func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)(?:['’]\p{L}+)?`
-	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who),
+	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + excluded + `?`),
 		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
 }
 
-// excluded is how a phrase says that it means everybody else. "(?i)"
+// excluded is how a list of names says that it means everybody else. "(?i)"
 // knows the capitals of ASCII only, and İ and ı are none.
-const excluded = `(?: har[iıİI]ç| d[iıİI]ş[iıİI]nda\p{L}*)`
+const excluded = `(?: har[iıİI][çc]\p{L}*| d[iıİI]ş[iıİI]nda\p{L}*)`
 
 var (
 	excludes            = regexp.MustCompile(`(?i)` + excluded + `$`)

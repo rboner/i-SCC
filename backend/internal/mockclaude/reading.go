@@ -41,6 +41,7 @@ func readBrief(brief string) string {
 	// A place that a pattern took is not taken again, so the order is the
 	// order of preference.
 	r.audience()
+	r.turnedAround()
 	r.offer()
 	r.channelsAndTone()
 	r.unknown()
@@ -69,11 +70,7 @@ func (r *reading) add(pattern *regexp.Regexp, meaning meaning) {
 		if taken || !whole(r.brief, at[0], at[1]) {
 			continue
 		}
-		f, ok := meaning(m)
-		if ok && len(f.conditions) > 0 && f.conditions[0].Type != segment.Attribute && excludes.MatchString(m[0]) {
-			f, ok = unclear("Mock “hariç”i yalnızca şehir ve seviye ile okuyabiliyor.")
-		}
-		if ok {
+		if f, ok := meaning(m); ok {
 			f.from, f.to = at[0], at[1]
 			if f.verdict == "" {
 				f.verdict = "mapped"
@@ -107,6 +104,24 @@ func (r *reading) audience() {
 		return number(segment.LifetimeSpend, segment.AtLeast, 0)(m)
 	})
 	r.add(everyoneWords, func([]string) (found, bool) { return found{role: "audience", everyone: true}, true })
+}
+
+// turnedAround looks for a "no" right behind a phrase about the audience, such as
+// "30 yaş üstü hariç" and "Bursa'da yaşamayanlara". The phrase was read as the
+// opposite of what it says, so it is a question now and no condition.
+func (r *reading) turnedAround() {
+	known := len(r.all)
+	r.add(noWords, func([]string) (found, bool) { return unclear("Mock bu olumsuz ifadeyi okuyamıyor.") })
+	no := slices.Clone(r.all[known:])
+	r.all = r.all[:known]
+	for i, f := range r.all {
+		for _, n := range no {
+			if len(f.conditions) > 0 && f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from]) {
+				n.from = f.from
+				r.all[i] = n
+			}
+		}
+	}
 }
 
 func condition(c segment.Condition) (found, bool) {
@@ -203,7 +218,6 @@ func (r *reading) unknown() {
 	}
 	r.add(peopleWords, unsupported)
 	r.add(doingWords, unsupported)
-	r.add(noWords, unsupported)
 }
 
 // phrase is a phrase as the schema of the audience call has it.
