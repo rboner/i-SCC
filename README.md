@@ -336,7 +336,7 @@ The API counts in the database when it is asked, so its numbers are right after 
 
 ## Known limits
 
-- The words and the numbers of an offer are compared with the brief one by one, and another ending makes no other word. A new meaning that is made of words the brief has is not told, and neither is a word that only looks like one of them: "erkek" for "erken".
+- The words and the numbers of an offer are compared with the brief one by one, and another ending makes no other word, except "-siz": "ücretsiz" is not "ücret". A new meaning that is made of words the brief has is not told, and neither is a word that only looks like one of them: "erkek" for "erken".
 - The image holds the binary, the page, the certificates of the authorities and nothing else: no time zone data. The rule language needs none: it counts days in Turkey with a fixed offset of three hours.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - The rate limit of a worker is exact for the moment a call goes out and not for the moment it arrives: when one takes longer on its way than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this. Up to 20 calls of a queue can stand in line for their moment, for a third of a second, and a 429 that comes in that time does not stop them.

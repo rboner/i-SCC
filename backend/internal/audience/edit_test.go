@@ -312,23 +312,6 @@ func TestDropKeepsWhatAPersonKept(t *testing.T) {
 	}
 }
 
-// The warning about a cart and no buying names the window. With another one
-// it says so, and without the pair it is gone.
-func TestTheWarningOfACartFollowsItsWindow(t *testing.T) {
-	pair := func(days int) segment.Segment {
-		return segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
-			{ID: "c1", Type: segment.Event, Event: segment.CartAdd, Operator: segment.Happened, WithinDays: &days},
-			{ID: "c2", Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: &days}}}}
-	}
-	told := []Warning{cartPair(20)}
-	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: pair(90)}, ""); len(got) != 1 || !strings.Contains(got[0].Text, "Son 90 günde") {
-		t.Errorf("another window: %+v", got)
-	}
-	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: rule("c1")}, ""); len(got) != 0 {
-		t.Errorf("no pair: %+v", got)
-	}
-}
-
 // The offer names the gold members, and was in order while the rule had them.
 // When a person goes on without them, the offer would go to every tier.
 func TestDropAsksAgainAboutPeople(t *testing.T) {
@@ -376,5 +359,22 @@ func TestDropAsksAgainAboutPeople(t *testing.T) {
 	r.Warnings = []Warning{mayNameSomebody(r.Phrases[2]), mayNameSomebody(r.Phrases[3])}
 	if after, _ = Drop(r, 1); len(after.Warnings) != 1 || after.Warnings[0].Value != "Konya'ya özel" {
 		t.Errorf("the warnings: %+v, want only the one of the tone", after.Warnings)
+	}
+}
+
+// The warning about a cart and no buying names the window. With another one
+// it says so, and without the pair it is gone.
+func TestTheWarningOfACartFollowsItsWindow(t *testing.T) {
+	pair := func(days int) segment.Segment {
+		return segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+			{ID: "c1", Type: segment.Event, Event: segment.CartAdd, Operator: segment.Happened, WithinDays: &days},
+			{ID: "c2", Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: &days}}}}
+	}
+	told := []Warning{cartPair(20)}
+	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: pair(90)}, ""); len(got) != 1 || !strings.Contains(got[0].Text, "Son 90 günde") {
+		t.Errorf("another window: %+v", got)
+	}
+	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: rule("c1")}, ""); len(got) != 0 {
+		t.Errorf("no pair: %+v", got)
 	}
 }
