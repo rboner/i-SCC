@@ -38,6 +38,7 @@ func TestTheMockAsksAboutAnOr(t *testing.T) {
 		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": 2,
 		"Konya'daki müşterilere, ya da gold üyelere yazalım.":                 1,
 		"Konya'da olan ya da gold üyelere yazalım.":                           1,
+		"Konya'daki müşterilere %10 indirim, ya da gold üyelere":              1,
 	} {
 		result, _, err := read(t, brief)
 		if open := audience.Open(result.Reading.Phrases, result.Reading.Segment); err != nil || result.Outcome != audience.NeedsDecision || len(open) != want {
@@ -139,6 +140,7 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		"Son 30 günde sepete ekleyip hiçbir ürün almayan müşterilere":            audience.NeedsDecision,
 		"Son 30 günde sepetine ürün ekleyip hiçbir alışveriş yapmayan üyelere":   audience.NeedsDecision,
 		"Son 30 günde sepete ekleyip hiçbirşey almayan üyelere":                  audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbir şey almayan üyelere":                 audience.NeedsDecision,
 		"Sepetine eklediği hiçbir ürünü almayan müşterilere hatırlatma yapalım.": audience.Ready,
 		"Son 30 günde sepetine ürün eklemeyen ve alışveriş yapmayan üyelere":     audience.NeedsDecision,
 		"Son 30 günde sepetinde ürün olmayan ve satın almayan üyelere":           audience.NeedsDecision,

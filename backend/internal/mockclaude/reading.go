@@ -58,10 +58,15 @@ func (r *reading) askAboutOr() {
 	for i, f := range r.all {
 		has[i] = len(f.conditions) > 0
 	}
-	for i := 1; i < len(r.all); i++ {
-		if has[i-1] && has[i] && orWords.MatchString(r.brief[r.all[i-1].to:r.all[i].from]) {
+	last := -1 // the phrase before it that has a condition; an offer can stand between the two
+	for i := range r.all {
+		if !has[i] {
+			continue
+		}
+		if last >= 0 && orWords.MatchString(r.brief[r.all[last].to:r.all[i].from]) {
 			r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
 		}
+		last = i
 	}
 }
 
