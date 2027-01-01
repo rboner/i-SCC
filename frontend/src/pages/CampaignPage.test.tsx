@@ -552,6 +552,29 @@ describe('the approval', () => {
     expect(screen.queryByText(/Kampanya bu arada değişti/)).not.toBeInTheDocument();
   });
 
+  it('of an audience that was saved elsewhere is told of once, and not of what the person saves after that', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      campaign = {
+        ...campaign,
+        version: 8,
+        audience: { ...audience, criteria: [], offer: { ...audience.offer, code: 'ANKARA30' } },
+      };
+      return Response.json({ error: 'x', code: 'moved' }, { status: 409 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      const mine = { ...audience, criteria: [], offer: { ...audience.offer, code: 'ANKARA301' } };
+      campaign = { ...campaign, version: 9, audience: mine };
+      return Response.json({});
+    };
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    await waitFor(() => expect(screen.queryByText(/Kampanya bu arada değişti/)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Gönderim' })).toBeInTheDocument();
+  });
+
   it('whose answer was lost is not called the one of somebody else', async () => {
     answers['POST /api/campaigns/1/approve'] = () => {
       campaign = { ...campaign, status: 'sending' };
