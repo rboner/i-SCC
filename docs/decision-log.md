@@ -1268,3 +1268,7 @@ The developer was asked where the findings of #21 belong, and wanted them fixed 
 - **Next to a number "ücretsiz", "bedava" and "hediye" are looked for.** Both reviewers of `review-change` showed that "%20 indirim ve ücretsiz kargo", the usual form of such an offer, was still silent when the text left out the shipping. #30 has a longer list and takes the place of this one.
 
 An offer field that holds only spaces was told as missing in every text. It is none now, up to the top of the stack.
+
+**Agent mistake.** With #21 merged, a test of the eval failed from #22 to #26, and no branch conflicted. The eval counted a missing last day itself, and since #21 the comparison does so too, so it was counted twice. #27 had joined the two long before, so the top of the stack passed. The agent had tested six steps of the stack and only the packages it had in mind, not the eval, and had said that the stack passes. The session that wrote the plan found it by testing every step. It is fixed in #22 and carried up.
+
+Rule: when a pull request further down changes what the code does, every step above it is tested, with every package that uses it, and not only the steps where git sees a conflict.
