@@ -70,6 +70,8 @@ func TestWordsThatOnlyLookLikeABound(t *testing.T) {
 		{"40 yaş. altı aydır alışveriş yapmayanlara", "180", "null", false}, {"40 yaş; altı aydır alışveriş yapmayanlara", "180", "null", false},
 		{"40 yaş - altı aydır alışveriş yapmayanlara", "180", "null", false}, {"40 yaş (altı aydır alışveriş yapmayan)", "180", "null", false},
 		{"40 yaş: altı aydır alışveriş yapmayanlara", "180", "null", false},
+		{"son 6-ay içinde alanlara", "180", "null", false}, {"son 3 (üç) ay içinde alanlara", "90", "null", false},
+		{"yirmi, beş gün", "25", "null", true}, {"yirmi beş gün", "25", "null", false},
 		{twice, "30", "2", false}, {twice, "180", "2", true},
 		{weekly, "7", "2", false}, {weekly, "42", "2", true},
 	} {
@@ -90,14 +92,22 @@ func TestAnAgeInFrontOfAComma(t *testing.T) {
 	}
 }
 
-// The amount that says who gets the message vouches for no offer.
-func TestAnAmountOfTheAudienceIsNoOffer(t *testing.T) {
-	const brief = "en az 500 TL harcayan müşterilere indirim"
-	spent := `{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"at_least","value":500}`
-	a := written(t, "filtered", all(spent), p("en az 500 TL harcayan", "c1"), Phrase{Text: "indirim", Role: RoleOffer})
-	a.Offer = Offer{Discount: "500 TL indirim"}
-	if r, faults := check(a, brief); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
-		t.Errorf("%v, %v; want it told as made up", faults, r.Warnings)
+// What says who gets the message vouches for no offer: not an amount, not a day and
+// not words.
+func TestWhatTheAudienceHasIsNoOffer(t *testing.T) {
+	for _, c := range []struct {
+		who   string
+		offer Offer
+	}{
+		{"en az 500 TL harcayan", Offer{Discount: "500 TL indirim"}},
+		{"31 Aralık'a kadar üye olan", Offer{Ends: "31 Aralık"}},
+		{"ücretsiz kargo kullanan", Offer{Discount: "ücretsiz kargo"}},
+	} {
+		a := written(t, "filtered", all(konya), p(c.who, "c1"), Phrase{Text: "indirim", Role: RoleOffer})
+		a.Offer = c.offer
+		if r, faults := check(a, c.who+" müşterilere indirim"); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
+			t.Errorf("%q and %+v: %v, %v; want it told as made up", c.who, c.offer, faults, r.Warnings)
+		}
 	}
 }
 
@@ -107,5 +117,21 @@ func TestAnAmountInsideALargerOne(t *testing.T) {
 	a.Offer = Offer{Discount: "1.500 TL alışverişe 500 TL indirim"}
 	if r, faults := check(a, brief); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
 		t.Errorf("%v, %v; want the 500 TL told as made up", faults, r.Warnings)
+	}
+}
+
+func TestHalfOfAWordWithADash(t *testing.T) {
+	for _, c := range []struct {
+		brief, phrase string
+		want          []string
+	}{
+		{"İzmir-Bursa'daki müşterilere yazalım.", "İzmir", []string{"Bursa'daki"}},
+		{"İzmir-Bursa'daki müşterilere yazalım.", "Bursa'daki", []string{"İzmir"}},
+		{"İzmir-Bursa'daki müşterilere yazalım.", "İzmir-Bursa'daki", nil},
+		{"Kod KIS-20 geçerli", "Kod KIS-20 geçerli", nil},
+	} {
+		if got := unused(c.brief, []string{c.phrase}); !slices.Equal(got, c.want) {
+			t.Errorf("%q without %q: %q, want %q", c.brief, c.phrase, got, c.want)
+		}
 	}
 }
