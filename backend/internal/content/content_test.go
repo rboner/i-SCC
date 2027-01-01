@@ -86,12 +86,32 @@ func TestWhatStopsAText(t *testing.T) {
 		"a name that ends in biz":                  {sms("ornek.biz adresinde"), []string{Link}},
 		"a short link":                             {sms("bit.ly/abc"), []string{Link}},
 		"another scheme":                           {sms("app://open"), []string{Link}},
+		"an ending behind the variable":            {sms("Merhaba {{first_name}}.com"), []string{Link}},
+		"an ending behind it in the subject":       {mail("{{first_name}}.com.tr", fine), []string{Link}},
+		"a scheme behind the variable":             {sms("{{first_name}}://x"), []string{Link}},
+		"a tag with the variable":                  {mail("Konu", "Merhaba <{{first_name}}>"), []string{Markup}},
+		"an entity with the variable":              {mail("Konu", "Siz&{{first_name}};"), []string{Markup}},
+		"a sentence behind the variable":           {sms("Merhaba {{first_name}}.Dev indirim başladı, {{first_name}}."), nil},
 		"a sign that is no tag":                    {sms("3 < 5, siz & biz, saat 10:30"), nil},
 		"points that are no link":                  {sms("1.500 TL, vb. ürünler, No.5. Son gün 31.12."), nil},
 	} {
 		if got := codes(Check(c.text, nil)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", what, got, c.want)
 		}
+		// What somebody gets breaks the same rules as what was written.
+		sent := c.text
+		sent.Subject, sent.Body = strings.ReplaceAll(sent.Subject, FirstName, "Ayse"), strings.ReplaceAll(sent.Body, FirstName, "Ayse")
+		if got := codes(Check(sent, nil)); !slices.Equal(got, c.want) {
+			t.Errorf("%s, with a name in it: %q, want %q", what, got, c.want)
+		}
+	}
+}
+
+// A person reads what is wrong in the words of the text, with its variable.
+func TestAProblemNamesTheVariable(t *testing.T) {
+	problems := Check(sms("Merhaba {{first_name}}.com"), nil)
+	if len(problems) != 1 || !strings.HasSuffix(problems[0].Text, ": {{first_name}}.com") {
+		t.Errorf("%+v", problems)
 	}
 }
 
@@ -194,6 +214,42 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"10 OCAK'a kadar", until, nil},
 		{"10.01.2027 gününe kadar", until, nil},
 		{"10/1 son gün", until, nil},
+		{"Son gün 1/2.", audience.Offer{Ends: "1 Şubat"}, nil},
+		{"1/2'ye kadar", audience.Offer{}, []string{NotOffered + " 1 Şubat"}},
+		{"İkinci ürün 1/2 fiyatına", audience.Offer{}, nil},
+		{"Fiyatın 1/2'si bizden, 3/4 oranında", audience.Offer{}, nil},
+		{"500 TL indirim", audience.Offer{Discount: "500 TL indirim"}, nil},
+		{"1.500 TL indirim sizi bekliyor", audience.Offer{Discount: "500 TL indirim"}, []string{NotOffered + " 1500 TL", OfferLeft + " 500 TL"}},
+		{"%20,5 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " %20.5", OfferLeft + " %20"}},
+		{"yaz20 ile alın", audience.Offer{Code: "YAZ20"}, nil},
+		{"36 38 40 42 44 beden", audience.Offer{}, nil},
+		{"36-38-40-42-44 numaralar", audience.Offer{}, nil},
+		{"36/38/40/42/44/46", audience.Offer{}, nil},
+		{"98-104-110-116 beden", audience.Offer{}, nil},
+		{"104-110-116-122 beden", audience.Offer{}, nil},
+		{"5-6 7-8 9-10 11-12 yaş", audience.Offer{}, nil},
+		// A number to call stays one behind other numbers.
+		{"90 532 111 22 33", audience.Offer{}, []string{PhoneInIt + " 90 532 111 22 33"}},
+		{"90 0532 111 22 33", audience.Offer{}, []string{PhoneInIt + " 90 0532 111 22 33"}},
+		{"7/24 0850 123 45 67 numarasından", audience.Offer{}, []string{PhoneInIt + " 7/24 0850 123 45 67"}},
+		{"7/24 444 1 234", audience.Offer{}, []string{PhoneInIt + " 7/24 444 1 234"}},
+		{"Bağdat Cad. No: 12 0216 345 67 89", audience.Offer{}, []string{PhoneInIt + " 12 0216 345 67 89"}},
+		{"212 345 6789", audience.Offer{}, []string{PhoneInIt + " 212 345 6789"}},
+		{"+36 38 40 42 44", audience.Offer{}, []string{PhoneInIt + " +36 38 40 42 44"}},
+		// A part of something, and a day in front of words that begin like a price.
+		{"İKİNCİ ÜRÜN 1/2 FİYATINA", audience.Offer{}, nil},
+		{"Fiyatın 1/3'ü bizden, ücretin 1/4'ü de", audience.Offer{}, nil},
+		{"1/2 ücretine", audience.Offer{}, nil},
+		{"Son gün 10/1 fiyatlar artıyor", audience.Offer{Ends: "10 Ocak"}, nil},
+		{"Son gün 1/2/2027 fiyatlar artıyor", audience.Offer{Ends: "1 Şubat"}, nil},
+		{"Son gün 5/12 ücretsiz kargo", audience.Offer{Discount: "ücretsiz kargo", Ends: "5 Aralık"}, nil},
+		{"Son gün: 5/12\nFiyatlara KDV dahildir.", audience.Offer{Ends: "5 Aralık"}, nil},
+		{"1/3'e kadar, 2/3'te bitiyor", audience.Offer{}, []string{NotOffered + " 1 Mart", NotOffered + " 2 Mart"}},
+		{"3/6/9/12 taksit, 6/8/10/12 yaş", audience.Offer{}, nil},
+		// A point in front of the kuruş.
+		{"%12.5 indirim", audience.Offer{Discount: "%12,5 indirim"}, nil},
+		{"99.90 TL", audience.Offer{Discount: "99,90 TL"}, nil},
+		{"99.90₺", audience.Offer{Discount: "90 TL"}, []string{NotOffered + " 99.9 TL", OfferLeft + " 90 TL"}},
 		{"Son gün 20 Ocak.", until, []string{NotOffered + " 20 Ocak", OfferLeft + " 10 Ocak"}},
 		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 10 Ocak"}},
 		{"1.500 TL ve 3.5 puan", audience.Offer{Discount: "1.500 TL"}, nil},
