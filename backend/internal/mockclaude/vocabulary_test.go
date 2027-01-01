@@ -410,8 +410,10 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		// "From" can be an age, a tier or a window, so it is asked about.
 		"18 yaşından itibaren bütün müşterilere %10 indirim.": "itibaren",
 		"Gümüşten itibaren tüm üyelere %10 indirim.":          "itibaren",
-		"Son 7 günde sepetini terk eden müşterilere":          "Son 7 günde sepetini terk eden müşterilere",
-		"Son 7 günde sepetini terk eden gold üyelere":         "Son 7 günde sepetini terk eden",
+		// A name in capitals is a name.
+		"DİYARBAKIR VE İZMİR'DEKİ MÜŞTERİLERE %10 indirim": "DİYARBAKIR",
+		"Son 7 günde sepetini terk eden müşterilere":       "Son 7 günde sepetini terk eden müşterilere",
+		"Son 7 günde sepetini terk eden gold üyelere":      "Son 7 günde sepetini terk eden",
 		// The spending is not read, so the rule would be about the age alone.
 		"30 yaş ve üzeri, toplam harcaması en az 10.000 TL olan müşterilere sadece e-posta ile yazalım.": "olan müşterilere",
 	} {
@@ -545,6 +547,9 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Kadıköy'deki mağazamızın açılışına gold üyeleri davet edelim.",
 		"Yeni gelen montları İstanbul'daki müşterilere tanıtalım.",
 		"Son 30 günde siteye giren ama alışveriş yapmayan müşterilere %10 indirim.",
+		"Son 30 günde siteye giren fakat alışveriş yapmayan müşterilere %10 indirim.",
+		"Son 30 günde siteye giren ancak alışveriş yapmayan müşterilere %10 indirim.",
+		"Bu haziran gold üyelere %10 indirim.",
 		"Son 14 günde sepetini doldurup almayan müşterilere hatırlatma yapalım.",
 	} {
 		if result, _, err := read(t, brief); err != nil || result.Outcome != audience.Ready {

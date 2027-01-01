@@ -28,9 +28,9 @@ type word struct {
 var (
 	aWord = regexp.MustCompile(`[\p{L}\d]+(?:['’][\p{L}\d]+)*`)
 	// The people themselves, "müşterilere", or that nobody follows: "için". And
-	// words that do not say which.
+	// words that do not say which. "Haziran" is here because it ends like "oturan".
 	folk   = regexp.MustCompile(`^(?:m[uü][sş]teri|[uü]ye|kullanici|ki[sş]iler|herkes|i[cç]in$)`)
-	little = regexp.MustCompile(`^(?:de[gğ]erli|sevgili|sayin|kiymetli|b[uü]t[uü]n|t[uü]m|bu|ve|veya|ya|da|ama|olup)$`)
+	little = regexp.MustCompile(`^(?:de[gğ]erli|sevgili|sayin|kiymetli|b[uü]t[uü]n|t[uü]m|bu|ve|veya|ya|da|ama|fakat|ancak|olup|haziran)$`)
 	// "Samsun'daki", "bölgesindeki", "oturan", "indiren", and kinds of people.
 	which = regexp.MustCompile(`..[dt][ae]ki$|[lnpry][ae]n$|^(?:sadik|yeni|eski|aktif|kadin|erkek|gen[cç]|emekli|[oö][gğ]renci|vip)$`)
 	// "Bursa'daki", "alışveriş yapan", "30 yaş üstü", "30 yaşından büyük".
