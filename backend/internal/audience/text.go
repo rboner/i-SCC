@@ -76,7 +76,7 @@ func cover(brief spelled, phrases []string) []bool {
 	for _, p := range phrases {
 		phrase := spell(p)
 		first, place := -1, -1
-		for i := brief.quoted(phrase, 0); i >= 0; i = brief.quoted(phrase, i+1) {
+		for i := brief.find(phrase, 0); i >= 0; i = brief.find(phrase, i+1) {
 			if first < 0 {
 				first = i
 			}
@@ -96,20 +96,6 @@ func cover(brief spelled, phrases []string) []bool {
 		}
 	}
 	return taken
-}
-
-// quoted returns where a phrase stands in a brief in whole words, at or after
-// from, or -1. "Alışveriş yap" does not stand in "alışveriş yapmayanlara": what
-// is left of the word can turn the phrase into its opposite. What follows an
-// apostrophe is an ending, and "İstanbul" stands in "İstanbul'daki".
-func (s spelled) quoted(phrase spelled, from int) int {
-	cut := func(at int) bool { return s.inWord(at-1, false) && s.inWord(at, false) }
-	for i := s.find(phrase, from); i >= 0; i = s.find(phrase, i+1) {
-		if !cut(i) && !cut(i+len(phrase.letters)) {
-			return i
-		}
-	}
-	return -1
 }
 
 // smallWords are the words that a brief may hold outside of every phrase
@@ -173,7 +159,9 @@ func unused(brief string, phrases []string) []string {
 }
 
 // word is a word of a text, from one letter to before another one. It is free
-// when no phrase takes a letter of it.
+// unless the phrases take all of it. What follows an apostrophe is an ending and
+// need not be taken: "İstanbul" is enough of "İstanbul'daki". "Yap" is not enough
+// of "yapmayanlara": what is left can turn it into its opposite.
 type word struct {
 	from, to int
 	free     bool
@@ -187,12 +175,13 @@ func (text spelled) words(taken []bool) []word {
 			i++
 			continue
 		}
-		w, says := word{from: i, free: true}, false
+		w, says, ending := word{from: i}, false, false
 		for i < len(text.letters) && partOfWord(text.letters[i]) {
-			if taken[i] {
-				w.free = false
+			if text.inWord(i, false) {
+				w.free = w.free || !taken[i] && !ending
+				says = true
 			}
-			says = says || unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i])
+			ending = ending || says && text.letters[i] == '\''
 			i++
 		}
 		w.to = i

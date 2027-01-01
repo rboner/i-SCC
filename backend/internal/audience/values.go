@@ -223,7 +223,8 @@ func codes(text string) []string {
 		written, previous := w, last
 		last = plain(w)
 		// "Koduyla" stands behind its code, and the next word is another one.
-		if announced && !strings.HasSuffix(previous, "la") && strings.ContainsFunc(w, unicode.IsDigit) && !aCount.MatchString(w) {
+		next := announced && !strings.HasSuffix(previous, "la")
+		if next && strings.ContainsFunc(w, unicode.IsDigit) && !aCount.MatchString(w) {
 			w = strings.ToUpper(w)
 		}
 		capitals, digits, other := 0, 0, 0
@@ -243,7 +244,7 @@ func codes(text string) []string {
 			}
 		}
 		switch {
-		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3 || first == 1 && digits >= 2) && !noCode.MatchString(w):
+		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3 || next && first == 1 && digits >= 2) && !noCode.MatchString(w):
 			out = append(out, written)
 			announced = false
 		default:

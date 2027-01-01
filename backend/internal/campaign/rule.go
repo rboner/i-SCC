@@ -52,7 +52,7 @@ func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channel
 		if offer != nil {
 			r.Offer = *offer
 		}
-		r.Warnings = audience.Carry(before, r)
+		r.Warnings = audience.Carry(before, r, brief)
 		version, err = writeVersion(ctx, tx, id, hashOf(brief), r, nil, true)
 		return err
 	})

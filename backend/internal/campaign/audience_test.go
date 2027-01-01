@@ -275,33 +275,40 @@ func TestTheWarningsGoAlong(t *testing.T) {
 	}
 }
 
-// A last day that nobody asked for stays told when a channel is switched off, and
-// goes when somebody takes the day out.
-func TestAMadeUpLastDayStaysTold(t *testing.T) {
+// The model left the discount out and made up a last day. Both stay told when a
+// channel is switched off, and each goes when somebody puts it right.
+func TestWhatIsWrongWithTheOfferStaysTold(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := draftWith(t, conn, brief)
 	r := halfKnown(t)
-	r.answer.Text = strings.Replace(r.answer.Text, `"ends":null`, `"ends":"31 Aralık"`, 1)
+	r.answer.Text = strings.NewReplacer(`"ends":null`, `"ends":"31 Aralık"`, `"discount":"%10"`, `"discount":null`).Replace(r.answer.Text)
 	readBrief(t, conn, r, id)
-	told := func(offer *audience.Offer, channels ...string) bool {
-		t.Helper()
-		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), channels, offer, now); err != nil {
+	for _, c := range []struct {
+		offer    *audience.Offer
+		channels []string
+		want     string
+	}{
+		{nil, []string{broker.SMS}, "offer_missing %10, offer_invented 31 Aralık"},
+		{&audience.Offer{}, []string{broker.SMS}, "offer_missing %10"},
+		{&audience.Offer{Discount: "%10"}, both, ""},
+	} {
+		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), c.channels, c.offer, now); err != nil {
 			t.Fatal(err)
 		}
 		status, err := campaign.Read(ctx, conn, id, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return slices.ContainsFunc(status.Audience.Warnings, func(w audience.Warning) bool {
-			return w.Kind == audience.OfferInvented && w.Value == "31 Aralık"
-		})
-	}
-	if !told(nil, broker.SMS) {
-		t.Error("a channel was switched off, and the made-up last day is not told any more")
-	}
-	if told(&audience.Offer{Discount: "%10"}, broker.SMS) {
-		t.Error("the last day was taken out, and is still told")
+		var got []string
+		for _, w := range status.Audience.Warnings {
+			if w.Kind == audience.OfferMissing || w.Kind == audience.OfferInvented {
+				got = append(got, w.Kind+" "+w.Value)
+			}
+		}
+		if strings.Join(got, ", ") != c.want {
+			t.Errorf("with the offer %+v: %q is told, want %q", c.offer, got, c.want)
+		}
 	}
 }
 

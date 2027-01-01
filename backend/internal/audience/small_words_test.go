@@ -46,6 +46,7 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"Kod: A50 ile %20 indirim":                        {"%20", "A50"},
 		"kodu A4 kâğıda basalım":                          nil,
 		"A50 modellerinde %20 indirim":                    {"%20"},
+		"KIS20 koduyla A50 modellerinde %20 indirim":      {"%20", "KIS20"},
 		"kod: KIS_20":                                     {"KIS_20"},
 		"kod: _KIS20_":                                    {"KIS20"},
 		"indirim kuponu 50liralık":                        {"50 TL"},
