@@ -92,7 +92,7 @@ One function decides about a text of the model, one of a person and one that is 
 - `{{first_name}}` is the one variable. "Değerli müşterimiz" stands in its place for a customer without a first name, and for an address that several customers have.
 - No link, no HTML, no line break in a subject.
 - The system ends every SMS with "SMS iptal: RET yaz 0000" and every e-mail with the link of the shop. The number and the shop are made up.
-- A percentage, an amount or a code that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text.
+- A percentage, an amount or a code that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text. So is the last day of the offer, or an offer without a number such as free shipping, when the text does not have its words. Next to a number only "ücretsiz", "bedava" and "hediye" are looked for. "31.12." for "31 Aralık" is told too.
 
 ### Who reads the brief and writes the texts
 
@@ -107,7 +107,7 @@ The mock speaks the same HTTP, so the real client and all the checks run, and it
 - "bütün müşteriler", "herkes"
 - "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille"
 
-A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used.
+A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". A verb in a form that is not in this list ("alışveriş yapmadıysanız", "harcamayan"), "en az N kez" in front of a verb that says no, and a phrase with a "hariç", "değil" or "-mayan" behind it ("30 yaş üstü hariç", "Gold değil") wait for a decision: the mock would read them as their opposite. Whatever else it does not know is reported as text that nobody used.
 
 `mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
 
@@ -257,6 +257,7 @@ The three need the stack to run.
 - What keeps the application out of the provider's record is a second PostgreSQL server and a password that no application service is given. That password is a development default in `compose.yaml`, like the others.
 - The mock provider checks nobody: whoever reaches it can send a message or switch on an outage. It publishes no port, so that is the other containers of the stack. It keeps the last second of its limit in memory, so right after a restart it can accept more than 100 in one second. The rates of its faults are the agent's numbers, not measured ones.
 - The credentials in `compose.yaml` are development defaults. PostgreSQL publishes no port, and RabbitMQ only its management UI on 127.0.0.1.
+- The percentages, the amounts and the code of an offer are compared with the brief in both directions. Its last day and its other words, such as free shipping, are compared in one: what the brief does not have is told, and what the offer leaves out is not. The plan leaves the last day to whoever reads the offer.
 
 ## How it is built
 

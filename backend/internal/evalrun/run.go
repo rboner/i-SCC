@@ -248,14 +248,16 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 		t.Problems = append(t.Problems, strings.TrimSpace(w.Refused+" "+w.Reason))
 		return t
 	}
-	for _, o := range content.Compare(w.Text, audience.Offer(b.Offer)) {
-		t.Offer = append(t.Offer, map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say "}[o.Code]+o.Value)
-	}
+	// An offer without a value can be said in many words, so a person looks
+	// for it and not the code.
 	if b.Offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: b.Offer.Discount})) == 0 {
-		t.ToFind = b.Offer.Discount
+		t.ToFind = strings.TrimSpace(b.Offer.Discount) // as the comparison does
 	}
-	if ends := b.Offer.Ends; ends != "" && !audience.StandsIn(t.Subject+" . "+t.Body, ends) {
-		t.Offer = append(t.Offer, "does not say "+ends)
+	says := map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say "}
+	for _, o := range content.Compare(w.Text, audience.Offer(b.Offer)) {
+		if o.Code != content.OfferLeft || o.Value != t.ToFind {
+			t.Offer = append(t.Offer, says[o.Code]+o.Value)
+		}
 	}
 	return t
 }
