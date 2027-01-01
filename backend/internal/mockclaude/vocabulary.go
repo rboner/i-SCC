@@ -63,8 +63,8 @@ const (
 	who    = `(?: (?:üyeli(?:k|ğ)\p{L}*|` + folks + `))?`               // but "gold üyelik"
 	are    = `(?: ol(?:an|mayan)\p{L}*)?` + who
 	amount = `([\d.]+(?:,\d+)?) TL`
-	spent  = `harca(?:yan|mış)\p{L}*` + who // and not "harcamayan"
-	lately = `(?:son \d+ )?`                // "son 7 günde sepetini terk eden" is one phrase
+	spend  = `harca(\p{L}+)` + who
+	lately = `(?:son \d+ )?` // "son 7 günde sepetini terk eden" is one phrase
 	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
@@ -77,11 +77,12 @@ var (
 	ageAbove      = turkish(`(\d+) yaş(?:ından büyük\p{L}*|ın (?:üst|üzer)\p{L}+)` + are)
 	ageBelow      = turkish(`(\d+) yaş(?:(?:ın)? altı\p{L}*|ından küçük\p{L}*)` + are)
 	ageUnder      = turkish(`en fazla (\d+) yaş\p{L}*` + are)
-	spendWords    = turkish(`(?:toplam )?en az ` + amount + ` ` + spent)
-	spendAbove    = turkish(`(?:toplam )?` + amount + `['’]?den fazla ` + spent)
-	spendBelow    = turkish(`(?:toplam )?` + amount + `['’]?den az ` + spent)
-	spendBetween  = turkish(`(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spent)
-	happened      = turkish(`^(?:[ae]n|miş)`)       // how a verb says that it happened
+	spendWords    = turkish(`(?:toplam )?en az ` + amount + ` ` + spend)
+	spendAbove    = turkish(`(?:toplam )?` + amount + `['’]?den fazla ` + spend)
+	spendBelow    = turkish(`(?:toplam )?` + amount + `['’]?den az ` + spend)
+	spendBetween  = turkish(`(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spend)
+	spent         = turkish(`^(?:yan|mış)`)         // how "harca" says that it happened
+	happened      = turkish(`^(?:[ae]n|miş)`)       // how another verb says so
 	negated       = turkish(`^m[ae](?:y[ae]n|miş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
 	// nothing was bought at all, or nothing was put into the cart.

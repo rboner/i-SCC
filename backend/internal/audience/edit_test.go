@@ -49,6 +49,12 @@ func TestDrop(t *testing.T) {
 	if len(after.Warnings) != 1 || after.Warnings[0].Kind != UnusedText {
 		t.Errorf("the warnings without b: %+v, want the one that is about no condition", after.Warnings)
 	}
+	// Nobody has changed the offer, and what was said about it stays.
+	offered := r
+	offered.Warnings = []Warning{{Kind: OfferMissing, Value: "%20"}, {Kind: OfferInvented, Value: "31 Aralık"}}
+	if after, _ := Drop(offered, 1); len(after.Warnings) != 2 {
+		t.Errorf("the warnings about the offer without b: %+v", after.Warnings)
+	}
 	if r.Phrases[1].Resolution != "" || len(ids(r.Segment)) != 2 {
 		t.Errorf("the reading it came from was changed: %+v", r)
 	}
@@ -95,6 +101,7 @@ func TestCarry(t *testing.T) {
 		{Kind: OfferMissing, Value: "%20"}, {Kind: OfferInvented, Value: "KIS20"}, {Kind: CartPair},
 	}
 	offer := Offer{Code: "KIS20"}
+	before := Reading{Warnings: all, Segment: cart("c1", "c2"), Offer: offer}
 	for what, c := range map[string]struct {
 		after segment.Segment
 		offer Offer
@@ -106,7 +113,7 @@ func TestCarry(t *testing.T) {
 		"the offer has what lacked": {cart("c1", "c2"), Offer{Discount: "%20", Code: "KIS20"}, []string{AssumedNumber, AssumedWindow, UnusedText, OfferInvented, CartPair}},
 		"the invented code is gone": {cart("c1", "c2"), Offer{}, []string{AssumedNumber, AssumedWindow, UnusedText, OfferMissing, CartPair}},
 	} {
-		if got := kinds(Carry(all, cart("c1", "c2"), c.after, c.offer)); !slices.Equal(got, c.want) {
+		if got := kinds(Carry(before, Reading{Segment: c.after, Offer: c.offer}, "%20 indirim")); !slices.Equal(got, c.want) {
 			t.Errorf("%s changed: %v, want %v", what, got, c.want)
 		}
 	}
@@ -114,8 +121,65 @@ func TestCarry(t *testing.T) {
 	// stay so until the offer is another one.
 	invented := []Warning{{Kind: OfferInvented, Value: "31 Aralık"}, {Kind: OfferInvented, Value: "ücretsiz kargo"}}
 	for want, o := range map[int]Offer{2: {Discount: "ücretsiz kargo", Ends: "31 Aralık"}, 1: {Ends: "31 Aralık"}, 0: {Discount: "%20"}} {
-		if got := Carry(invented, rule("c1"), rule("c1"), o); len(got) != want {
+		if got := Carry(Reading{Warnings: invented, Offer: Offer{Discount: "ücretsiz kargo", Ends: "31 Aralık"}}, Reading{Offer: o}, "Konya'daki müşterilere"); len(got) != want {
 			t.Errorf("with the offer %+v: %+v, want %d of the warnings", o, got, want)
+		}
+	}
+}
+
+// What the model made up stays told while it is in the offer, whatever else a
+// person changes, and goes when they changed that.
+func TestCarryKeepsWhatWasMadeUp(t *testing.T) {
+	const brief = "Konya'daki müşterilere %20 Aralık indirimi ve hediye çeki <brief>"
+	offer := func(discount, code, ends string) Offer { return Offer{Discount: discount, Code: code, Ends: ends} }
+	const right = "%20 Aralık indirimi"
+	for what, c := range map[string]struct {
+		model Offer
+		edits []Offer
+		want  []string
+	}{
+		"the last day, another discount": {offer(right, "", "31 Aralık"), []Offer{offer("%25", "", "31 Aralık")}, []string{"31 Aralık"}},
+		"no last day, its month is left": {offer(right, "", "31 Aralık"), []Offer{offer(right, "", "")}, nil},
+		"another last day":               {offer(right, "", "31 Aralık"), []Offer{offer(right, "", "30 Aralık")}, nil},
+		"the last day twice":             {offer(right, "", "31 Aralık"), []Offer{offer(right, "", "31 Aralık'a kadar"), offer(right, "", "")}, nil},
+		"words, another percentage": {offer("%20 indirim, ücretsiz kargo ve montaj", "", ""),
+			[]Offer{offer("%25 indirim, ücretsiz kargo ve montaj", "", ""), offer("%30 indirim, ücretsiz kargo ve montaj", "", "pazar")}, []string{"ücretsiz kargo montaj"}},
+		"words, a code is added":           {offer("%20 ve ücretsiz kargo", "", ""), []Offer{offer("%20 ve ücretsiz kargo", "YAZ20", "")}, []string{"ücretsiz kargo"}},
+		"what looks like a mark of ours":   {offer(right, "", "<brief>"), []Offer{offer("%25", "", "<brief>")}, []string{"<brief>"}},
+		"the last day in other words":      {offer(right, "", "31 Aralık"), []Offer{offer(right, "", "31 Aralık'a kadar")}, nil},
+		"the month is made up twice":       {offer("%20 ve Ocak hediyesi", "", "31 Ocak"), []Offer{offer("%20 ve Ocak hediyesi", "", "")}, []string{"Ocak"}},
+		"the person adds a word":           {offer("%20 ve ücretsiz kargo", "", ""), []Offer{offer("%20, ücretsiz kargo ve montaj", "", ""), offer("%20, ücretsiz kargoya ek montaj", "", "")}, []string{"ücretsiz kargoya"}},
+		"one of the words is left":         {offer("%20, ücretsiz kargo ve montaj", "", ""), []Offer{offer("%20 ve ücretsiz kargo", "", "")}, []string{"ücretsiz kargo"}},
+		"the percentage that was missing":  {offer("ücretsiz kargo ve montaj", "", ""), []Offer{offer("%20, ücretsiz kargo ve montaj", "", "")}, []string{"ücretsiz kargo montaj"}},
+		"another number of the same":       {offer("%20 ve 12 taksit", "", ""), []Offer{offer("%20 ve 3 taksit", "", "")}, []string{"taksit"}},
+		"no words":                         {offer("%20 ve ücretsiz kargo", "", ""), []Offer{offer("%20", "", "")}, nil},
+		"a discount of a small word":       {offer("kampanya", "", ""), []Offer{offer("kampanya", "YAZ20", "")}, []string{"kampanya"}},
+		"corrected to what the brief says": {offer("hediye kartı", "", ""), []Offer{offer("hediye çeki", "", "")}, nil},
+		"a number":                         {offer("%20 ve 12 taksit", "", ""), []Offer{offer("%25 ve 12 taksit", "", "")}, []string{"12 taksit"}},
+		"a percentage in other words":      {offer("%30 indirim", "", ""), []Offer{offer("yüzde 30", "", "")}, []string{"%30"}},
+		"another percentage":               {offer("%30 indirim", "", ""), []Offer{offer("%25 indirim", "", "")}, nil},
+		"a code that looks like none":      {offer(right, "yaz", ""), []Offer{offer(right, "yaz", "pazar")}, []string{"yaz"}},
+	} {
+		r := Reading{Offer: c.model}
+		for _, w := range aboutOffer(r, asData(brief)) {
+			if w.Kind == OfferInvented {
+				r.Warnings = append(r.Warnings, w)
+			}
+		}
+		if len(r.Warnings) == 0 {
+			t.Errorf("%s: the offer of the model has nothing that is made up", what)
+		}
+		for _, o := range c.edits {
+			after := Reading{Offer: o}
+			after.Warnings = Carry(r, after, brief)
+			r = after
+		}
+		var got []string
+		for _, w := range r.Warnings {
+			got = append(got, w.Value)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q is told, want %q", what, got, c.want)
 		}
 	}
 }
@@ -208,6 +272,26 @@ func TestEdited(t *testing.T) {
 	if got := ids(Edited(first, language, append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
 		t.Errorf("an id of another phrase: %q", got)
 	}
+	if got := ids(Edited(rule("c1"), two, nil)); !slices.Equal(got, []string{"c1''", "c1'"}) {
+		t.Errorf("an id that the new rule gives to another condition: %q", got)
+	}
+	// Both are others than before. Each gets an id of its own, and the same one
+	// when the edit comes again.
+	firstTwo := Edited(rule("c1", "c1'"), two, phrases)
+	if got := ids(firstTwo); !slices.Equal(got, []string{"c1''", "c1'''"}) {
+		t.Errorf("two conditions that took over an id: %q", got)
+	}
+	if got := ids(Edited(firstTwo, two, phrases)); !slices.Equal(got, ids(firstTwo)) {
+		t.Errorf("the two sent again: %q and then %q", ids(firstTwo), got)
+	}
+	// The rule has this condition already, under an id that no phrase names. It
+	// is the same rule then, and keeps its texts.
+	known := language
+	known.Rule = &segment.Rule{Match: segment.All, Conditions: slices.Clone(language.Rule.Conditions)}
+	known.Rule.Conditions[0].ID = "c5"
+	if got := ids(Edited(known, language, phrases)); !slices.Equal(got, []string{"c5"}) {
+		t.Errorf("a condition that the rule has under another id: %q", got)
+	}
 	// The new id is not one that another phrase has lost.
 	if got := ids(Edited(segment.Segment{Scope: segment.Everyone}, rule("c1"), append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
 		t.Errorf("two phrases without their conditions: %q", got)
@@ -283,10 +367,10 @@ func TestTheWarningOfACartFollowsItsWindow(t *testing.T) {
 			{ID: "c2", Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: &days}}}}
 	}
 	told := []Warning{cartPair(20)}
-	if got := Carry(told, pair(20), pair(90), Offer{}); len(got) != 1 || !strings.Contains(got[0].Text, "Son 90 günde") {
+	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: pair(90)}, ""); len(got) != 1 || !strings.Contains(got[0].Text, "Son 90 günde") {
 		t.Errorf("another window: %+v", got)
 	}
-	if got := Carry(told, pair(20), rule("c1"), Offer{}); len(got) != 0 {
+	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: rule("c1")}, ""); len(got) != 0 {
 		t.Errorf("no pair: %+v", got)
 	}
 }
