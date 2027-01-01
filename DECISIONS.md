@@ -642,6 +642,11 @@ Twelve guards of these were broken on purpose, and a test failed for each. Not c
 
 On 1 January the pull requests below this one went into `main` one by one, each with its own findings fixed in it. Most of what is listed here came with them: the ids and the capitals with #20, the corrections with #19, the last day and the offer with #19 and #20, the limit of a run between two briefs with #22, and the tests of the provider with #13. The description of this pull request says what is left in it.
 
+Two choices of that day:
+
+- A correction that turns a group without its condition into other text is accepted, and the person is told its words. To refuse it would refuse the same for a word that says nothing about the audience, and the code cannot tell the two apart.
+- Two numbers of an offer are compared as numbers and never by their letters, and a number of several words is read where the words of a text are, not by each caller. The first version, which stood further up the stack already, joined the words for one comparison and compared letters in the other, so "yirmi beş" passed for "yirmi". The two reviewers of this pull request found it. Four agents then wrote 160 pairs of a brief and an offer without seeing the code: 103 were judged as they expected on `main`, 118 are now, and none that was right before is wrong. What is left is in the README, as a limit: each of these only tells a person too much, or names a word that looks like one of the brief.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

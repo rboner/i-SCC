@@ -124,6 +124,21 @@ func TestWordsThatTheOfferAdds(t *testing.T) {
 		{"%20 indirim ve 2 taksit", "%20 indirim ve on iki taksit", "on iki"},
 		{"%20 indirim ve on iki taksit", "%20 indirim ve on iki taksit", ""},
 		{"%20 indirim ve yüz beş puan", "%20 indirim ve 105 puan", ""},
+		{"%20 indirim ve on iki taksit", "%20 indirim ve iki taksit", "iki"},
+		{"yüzde yirmi indirim ve 100 TL hediye çeki", "yüzde yirmi beş indirim ve 100 TL hediye çeki", "yirmi beş"},
+		{"%20 indirim ve yirmi beş puan", "%20 indirim ve yirmi üç puan", "yirmi üç"},
+		{"%20 indirim ve yirmi beş puan", "%20 indirim ve yirmilik paket", "yirmilik paket"},
+		{"%20 indirim ve yüz yirmi beş puan", "%20 indirim ve 125 puan", ""},
+		{"%20 indirim ve yüz yirmi beş puan", "%20 indirim ve 25 puan", "25"},
+		{"%20 indirim ve yüz elli puan", "%20 indirim ve 150 puan", ""},
+		{"%20 indirim ve iki yüz puan", "%20 indirim ve 200 puan", ""},
+		{"%20 indirim ve iki yüz elli puan", "%20 indirim ve iki yüz puan", "iki yüz"},
+		{"yüze özel krem ve %20 indirim", "bir yüz kremi ve %20 indirim", ""},
+		{"yirmi yüz kremi, %10 indirim", "20 yüz kremi, %10 indirim", ""},
+		{"on yirmi kişiye %20 indirim", "20 kişiye %20 indirim", ""},
+		// A mark between two numbers keeps them apart.
+		{"%10 indirim: el, yüz, iki al bir öde", "%10 indirim: el, yüz, 2 al 1 öde", ""},
+		{"üç ürüne yirmi, beş ürüne elli puan, %10 indirim", "%10 indirim, 3 ürüne 20, 5 ürüne 50 puan", ""},
 		// Words for a number that are other words as well.
 		{"1.000 TL altına %10, üstüne %20 indirim", "1.000 TL altı %10, üstü %20 indirim", ""},
 		{"yüze özel bakım ürünlerinde %20 indirim", "yüz bakım ürünlerinde %20 indirim", ""},
@@ -132,6 +147,7 @@ func TestWordsThatTheOfferAdds(t *testing.T) {
 		{"%10 indirim: 1.500 puan, 2.500 puan.", "%10 indirim: 1500 puan, 2500 puan.", ""},
 		{"%20 indirim, 10.01.2027'ye kadar", "%20 indirim, 10.01'e kadar", ""},
 		{"3 ürün seçip sepete ekleyene %20 indirim", "3 ürün seç, %20 indirim", ""},
+		{"3 üründe 2 öder, %10 indirim", "%10 indirim ve 3 üründe 2 öde", ""},
 		// Four letters in common, and no ending behind them.
 		{"montlarda %20 indirim", "%20 indirim ve montaj", "montaj"},
 	} {
