@@ -255,6 +255,37 @@ func (silent) Ask(ctx context.Context, _ llm.Request) (llm.Answer, error) {
 	return llm.Answer{}, ctx.Err()
 }
 
+// An answer that was paid for cannot be kept, and the limit had ended the run a
+// moment before. The lost answer is what has to be told. The test is the one of a
+// reviewer.
+func TestALostAnswerIsNotHiddenByTheLimit(t *testing.T) {
+	all := briefs(t)
+	second := all["plain-cities"]
+	second.Name, second.Brief = "second", "YAVAŞ "+second.Brief
+	broken, firstDone := errors.New("the disk is full"), make(chan struct{})
+	m := mock(t)
+	m.used = 20_000 // the third reading of the first brief passes 1 USD
+	m.fail = func(_ int, q llm.Request) error {
+		if strings.Contains(q.User, "YAVAŞ") {
+			<-firstDone                        // the first brief is whole
+			time.Sleep(200 * time.Millisecond) // the third brief begins
+		}
+		return nil
+	}
+	cfg := config(&kept{}) // two briefs at the same time
+	cfg.Real = true
+	cfg.Keep = func(r Raw) error {
+		if r.Brief == "second" {
+			return broken
+		}
+		return nil
+	}
+	_, err := Run(context.Background(), m, cfg, []eval.Brief{all["unsupported-gender"], second, all["plain-cities"]}, nil, selects(1), func(string) { close(firstDone) })
+	if !errors.Is(err, broken) {
+		t.Errorf("the lost answer is not reported: %v", err)
+	}
+}
+
 // What this program does wrong is an error and no result.
 func TestARunThatCannotGoOn(t *testing.T) {
 	cities := briefs(t)["plain-cities"]
@@ -287,36 +318,5 @@ func TestTheLimitOnTheLastCallOfABrief(t *testing.T) {
 	r, err := Run(context.Background(), m, cfg, []eval.Brief{all["unsupported-gender"], all["plain-cities"]}, nil, selects(1), func(string) {})
 	if err != nil || len(r.Cases) != 1 || !strings.Contains(r.Unfinished, "as much as they may") {
 		t.Errorf("%d cases, unfinished %q, %v", len(r.Cases), r.Unfinished, err)
-	}
-}
-
-// An answer that was paid for cannot be kept, and the limit had ended the run a
-// moment before. The lost answer is what has to be told. The test is the one of a
-// reviewer.
-func TestALostAnswerIsNotHiddenByTheLimit(t *testing.T) {
-	all := briefs(t)
-	second := all["plain-cities"]
-	second.Name, second.Brief = "second", "YAVAŞ "+second.Brief
-	broken, firstDone := errors.New("the disk is full"), make(chan struct{})
-	m := mock(t)
-	m.used = 20_000 // the third reading of the first brief passes 1 USD
-	m.fail = func(_ int, q llm.Request) error {
-		if strings.Contains(q.User, "YAVAŞ") {
-			<-firstDone                        // the first brief is whole
-			time.Sleep(200 * time.Millisecond) // the third brief begins
-		}
-		return nil
-	}
-	cfg := config(&kept{}) // two briefs at the same time
-	cfg.Real = true
-	cfg.Keep = func(r Raw) error {
-		if r.Brief == "second" {
-			return broken
-		}
-		return nil
-	}
-	_, err := Run(context.Background(), m, cfg, []eval.Brief{all["unsupported-gender"], second, all["plain-cities"]}, nil, selects(1), func(string) { close(firstDone) })
-	if !errors.Is(err, broken) {
-		t.Errorf("the lost answer is not reported: %v", err)
 	}
 }
