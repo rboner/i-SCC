@@ -234,3 +234,7 @@ var longerWords = [][2]string{
 	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
 	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pa"}, {"aralık", "sız"}, {"aralık", "lı"},
 }
+
+// Mentioned says whether words stand in a text, where they may have one more
+// ending: "ücretsiz kargo" is mentioned in "ücretsiz kargoyla".
+func Mentioned(text, words string) bool { return beginsIn(text, words) }
