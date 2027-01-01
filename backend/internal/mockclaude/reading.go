@@ -96,12 +96,22 @@ func (r *reading) audience() {
 	r.add(ageUnder, number(segment.Age, segment.AtMost, 0))
 	r.add(ageBelow, number(segment.Age, segment.AtMost, -1))
 	r.add(ageOver, number(segment.Age, segment.AtLeast, 0))
-	r.add(spendWords, number(segment.LifetimeSpend, segment.AtLeast, 0))
+	r.add(spendWords, func(m []string) (found, bool) {
+		if !spent.MatchString(m[2]) {
+			return unclear("Mock bu fiili tanımıyor.") // "harcamayan"
+		}
+		return number(segment.LifetimeSpend, segment.AtLeast, 0)(m)
+	})
 	r.add(everyoneWords, func([]string) (found, bool) { return found{role: "audience", everyone: true}, true })
 }
 
 func condition(c segment.Condition) (found, bool) {
 	return found{role: "audience", conditions: []segment.Condition{c}}, true
+}
+
+// unclear is a phrase about the audience that a person has to decide about.
+func unclear(note string) (found, bool) {
+	return found{role: "audience", verdict: "unclear", note: note}, true
 }
 
 // event is something a customer did. order puts the parts of a match in one
@@ -110,11 +120,17 @@ func event(kind string, order func(m []string) []string) meaning {
 	return func(m []string) (found, bool) {
 		m = order(m)
 		c := segment.Condition{Type: segment.Event, Event: kind, Operator: segment.Happened, WithinDays: days(m[1], m[2]), MinCount: count(m[3])}
-		if negated.MatchString(m[5]) {
-			c.Operator, c.MinCount = segment.NotHappened, nil
+		switch {
+		case negated.MatchString(m[5]) && c.MinCount != nil:
+			// Who did not buy three times may have bought twice.
+			return unclear("“En az N kez” olumsuz bir fiille koşul olamıyor.")
+		case negated.MatchString(m[5]):
+			c.Operator = segment.NotHappened
+		case !happened.MatchString(m[5]):
+			return unclear("Mock bu fiili tanımıyor.") // "yapmadıysanız", "yapmadılar"
 		}
 		if m[4] != "" && c.WithinDays == nil {
-			return found{role: "audience", verdict: "unclear", note: "“Hiç” için bir süre gerekiyor."}, true
+			return unclear("“Hiç” için bir süre gerekiyor.")
 		}
 		return condition(c)
 	}
@@ -124,7 +140,7 @@ func event(kind string, order func(m []string) []string) meaning {
 func listed(field string, name *regexp.Regexp) meaning {
 	return func(m []string) (found, bool) {
 		c := segment.Condition{Type: segment.Attribute, Field: field, Operator: segment.In}
-		if words := strings.ToLower(m[0]); strings.HasSuffix(words, "hariç") || strings.Contains(words, " dışında") {
+		if excludes.MatchString(m[0]) {
 			c.Operator = segment.NotIn
 		}
 		for _, n := range name.FindAllString(m[0], -1) {

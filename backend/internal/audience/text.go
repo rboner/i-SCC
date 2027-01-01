@@ -159,13 +159,15 @@ func unused(brief string, phrases []string) []string {
 }
 
 // word is a word of a text, from one letter to before another one. It is free
-// when no phrase takes a letter of it.
+// unless the phrases take all of it. What follows an apostrophe is an ending and
+// need not be taken: "İstanbul" is enough of "İstanbul'daki". "Yap" is not enough
+// of "yapmayanlara": what is left can turn it into its opposite.
 type word struct {
 	from, to int
 	free     bool
 }
 
-// words returns the words of a text. A dash that stands alone is punctuation.
+// words returns the words of a text. A mark that stands alone is none.
 func (text spelled) words(taken []bool) []word {
 	var all []word
 	for i := 0; i < len(text.letters); {
@@ -173,12 +175,13 @@ func (text spelled) words(taken []bool) []word {
 			i++
 			continue
 		}
-		w, says := word{from: i, free: true}, false
+		w, says, ending := word{from: i}, false, false
 		for i < len(text.letters) && partOfWord(text.letters[i]) {
-			if taken[i] {
-				w.free = false
+			if text.inWord(i, false) {
+				w.free = w.free || !taken[i] && !ending
+				says = true
 			}
-			says = says || unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i])
+			ending = ending || says && text.letters[i] == '\''
 			i++
 		}
 		w.to = i
@@ -189,8 +192,8 @@ func (text spelled) words(taken []bool) []word {
 	return all
 }
 
-// partOfWord says whether a letter belongs to a word: "%20", "İstanbul'da"
-// and "10.000" are one word each.
+// partOfWord says whether a letter belongs to a word: "%20" and "İstanbul'da" are
+// one word each. "İzmir-Bursa" are two, because a phrase can take one of them.
 func partOfWord(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' || r == '%' || r == '₺' || r == '-'
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' || r == '%' || r == '₺'
 }
