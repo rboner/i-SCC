@@ -289,3 +289,34 @@ func TestTheLimitOnTheLastCallOfABrief(t *testing.T) {
 		t.Errorf("%d cases, unfinished %q, %v", len(r.Cases), r.Unfinished, err)
 	}
 }
+
+// An answer that was paid for cannot be kept, and the limit had ended the run a
+// moment before. The lost answer is what has to be told. The test is the one of a
+// reviewer.
+func TestALostAnswerIsNotHiddenByTheLimit(t *testing.T) {
+	all := briefs(t)
+	second := all["plain-cities"]
+	second.Name, second.Brief = "second", "YAVAŞ "+second.Brief
+	broken, firstDone := errors.New("the disk is full"), make(chan struct{})
+	m := mock(t)
+	m.used = 20_000 // the third reading of the first brief passes 1 USD
+	m.fail = func(_ int, q llm.Request) error {
+		if strings.Contains(q.User, "YAVAŞ") {
+			<-firstDone                        // the first brief is whole
+			time.Sleep(200 * time.Millisecond) // the third brief begins
+		}
+		return nil
+	}
+	cfg := config(&kept{}) // two briefs at the same time
+	cfg.Real = true
+	cfg.Keep = func(r Raw) error {
+		if r.Brief == "second" {
+			return broken
+		}
+		return nil
+	}
+	_, err := Run(context.Background(), m, cfg, []eval.Brief{all["unsupported-gender"], second, all["plain-cities"]}, nil, selects(1), func(string) { close(firstDone) })
+	if !errors.Is(err, broken) {
+		t.Errorf("the lost answer is not reported: %v", err)
+	}
+}
