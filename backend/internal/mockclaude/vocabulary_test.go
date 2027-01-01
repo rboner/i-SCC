@@ -283,12 +283,22 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 }
 
-// A "hariç" is about the two phrases it ends, and about no other one.
+// A "hariç" is about every phrase that leads up to it, and about no other one.
 func TestWhatAnExceptionIsAbout(t *testing.T) {
-	result, _, err := read(t, "Konya'daki müşterilere %10 indirim verelim, 30 yaş altı ve gold üyeler hariç.")
-	open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
-	if err != nil || len(open) != 1 || open[0].Text != "30 yaş altı" {
-		t.Errorf("open: %+v, %v; want the age alone", open, err)
+	for brief, want := range map[string][]string{
+		"Konya'daki müşterilere %10 indirim verelim, 30 yaş altı ve gold üyeler hariç.":                 {"30 yaş altı"},
+		"Bursa'daki 30 yaş altı gold üyeler hariç herkese %10 indirim.":                                 {"Bursa'daki", "30 yaş altı"},
+		"Bursa'dakiler, 30 yaş altı müşteriler ve gold üyeler hariç herkese %10 indirim.":               {"Bursa'dakiler", "30 yaş altı müşteriler"},
+		"Son 30 günde siteye giren Bursa'daki 30 yaş altı gold üyeler hariç herkese kargo bedava olsun": {"Son 30 günde siteye giren", "Bursa'daki", "30 yaş altı"},
+	} {
+		result, _, err := read(t, brief)
+		var open []string
+		for _, p := range audience.Open(result.Reading.Phrases, result.Reading.Segment) {
+			open = append(open, p.Text)
+		}
+		if err != nil || !slices.Equal(open, want) {
+			t.Errorf("%q: open %q, %v; want %q", brief, open, err, want)
+		}
 	}
 }
 

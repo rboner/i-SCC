@@ -145,29 +145,50 @@ func (r *reading) turnedAround() {
 				r.all[i], r.all[i].from, r.all[i].to = n, min(f.from, n.from), max(f.to, n.to)
 			}
 		}
-		for _, g := range r.all[:known] {
-			if f.to <= g.from && len(g.conditions) > 0 && r.exceptsBoth(f, g) {
-				r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock bu “hariç”in neyi kapsadığını bilemiyor."
+	}
+	r.exceptions()
+}
+
+// exceptions asks about the phrases that a "hariç" is about besides the one it
+// stands behind: "Bursa'daki 30 yaş altı gold üyeler hariç", "Bursa'dakiler ve gold
+// üyeler hariç". They were read as conditions of their own, for the people who
+// are to be left out.
+func (r *reading) exceptions() {
+	for _, last := range slices.Clone(r.all) {
+		if len(last.conditions) == 0 || !excepts.MatchString(r.brief[last.from:last.to]) {
+			continue
+		}
+		// A comma lists them only when everybody else is named: "Gold üyeler,
+		// Kayseri'dekiler hariç" are the gold ones, and with "herkese" behind it
+		// they are left out.
+		others := slices.ContainsFunc(r.all, func(f found) bool {
+			return f.everyone && last.to <= f.from && strings.TrimSpace(r.brief[last.to:f.from]) == ""
+		})
+		first := last
+		for {
+			i := slices.IndexFunc(r.all, func(f found) bool {
+				return len(f.conditions) > 0 && f.to <= first.from && r.leadsTo(f, first, others)
+			})
+			if i < 0 {
+				break
 			}
+			first = r.all[i]
+			r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock bu “hariç”in neyi kapsadığını bilemiyor."
 		}
 	}
 }
 
-// exceptsBoth says whether the "hariç" of a phrase is about the one in front of it
-// too: "Bursa'daki gold üyeler hariç", "Bursa'dakiler ve gold üyeler hariç". A
-// comma lists them only when everybody else is named: "Gold üyeler, Kayseri'dekiler
-// hariç" are the gold ones, and with "herkese" behind it they are left out.
-func (r *reading) exceptsBoth(f, g found) bool {
-	between := r.brief[f.to:g.from]
-	switch {
-	case !excepts.MatchString(r.brief[g.from:g.to]):
-		return false
-	case strings.TrimSpace(between) == ",":
-		return slices.ContainsFunc(r.all, func(e found) bool {
-			return e.everyone && g.to <= e.from && strings.TrimSpace(r.brief[g.to:e.from]) == ""
-		})
+// leadsTo says whether a phrase goes on with the one behind it. commas says that a
+// comma between them makes a list.
+func (r *reading) leadsTo(f, next found, commas bool) bool {
+	switch between := r.brief[f.to:next.from]; strings.TrimSpace(between) {
+	case ",":
+		return commas
+	case "":
+		return !toWhom.MatchString(r.brief[f.from:f.to])
+	default:
+		return joins.MatchString(between)
 	}
-	return joins.MatchString(between) || strings.TrimSpace(between) == "" && !toWhom.MatchString(r.brief[f.from:f.to])
 }
 
 func condition(c segment.Condition) (found, bool) {

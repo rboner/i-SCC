@@ -99,6 +99,7 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"KIS20 kodunuz: YAZLIK":                               {"KIS20", "YAZLIK"},
 		"Kupon: %20lik indirim":                               {"%20"},
 		"İndirim kuponu: 50liralık":                           {"50 TL"},
+		"indirimli fiyatı 99.90 ₺":                            {"99.9 TL"}, // at the end of the text
 		"Not: YAZLIK ürünlerde %20":                           {"%20"},
 		"kod: 20lik":                                          nil,
 		"KIS20 kupon kodunuz iphone15 modellerinde geçerli":   {"KIS20"},
