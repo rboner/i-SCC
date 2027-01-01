@@ -35,10 +35,13 @@ func (m message) values() []string {
 	return []string{m.Channel, m.Address, m.Subject, m.Text}
 }
 
-// fingerprint is what "the same message" means for a key.
-func (m message) fingerprint() string {
+func (m message) fingerprint() string { return Fingerprint(m.Channel, m.Address, m.Subject, m.Text) }
+
+// Fingerprint is what "the same message" means for a key. The record has it
+// in the place of the text.
+func Fingerprint(channel, address, subject, text string) string {
 	var whole strings.Builder
-	for _, part := range m.values() {
+	for _, part := range []string{channel, address, subject, text} {
 		// The length in front keeps two parts from running into each other.
 		whole.WriteString(strconv.Itoa(len(part)))
 		whole.WriteByte(':')

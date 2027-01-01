@@ -19,31 +19,27 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/worker"
 )
 
+// workerPort is where a worker answers, and where its healthcheck looks for it,
+// when nothing else is set.
+const workerPort = "8081"
+
 // serveWorker runs the parts of a worker until it is told to stop: the relay,
 // which moves the outbox into the broker, the consumers, which call the
-// provider, and the sweeper. When the relay or the consumers cannot go on,
-// the others are stopped too, and the command ends with the error. Compose
-// starts it again.
+// provider, the sweeper, and a small server for its health and its numbers.
+// When one of them cannot go on, the others are stopped too, and the command
+// ends with the error. Compose starts it again.
 func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	log := slog.New(slog.NewTextHandler(out, nil))
 	cfg, err := workerConfig(getenv)
 	if err != nil {
 		return err
 	}
-	databaseURL, err := setting(getenv, "DATABASE_URL")
-	if err != nil {
-		return err
-	}
-	amqpURL, err := setting(getenv, "AMQP_URL")
-	if err != nil {
-		return err
-	}
-	providerURL, err := setting(getenv, "PROVIDER_URL")
+	at, err := workerPlaces(getenv)
 	if err != nil {
 		return err
 	}
 
-	pool, err := pgxpool.New(ctx, databaseURL)
+	pool, err := pgxpool.New(ctx, at.database)
 	if err != nil {
 		return fmt.Errorf("the address of the database: %w", err)
 	}
@@ -54,12 +50,12 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 	}
 	// Two connections to the broker: one for the consumers and one for the
 	// relay, so that a publish that waits does not hold up an acknowledgement.
-	consuming, err := broker.Dial(amqpURL)
+	consuming, err := broker.Dial(at.broker)
 	if err != nil {
 		return fmt.Errorf("connect to the broker: %w", err)
 	}
 	defer within(closeWait, func() { _ = consuming.Close() })
-	publishing, err := broker.Dial(amqpURL)
+	publishing, err := broker.Dial(at.broker)
 	if err != nil {
 		return fmt.Errorf("connect to the broker: %w", err)
 	}
@@ -68,7 +64,7 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 		return err
 	}
 
-	client, err := sender.New(providerURL, sender.Timeout, log)
+	client, err := sender.New(at.provider, sender.Timeout, log)
 	if err != nil {
 		return err
 	}
@@ -90,7 +86,30 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 			sweeper.Sweeper{DB: pool, Backoff: cfg.Backoff, Log: log}.Run(ctx)
 			return nil
 		}},
+		part{"the server", func(ctx context.Context) error {
+			depths := func(ctx context.Context) (map[string]int, error) { return deadLetters(ctx, at.broker) }
+			return serve(ctx, out, "worker", at.listen, workerServer(consumers, depths, log))
+		}},
 	)
+}
+
+// places is where a worker finds what it needs, and where it listens itself.
+type places struct{ database, broker, provider, listen string }
+
+func workerPlaces(getenv func(string) string) (at places, err error) {
+	if at.database, err = setting(getenv, "DATABASE_URL"); err != nil {
+		return at, err
+	}
+	if at.broker, err = setting(getenv, "AMQP_URL"); err != nil {
+		return at, err
+	}
+	if at.provider, err = setting(getenv, "PROVIDER_URL"); err != nil {
+		return at, err
+	}
+	if at.listen = getenv("WORKER_ADDR"); at.listen == "" {
+		at.listen = ":" + workerPort
+	}
+	return at, nil
 }
 
 // declareOn declares the queues, as every process that uses the broker does

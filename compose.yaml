@@ -169,6 +169,16 @@ services:
       # Empty is the default: 65 and 20, for a provider that takes 100.
       WORKER_SEND_RATE: ${WORKER_SEND_RATE:-}
       WORKER_RETRY_RATE: ${WORKER_RETRY_RATE:-}
+    ports:
+      # Health and numbers, for this machine only. There are two workers, so
+      # each gets a free port: docker compose port --index 1 worker 8081
+      - "127.0.0.1::8081"
+    healthcheck:
+      # The image has no shell and no curl, so the binary asks itself.
+      test: ["CMD", "/scc", "worker-health"]
+      interval: 5s
+      timeout: 9s
+      retries: 12
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -179,6 +189,20 @@ services:
     deploy:
       replicas: 2
     restart: unless-stopped
+
+  # Compares a campaign with what the provider wrote down. It does not run
+  # with the others: `make reconcile CAMPAIGN=1` starts it, for one run. It
+  # reads and changes nothing, and is the only service that sees both sides.
+  reconcile:
+    build: ./backend
+    pull_policy: build
+    command: ["reconcile"]
+    profiles: ["reconcile"]
+    environment:
+      DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
+      AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+      PROVIDER_RECORD_URL: postgres://provider_reader:reader@provider-db:5432/provider?sslmode=disable
+    restart: "no"
 
   # The PostgreSQL of the mock provider: a server of its own, with a user that
   # no service of the application is given. The provider stands in for a
@@ -209,6 +233,9 @@ services:
     command: ["provider"]
     environment:
       PROVIDER_DATABASE_URL: postgres://provider:provider@provider-db:5432/provider?sslmode=disable
+      # For the login that may read the record and nothing else. Only the
+      # service reconcile uses it.
+      PROVIDER_READER_PASSWORD: reader
       # What can be set on the mock, taken from the environment of whoever
       # starts the stack: PROVIDER_FAULTS=off docker compose up. Nothing has
       # to be set; an empty value is the default.

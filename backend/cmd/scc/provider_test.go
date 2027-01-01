@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/rboner/i-SCC/backend/internal/provider"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
 )
 
@@ -281,5 +284,44 @@ func TestASIGTERMStopsTheProviderInOrder(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the provider did not end after a SIGTERM")
+	}
+}
+
+// The provider makes the login that may only read its record, with the
+// password it is given.
+func TestTheProviderLetsItsReaderIn(t *testing.T) {
+	database := testdb.New(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	out, served := &lines{}, make(chan error, 1)
+	go func() {
+		served <- run(ctx, []string{"provider"}, env(map[string]string{
+			"PROVIDER_DATABASE_URL": database, "PROVIDER_ADDR": "127.0.0.1:0", "PROVIDER_FAULTS": "off",
+			"PROVIDER_READER_PASSWORD": "from-the-environment",
+		}), out)
+	}()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.String(), "listening on"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the provider did not start: %s", out.String())
+		}
+	}
+	at, err := url.Parse(database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at.User = url.UserPassword(provider.Reader, "from-the-environment")
+	reader, err := pgx.Connect(ctx, at.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.Exec(ctx, "select count(*) from requests"); err != nil {
+		t.Error(err)
+	}
+	if err := reader.Close(ctx); err != nil {
+		t.Error(err)
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Error(err)
 	}
 }

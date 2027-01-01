@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,7 +60,7 @@ func newStage(t *testing.T) *stage {
 	t.Cleanup(web.Close)
 	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
 	t.Cleanup(claude.Close)
-	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "LLM_MOCK_URL": claude.URL}
+	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "LLM_MOCK_URL": claude.URL, "WORKER_ADDR": "127.0.0.1:0"}
 	return s
 }
 
@@ -157,4 +158,33 @@ func ask(t *testing.T, method, address, body string) (int, map[string]any) {
 		t.Fatalf("%s %s: status %d, and an answer that is not JSON: %v", method, address, response.StatusCode, err)
 	}
 	return response.StatusCode, answer
+}
+
+// address returns where a worker says that it listens.
+func (s *stage) address(out *lines) string {
+	s.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, rest, found := strings.Cut(out.String(), "worker: listening on "); found {
+			if at, _, whole := strings.Cut(rest, "\n"); whole {
+				return "http://" + at
+			}
+		}
+	}
+	s.t.Fatalf("the worker did not say where it listens: %q", out.String())
+	return ""
+}
+
+// fetch returns the status and the body of a GET.
+func fetch(t *testing.T, url string) (int, string) {
+	t.Helper()
+	response, err := http.Get(url) //nolint:gosec // an address of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, string(body)
 }

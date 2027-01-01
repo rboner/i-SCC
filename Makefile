@@ -22,6 +22,8 @@
 #   make dlq-redrive       put the dead messages of CAMPAIGN back in the queue
 #   make republish-overdue ask again for the messages of CAMPAIGN that have been
 #                          due for longer than OLDER_THAN seconds, 300 if not said
+#   make reconcile         compare CAMPAIGN with what the provider wrote down,
+#                          and fail when the two do not agree
 #   make withdraw-consent  take back the consent for ADDRESS, a phone number or
 #                          an e-mail address
 #
@@ -35,7 +37,7 @@ unexport ANTHROPIC_API_KEY
 # One target per product area. backend is Go, frontend is an npm project.
 AREAS := backend frontend
 
-.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history eval eval-cases outage throttle dlq-redrive republish-overdue withdraw-consent $(AREAS)
+.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history eval eval-cases outage throttle dlq-redrive republish-overdue withdraw-consent reconcile $(AREAS)
 
 test: $(AREAS)
 	@missing=""; for a in $(AREAS); do [ -d "$$a" ] || missing="$$missing $$a"; done; \
@@ -102,3 +104,9 @@ republish-overdue:
 
 withdraw-consent:
 	@docker compose exec api /scc $@ "$(ADDRESS)"
+
+# A container of its own, because no service that runs may see the record of
+# the provider. The stack has to run: with its dependencies compose would build
+# the provider again and replace the one that is answering.
+reconcile:
+	@docker compose run --rm --no-deps reconcile $@ $(CAMPAIGN)

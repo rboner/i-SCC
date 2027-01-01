@@ -40,6 +40,11 @@ func serveProvider(ctx context.Context, getenv func(string) string, out io.Write
 	if err := provider.CreateSchema(ctx, pool); err != nil {
 		return err
 	}
+	if password := getenv("PROVIDER_READER_PASSWORD"); password != "" {
+		if err := provider.AllowReading(ctx, pool, password); err != nil {
+			return err
+		}
+	}
 	server := provider.New(pool, cfg)
 	if err := server.Load(ctx); err != nil {
 		return err

@@ -29,6 +29,9 @@ func (c *consumer) call(ctx context.Context, m delivery.Message, claim delivery.
 		Text:    claim.Body,
 	})
 	answered := w.now()
+	w.mu.Lock()
+	w.answers[Answer{claim.Channel, result.Kind}]++
+	w.mu.Unlock()
 	if result.Kind == delivery.RateLimited {
 		c.pauseChannel(ctx, m, claim.Channel, answered.Add(result.RetryAfter))
 	}

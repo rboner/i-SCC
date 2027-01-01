@@ -476,3 +476,24 @@ func TestABriefIsWrittenAnew(t *testing.T) {
 	}
 	b.expect("nobody to read for", "POST", "/api/campaigns/999/audience", `{}`, http.StatusNotFound)
 }
+
+// The numbers for whoever watches the system, and for the page of a
+// campaign. The first are asked under any name, like health.
+func TestTheNumbers(t *testing.T) {
+	b := start(t)
+	b.ready("İstanbul'daki müşterilere %10 indirim, kod SES10.")
+	progress := b.expect("the progress", "GET", "/api/campaigns/1/progress", "", http.StatusOK)
+	if channels, _ := progress["channels"].(map[string]any); progress["status"] != "draft" || len(channels) != 2 {
+		t.Errorf("the progress: %v", progress)
+	}
+	b.expect("the progress of nothing", "GET", "/api/campaigns/999/progress", "", http.StatusNotFound)
+	b.expect("the progress of a word", "GET", "/api/campaigns/x/progress", "", http.StatusNotFound)
+
+	request := httptest.NewRequest("GET", "http://api:8080/metrics", http.NoBody)
+	page := httptest.NewRecorder()
+	b.handler.ServeHTTP(page, request)
+	if page.Code != http.StatusOK || !strings.HasPrefix(page.Header().Get("Content-Type"), "text/plain; version=0.0.4") ||
+		!strings.Contains(page.Body.String(), `scc_llm_calls{model="mock",step="audience",stop_reason="end_turn"} 1`) || !strings.Contains(page.Body.String(), "scc_outbox_unpublished 0") {
+		t.Errorf("status %d, %v:\n%s", page.Code, page.Header(), page.Body.String())
+	}
+}

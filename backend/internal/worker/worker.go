@@ -12,6 +12,8 @@ package worker
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -46,6 +48,9 @@ type Worker struct {
 	now  func() time.Time
 
 	early atomic.Int64
+
+	mu      sync.Mutex
+	answers map[Answer]int64
 }
 
 // New returns a worker on a connection of broker.Dial.
@@ -53,7 +58,7 @@ func New(conn *amqp.Connection, db DB, send Sender, cfg Config, log *slog.Logger
 	if err := cfg.check(); err != nil {
 		return nil, err
 	}
-	return &Worker{conn: conn, db: db, send: send, cfg: cfg, log: log, now: time.Now}, nil
+	return &Worker{conn: conn, db: db, send: send, cfg: cfg, log: log, now: time.Now, answers: map[Answer]int64{}}, nil
 }
 
 // Early returns how often a message arrived before its row was due. The
@@ -112,4 +117,14 @@ func (w *Worker) subscribeAll() ([]*consumer, error) {
 		consumers = append(consumers, repeating)
 	}
 	return consumers, nil
+}
+
+// Answer is a channel and what the provider said, as the kind of a result.
+type Answer struct{ Channel, Kind string }
+
+// Answers returns how often each answer has come since the worker began.
+func (w *Worker) Answers() map[Answer]int64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return maps.Clone(w.answers)
 }
