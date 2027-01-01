@@ -78,7 +78,12 @@ func promised(text string, offer audience.Offer) []Warning {
 	}
 	sameHalf := halfIsFifty(text, offer)
 	said, saidWords, text := bundlesIn(inWords(withoutTheCode(text, offer.Code)))
-	offered, offeredWords, rest := bundlesIn(inWords(offer.Discount + " . " + offer.Ends))
+	discount := offer.Discount
+	if offer.Code != "" {
+		// Only where it is called a code: "KARGO BEDAVA" stays a promise.
+		discount = calledACode(offer.Code).ReplaceAllString(discount, ",")
+	}
+	offered, offeredWords, rest := bundlesIn(inWords(discount + " . " + offer.Ends))
 	for _, kind := range said {
 		if offeredWords[kind] == "" {
 			extra(saidWords[kind])
@@ -135,12 +140,18 @@ func withoutTheCode(text, code string) string {
 	if code == "" {
 		return text
 	}
-	quoted := regexp.QuoteMeta(code)
-	called := regexp.MustCompile(`(?i:kod\p{L}*[:"“ ]*` + quoted + `)|` + quoted + `["”]? (?i:kod)`)
-	if called.MatchString(text) {
+	if called := calledACode(code); called.MatchString(text) {
 		return called.ReplaceAllString(text, ",")
 	}
 	return strings.ReplaceAll(text, code, ",")
+}
+
+// calledACode finds the code of an offer where the words around it say that it is
+// one, in any case of its letters: "kod: BEDAVA", "bedava koduyla". "(?i)" does not
+// know that İ and ı are an i.
+func calledACode(code string) *regexp.Regexp {
+	letters := strings.NewReplacer("i", "[iıİ]", "ı", "[iıİ]", "İ", "[iıİ]", "I", "[iıİ]").Replace(regexp.QuoteMeta(code))
+	return regexp.MustCompile(`(?i)kod\p{L}*[:"“ ]*` + letters + `|` + letters + `["”]? kod`)
 }
 
 // hasNumbers says whether a discount has a number, a bundle or a half to look

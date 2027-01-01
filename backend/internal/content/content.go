@@ -143,8 +143,9 @@ var (
 	// "ayakkabı.com" is no link, and "indirim.Coşkuyla" is one that ends in
 	// ".Co". So a letter is any letter here. "Biz" is "we", and
 	// "Online", "Net", "Dev", "Site" and "Link" begin a sentence too: with one
-	// capital in front they are an ending only when a path follows.
-	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)/)`)
+	// capital in front they are an ending only when a path, a port, a query or a
+	// fragment follows.
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)(?:/|:\d|[?#][\p{L}\p{N}]))`)
 )
 
 // unusable says whether a character is none for a message. PostgreSQL takes

@@ -83,7 +83,9 @@ var (
 	namedDay = regexp.MustCompile(`(?i)(\d{1,2})[\s\p{Zs}]+(?:(` + strings.Join(months, ")|(") + `))`)
 	// share is what says that "1/2" is a half and not the first of February:
 	// "1/2 fiyatına", "fiyatın 1/3'ünü". "Ücretsiz" and "fiyatlar" say nothing of the kind.
-	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo))`)
+	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo|kol(?:lu|\PL|$)))`)
+	// hourInFront is what makes "18.10" an hour: "saat 18.10'a kadar".
+	hourInFront = regexp.MustCompile(`(?i)(?:^|\PL)saat[\s\p{Zs}]*$`)
 	// inARow is the rest of "3/6/9/12 taksit".
 	inARow = regexp.MustCompile(`^/\d`)
 	// yearBehind is the year of "10 Ocak 2027", right behind the day.
@@ -132,6 +134,9 @@ func splitDays(text string) (days []string, years map[string][]string, rest stri
 			}
 			if unicode.IsLetter(next) && anotherWord([]rune(whole), []rune(after)) {
 				continue // "4 ocaklı"
+			}
+			if strings.Count(whole, ".") == 1 && hourInFront.MatchString(rest[:m[0]]) {
+				continue
 			}
 			day, _ := strconv.Atoi(rest[m[2]:m[3]])
 			month := 0
