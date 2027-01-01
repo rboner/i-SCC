@@ -82,8 +82,8 @@ var months = []string{"oca[kğ]", "şubat", "mart", "n[iıİ]san", "may[iıİ]s"
 var (
 	namedDay = regexp.MustCompile(`(?i)(\d{1,2})[\s\p{Zs}]+(?:(` + strings.Join(months, ")|(") + `))`)
 	// share is what says that "1/2" is a half and not the first of February:
-	// "1/2 fiyatına", "fiyatın 1/3'ü". "Ücretsiz" and "fiyatlar" say nothing of the kind.
-	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:$|\PL)|['’]s[iıİ]n|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo))`)
+	// "1/2 fiyatına", "fiyatın 1/3'ünü". "Ücretsiz" and "fiyatlar" say nothing of the kind.
+	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo))`)
 	// inARow is the rest of "3/6/9/12 taksit".
 	inARow = regexp.MustCompile(`^/\d`)
 	// yearBehind is the year of "10 Ocak 2027", right behind the day.
@@ -121,7 +121,7 @@ func splitDays(text string) (days []string, years map[string][]string, rest stri
 			before, _ := utf8.DecodeLastRuneInString(rest[:m[0]])
 			whole, after := rest[m[0]:m[1]], rest[m[1]:]
 			next, _ := utf8.DecodeRuneInString(after)
-			if unicode.IsDigit(before) || unicode.IsLetter(before) || strings.ContainsRune(".,/", before) || unicode.IsDigit(next) || whole == "24/7" || inARow.MatchString(after) {
+			if unicode.IsDigit(before) || unicode.IsLetter(before) || strings.ContainsRune(".,/", before) || unicode.IsDigit(next) || whole == "24/7" || strings.Contains(whole, "/") && inARow.MatchString(after) {
 				continue
 			}
 			if unicode.IsLetter(next) && anotherWord([]rune(whole), []rune(after)) {
@@ -160,10 +160,10 @@ func isFraction(whole, after string, day, month int) bool {
 }
 
 // isRowOfThree says whether what looks like a day with its year is three numbers in
-// a row, "3/6/12 taksit": no offer ends in the year 2012.
+// a row, "3/6/12 taksit" or "6/12/36 taksit": no offer ends in 2012 or in 2036.
 func isRowOfThree(whole string) bool {
 	parts := strings.Split(whole, "/")
-	return len(parts) == 3 && len(parts[2]) == 2 && parts[2] < "25"
+	return len(parts) == 3 && len(parts[2]) == 2 && (parts[2] < "25" || parts[2] > "35")
 }
 
 // yearOf returns the year of a day, or nothing when none stands next to it.

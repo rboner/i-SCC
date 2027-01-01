@@ -784,6 +784,12 @@ Eight guards of these were broken on purpose, and each was caught.
 
 That limit is 40,000 tokens since the developer merged #10 on the same day. A review of #21 had used all 16,000 for thinking and ended without a comment. Alternative: a lower effort, which would make every review think less.
 
+Three choices of 2 January about what a text says of the last day, each open to change:
+
+- **"1/2" is a day unless the words behind it say that it is a part**: "1/2 fiyatına", "fiyatın 1/3'ünü", "1/2 porsiyon". Alternative: a day only next to "son gün" or "kadar", which would lose days that are read now.
+- **A year of two digits behind slashes lies between 25 and 35.** "3/6/12 taksit" and "6/12/36 taksit" are rows, and "10/1/27" is a day. Alternative: no year of two digits at all, and "10/1/27" would be told as a day without its year.
+- **What only the text has is not told**: a year, or an hour such as "23:59". When the offer names one, the text has to have the same; an hour has to be there at all, because an offer until 18:00 is another one than an offer until the end of the day. Alternative: to tell every difference, which would warn at most texts.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
