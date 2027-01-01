@@ -91,6 +91,11 @@ services:
       # which costs money and needs the key. A key alone changes nothing.
       LLM_MODE: ${LLM_MODE:-mock}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Another model or effort than the ones of this build. Empty is the default.
+      CLAUDE_AUDIENCE_MODEL: ${CLAUDE_AUDIENCE_MODEL:-}
+      CLAUDE_AUDIENCE_EFFORT: ${CLAUDE_AUDIENCE_EFFORT:-}
+      CLAUDE_TEXT_MODEL: ${CLAUDE_TEXT_MODEL:-}
+      CLAUDE_TEXT_EFFORT: ${CLAUDE_TEXT_EFFORT:-}
       LLM_MOCK_URL: http://llm-mock:8090
     ports:
       # For this machine only. API_PORT chooses another port when 8080 is taken.
@@ -122,6 +127,11 @@ services:
       DATABASE_URL: postgres://scc:scc@postgres:5432/scc?sslmode=disable
       LLM_MODE: ${LLM_MODE:-mock}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Another model or effort than the ones of this build. Empty is the default.
+      CLAUDE_AUDIENCE_MODEL: ${CLAUDE_AUDIENCE_MODEL:-}
+      CLAUDE_AUDIENCE_EFFORT: ${CLAUDE_AUDIENCE_EFFORT:-}
+      CLAUDE_TEXT_MODEL: ${CLAUDE_TEXT_MODEL:-}
+      CLAUDE_TEXT_EFFORT: ${CLAUDE_TEXT_EFFORT:-}
       LLM_MOCK_URL: http://llm-mock:8090
       EVAL_OUT: /results
       # The run ends when its calls have cost that many US dollars.
