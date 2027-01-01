@@ -25,9 +25,8 @@ const SchemaVersion = "1"
 // phrase whose condition is gone waits for a decision again. offer is nil
 // when it stays as it is.
 //
-// A text belongs to the audience it was written for: when the rule or the
-// offer is another one than before, the texts are no longer the campaign's.
-// When only the channels change, they stay.
+// The texts stay. When the rule or the offer is another one than they were
+// written for they are stale, and the review of the campaign says so.
 func SetSegment(ctx context.Context, db DB, id int64, s segment.Segment, channels []string, offer *audience.Offer, now time.Time) (version int64, sentence string, err error) {
 	checked, problems := segment.Check(s)
 	if len(problems) > 0 {

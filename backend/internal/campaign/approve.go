@@ -2,15 +2,13 @@ package campaign
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/rboner/i-SCC/backend/internal/audience"
-	"github.com/rboner/i-SCC/backend/internal/broker"
-	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -24,164 +22,119 @@ type Approval struct {
 	Channels map[string]Counts `json:"channels"`
 }
 
-// Approve sends a campaign: in one transaction it works out who gets which
-// text, writes a row and its first message for each of them, and sets the
-// campaign to sending. Either all of that happens or none of it; the relay
-// carries the messages to the broker afterwards.
+// Approve sends a campaign as its review showed it. In one transaction it
+// works out again who would get which text, for the moment of the review and
+// with the consent and the addresses of now, and compares: when anything is
+// different nothing is sent, and the error says what. Otherwise it writes a
+// row and its first message for everybody and sets the campaign to sending.
+// The relay carries the messages to the broker afterwards.
 //
-// Who is written to is decided at this moment: the rule is run as of now,
-// and an address counts when it has consent now. Consent is read once more
-// when a worker claims a row.
+// What customers did after the review was opened is not looked at. Consent is
+// read once more when a worker claims a row.
 //
-// everyone has to be set when the audience is every customer.
-func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Approval, error) {
+// A second approval changes nothing, and is told what the first one did.
+func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now time.Time) (Approval, error) {
 	approval := Approval{Channels: map[string]Counts{}}
 	err := within(ctx, db, func(tx pgx.Tx) error {
-		c, err := lockForApproval(ctx, tx, id)
+		c, err := locked(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if c.status != "draft" {
+			approval.Already = true
+			return written(ctx, tx, id, approval.Channels)
+		}
+		o, err := newestReview(ctx, tx, id)
 		switch {
 		case err != nil:
 			return err
-		case c.approved:
-			approval.Already = true
-			return written(ctx, tx, id, approval.Channels)
-		case c.segmentVersion == nil:
-			return invalid("the campaign has no audience yet")
+		case o.id != review || !now.Before(o.expires):
+			return ErrReviewOver
 		}
-		people, channels, err := c.audience(ctx, tx)
+		if err := o.decode(); err != nil {
+			return fmt.Errorf("the review of campaign %d cannot be read: %w", id, err)
+		}
+		if len(o.toAccept) > 0 && !accepted {
+			return ErrNotAccepted
+		}
+		p, err := stillAsShown(ctx, tx, c, o)
 		if err != nil {
 			return err
 		}
-		if people.Scope == segment.Everyone && !everyone {
-			return ErrEveryone
+		for _, channel := range p.reading.Channels {
+			approval.Channels[channel] = p.counts[channel]
 		}
-		// In the order of the channels, so that a campaign without its texts
-		// is told the same thing every time.
-		texts := map[string]content.Text{}
-		for _, channel := range channels {
-			if texts[channel], err = c.text(ctx, tx, channel); err != nil {
-				return err
-			}
+		if err := o.acknowledge(ctx, tx, p, now); err != nil {
+			return fmt.Errorf("write the approval of campaign %d: %w", id, err)
 		}
-
-		ids, err := segment.Audience(ctx, tx, people, now)
-		if err != nil {
-			return fmt.Errorf("work out the audience of campaign %d: %w", id, err)
-		}
-		var recipients []delivery.Recipient
-		for _, channel := range channels {
-			counts, chosen, err := reach(ctx, tx, channel, ids)
-			if err != nil {
-				return fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)
-			}
-			approval.Channels[channel] = counts
-			// Once more, for the people of this moment: somebody with a
-			// longer name may have come to the audience since the text was
-			// written. A text that nobody gets fits everybody: without names it
-			// would be measured with the neutral one.
-			if len(chosen) > 0 {
-				if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil {
-					return err
-				}
-			}
-			for _, p := range chosen {
-				subject, body := content.Render(texts[channel], p.name)
-				recipients = append(recipients, delivery.Recipient{CustomerID: p.customer, Channel: channel, Address: p.address, Subject: subject, Body: body})
-			}
-		}
-		if len(recipients) == 0 {
-			return ErrEmpty
-		}
-		return delivery.Enqueue(ctx, tx, id, recipients, now)
+		return delivery.Enqueue(ctx, tx, id, p.recipients, now)
 	})
 	return approval, err
 }
 
-// approvable is a campaign as an approval finds it, locked.
-type approvable struct {
-	id             int64
-	brief          string
-	approved       bool
-	segmentVersion *int64
-	content        map[string]*int64 // the current text of each channel
+// opened is a review as it was kept: what it showed, and of which versions.
+type opened struct {
+	id            int64
+	asOf, expires time.Time
+	fingerprint   string
+	versions      campaignRow
+	// As they are stored, and after decode.
+	storedRecipients, storedItems []byte
+	recipients                    []who
+	toAccept                      []Item
 }
 
-func lockForApproval(ctx context.Context, tx pgx.Tx, id int64) (approvable, error) {
-	c := approvable{id: id}
-	var status string
-	var sms, email *int64
+func newestReview(ctx context.Context, tx pgx.Tx, campaign int64) (opened, error) {
+	var o opened
 	err := tx.QueryRow(ctx,
-		`select brief, status, current_segment_version_id, current_sms_content_version_id, current_email_content_version_id
-		 from campaigns where id = $1 for update`, id).Scan(&c.brief, &status, &c.segmentVersion, &sms, &email)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return c, ErrNotFound
+		`select id, as_of, expires_at, fingerprint, recipients, to_accept, segment_version_id, sms_content_version_id, email_content_version_id
+		 from reviews where campaign_id = $1 order by id desc limit 1`, campaign).
+		Scan(&o.id, &o.asOf, &o.expires, &o.fingerprint, &o.storedRecipients, &o.storedItems, &o.versions.segment, &o.versions.sms, &o.versions.email)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return o, ErrReviewOver
+	case err != nil:
+		return o, fmt.Errorf("read the review of campaign %d: %w", campaign, err)
 	}
-	if err != nil {
-		return c, fmt.Errorf("read campaign %d: %w", id, err)
-	}
-	c.approved = status != "draft"
-	c.content = map[string]*int64{broker.SMS: sms, broker.Email: email}
-	return c, nil
+	return o, nil
 }
 
-// audience returns whom the campaign is for, and on which channels.
-func (c approvable) audience(ctx context.Context, tx pgx.Tx) (people segment.Segment, channels []string, err error) {
-	reading, version, err := currentReading(ctx, tx, c.id, c.brief)
-	if err != nil {
-		return people, nil, err
-	}
-	if version == 0 {
-		return people, nil, invalid("the audience was written for another brief")
-	}
-	// A phrase that nobody decided about stops the campaign, also when
-	// the rest of the brief makes a rule: it would go to people the
-	// brief did not mean.
-	if open := audience.Open(reading.Phrases, reading.Segment); len(open) > 0 {
-		waiting := &Invalid{}
-		for _, p := range open {
-			waiting.Problems = append(waiting.Problems, fmt.Sprintf("the phrase %q of the brief waits for a decision", p.Text))
+func (o *opened) decode() error {
+	return errors.Join(json.Unmarshal(o.storedRecipients, &o.recipients), json.Unmarshal(o.storedItems, &o.toAccept))
+}
+
+// stillAsShown works out again what the campaign would send. When that is not
+// what the review showed, the error is Changed and says what is different.
+func stillAsShown(ctx context.Context, tx pgx.Tx, c campaignRow, o opened) (prepared, error) {
+	p, err := prepare(ctx, tx, c, o.asOf)
+	edited := !sameVersion(c.segment, o.versions.segment) || o.versions.sms != nil && !sameVersion(c.sms, o.versions.sms) || o.versions.email != nil && !sameVersion(c.email, o.versions.email)
+	if err != nil && !p.complete {
+		var wrong *Invalid
+		if edited && errors.As(err, &wrong) {
+			return p, &Changed{Edited: true, Left: []Person{}, Joined: []Person{}}
 		}
-		return people, nil, waiting
+		return p, err
 	}
-	if reading.Segment.Scope == segment.Filtered && reading.Segment.Rule == nil {
-		return people, nil, invalid("the campaign has no audience yet")
+	// Nobody is left, or a text has become too long for somebody. That is
+	// a difference like any other one, and is told like one.
+	if err != nil || p.fingerprint(c) != o.fingerprint {
+		return p, changed(ctx, tx, o.recipients, p.who(), edited)
 	}
-	// Checked again: what runs is never a rule that only the past accepted.
-	people, problems := segment.Check(reading.Segment)
-	if len(problems) > 0 {
-		return people, nil, invalid("the rule of the campaign is no longer one the rule language accepts: %s", problems[0])
-	}
-	return people, reading.Channels, nil
+	return p, nil
 }
 
-// text returns the current text of a channel. A text is stale when the rule is
-// another one than the rule it was written for. The channels of the campaign
-// are not part of that: a channel can be switched off and on again.
-func (c approvable) text(ctx context.Context, tx pgx.Tx, channel string) (content.Text, error) {
-	version := c.content[channel]
-	if version == nil {
-		return content.Text{}, invalid("the campaign has no %s text yet", channel)
+// acknowledge writes down what was accepted with the approval.
+func (o opened) acknowledge(ctx context.Context, tx pgx.Tx, p prepared, now time.Time) error {
+	accepted := o.toAccept
+	if p.reading.Segment.Scope == segment.Everyone {
+		accepted = append([]Item{{Kind: "everyone", Text: "Kampanya bütün müşterilere gider."}}, accepted...)
 	}
-	t := content.Text{Channel: channel}
-	var forThisRule bool
-	var status string
-	var subject *string
-	err := tx.QueryRow(ctx,
-		`select coalesce(w.rule = cur.rule and w.offer = cur.offer, false), t.status, t.subject, t.body
-		 from content_versions t
-		 join segment_versions w on w.id = t.segment_version_id
-		 join segment_versions cur on cur.id = $2
-		 where t.id = $1`, *version, *c.segmentVersion).
-		Scan(&forThisRule, &status, &subject, &t.Body)
+	encoded, err := json.Marshal(accepted)
 	if err != nil {
-		return content.Text{}, fmt.Errorf("read the %s text of campaign %d: %w", channel, c.id, err)
+		return fmt.Errorf("encode what was accepted: %w", err)
 	}
-	if !forThisRule || status != "ready" {
-		return content.Text{}, invalid("the %s text was not written for the current audience", channel)
-	}
-	if subject != nil {
-		t.Subject = *subject
-	}
-	return t, nil
+	_, err = tx.Exec(ctx, "update reviews set approved_at = $2, acknowledgements = $3 where id = $1", o.id, now, encoded)
+	return err
 }
 
 // written fills in, for a campaign that was approved before, how many rows
@@ -204,4 +157,77 @@ func written(ctx context.Context, tx pgx.Tx, id int64, channels map[string]Count
 		channels[channel] = Counts{Sending: n, SendingOnly: true}
 	}
 	return rows.Err()
+}
+
+// Changed says that what would be sent now is not what the review showed.
+// Nothing is sent then.
+type Changed struct {
+	// Left are the messages that were in the review and would not go out
+	// now, and Joined those that would and were not, each by who gets it: a
+	// customer with two channels can be there twice. Each list has the first
+	// twenty, and the number says how many there are.
+	Left, Joined           []Person
+	LeftCount, JoinedCount int
+	// Texts is how many people would get another text, on one channel or both.
+	Texts int
+	// Edited says that somebody changed the audience, the offer or a text.
+	Edited bool
+}
+
+func (e *Changed) Error() string {
+	return fmt.Sprintf("the campaign is not what the review showed: %d messages less, %d more, another text for %d people", e.LeftCount, e.JoinedCount, e.Texts)
+}
+
+// Person is somebody who gets a message, as a marketer sees them.
+type Person struct {
+	Customer int64  `json:"customer"`
+	Name     string `json:"name"`
+	Channel  string `json:"channel"`
+}
+
+// namesInAnError is how many messages an error names, by who gets them.
+const namesInAnError = 20
+
+// changed says how two lists of recipients differ.
+func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) error {
+	out := &Changed{Edited: edited}
+	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
+	was, is := map[string]who{}, map[string]who{}
+	texts := map[int64]bool{}
+	for _, w := range before {
+		was[key(w)] = w
+	}
+	for _, w := range now {
+		is[key(w)] = w
+		if old, there := was[key(w)]; there && old.Text != w.Text {
+			texts[w.Customer] = true
+		}
+	}
+	out.Texts = len(texts)
+	missing := func(from []who, in map[string]who) (some []Person, n int, err error) {
+		some = []Person{}
+		for _, w := range from {
+			if _, there := in[key(w)]; there {
+				continue
+			}
+			if n++; n > namesInAnError {
+				continue
+			}
+			p := Person{Customer: w.Customer, Channel: w.Channel}
+			// A customer who is not there any more has left without a name.
+			if err := tx.QueryRow(ctx, "select concat_ws(' ', first_name, last_name) from customers where id = $1", w.Customer).Scan(&p.Name); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, 0, fmt.Errorf("read the name of customer %d: %w", w.Customer, err)
+			}
+			some = append(some, p)
+		}
+		return some, n, nil
+	}
+	var err error
+	if out.Left, out.LeftCount, err = missing(before, is); err != nil {
+		return err
+	}
+	if out.Joined, out.JoinedCount, err = missing(now, was); err != nil {
+		return err
+	}
+	return out
 }

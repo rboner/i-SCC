@@ -172,7 +172,7 @@ func TestFromABriefToAnApprovedCampaign(t *testing.T) {
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
 	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
 
-	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	channels, _ := approval["channels"].(map[string]any)
 	sms, _ := channels["sms"].(map[string]any)
 	if approval["already"] != false || sms["matched"] != float64(2) || sms["sending"] != float64(2) {
@@ -193,7 +193,7 @@ func TestFromABriefToAnApprovedCampaign(t *testing.T) {
 		t.Errorf("the campaign after its approval: %v", sending)
 	}
 	// Approved: nothing of it changes any more.
-	b.expect("a rule for an approved campaign", "PUT", "/api/campaigns/1/segment", rule, http.StatusConflict)
+	b.code(b.expect("a rule for an approved campaign", "PUT", "/api/campaigns/1/segment", rule, http.StatusConflict), "approved")
 	b.expect("a text for an approved campaign", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusConflict)
 	if said := b.log.String(); said != "" {
 		t.Errorf("requests without a fault of the server were logged: %q", said)
@@ -228,11 +228,16 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 		{"an offer that holds a NUL", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"], "offer": {"discount": "", "code": "A\u0000", "ends": ""}}`, http.StatusUnprocessableEntity},
 		{"a rule without a channel", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": []}`, http.StatusUnprocessableEntity},
 		{"a text before there is an audience", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusUnprocessableEntity},
-		{"an approval before there is an audience", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity},
+		{"a review before there is an audience", "POST", "/api/campaigns/1/review", `{}`, http.StatusUnprocessableEntity},
 		{"a way the path does not have", "DELETE", "/api/campaigns/1", ``, http.StatusMethodNotAllowed},
 		{"a path that is none", "GET", "/api/customers", ``, http.StatusNotFound},
 	} {
 		answer := b.expect(c.what, c.method, c.path, c.body, c.status)
+		// The router itself answers for a path or a method that is none.
+		code := map[int]string{http.StatusBadRequest: "unreadable", http.StatusNotFound: "not_found", http.StatusUnprocessableEntity: "invalid"}[c.status]
+		if answer != nil && answer["code"] != code {
+			t.Errorf("%s: the code is %v, want %q: %v", c.what, answer["code"], code, answer)
+		}
 		if c.status == http.StatusUnprocessableEntity {
 			if problems, _ := answer["problems"].([]any); len(problems) == 0 {
 				t.Errorf("%s: the answer does not say what is wrong: %v", c.what, answer)
@@ -243,11 +248,11 @@ func TestWhatTheAPIRefuses(t *testing.T) {
 	// Every customer, and an audience that nobody is in.
 	b.expect("everyone", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"]}`, http.StatusOK)
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
-	b.expect("every customer, without the word for it", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity)
+	b.code(b.expect("every customer, without the word for it", "POST", "/api/campaigns/1/review", `{}`, http.StatusUnprocessableEntity), "everyone")
 	if _, err := b.db.Exec(context.Background(), "update channel_consents set allowed = false"); err != nil {
 		t.Fatal(err)
 	}
-	b.expect("nobody to write to", "POST", "/api/campaigns/1/approve", `{"everyone": true}`, http.StatusUnprocessableEntity)
+	b.code(b.expect("nobody to write to", "POST", "/api/campaigns/1/review", `{"everyone": true}`, http.StatusUnprocessableEntity), "nobody")
 
 	var left int
 	if err := b.db.QueryRow(context.Background(), "select (select count(*) from campaigns) - 1 + (select count(*) from deliveries) + (select count(*) from outbox)").Scan(&left); err != nil {
@@ -279,7 +284,7 @@ func TestARequestFromAnotherSiteIsRefused(t *testing.T) {
 		{"a rule", "PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms"]}`, []string{"Sec-Fetch-Site", "cross-site"}},
 	} {
 		status, answer := b.call(c.method, c.path, c.body, c.headers...)
-		if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" {
+		if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" || answer["code"] != "other_site" {
 			t.Errorf("%s from another site: status %d with %v, want 403 and a word about it", c.what, status, answer)
 		}
 	}
@@ -302,7 +307,7 @@ func TestARequestFromAnotherSiteIsRefused(t *testing.T) {
 	if status, _ := b.call("POST", "/api/campaigns", `{"brief": "a second"}`, "Origin", b.url); status != http.StatusCreated {
 		t.Errorf("a new campaign from the address of the API itself: status %d, want 201", status)
 	}
-	if status, _ := b.call("POST", "/api/campaigns/1/approve", `{}`, "Sec-Fetch-Site", "same-origin"); status != http.StatusOK {
+	if status, _ := b.call("POST", "/api/campaigns/1/approve", b.reviewed(`{}`), "Sec-Fetch-Site", "same-origin"); status != http.StatusOK {
 		t.Errorf("an approval from the address of the API itself: status %d, want 200", status)
 	}
 }
@@ -322,7 +327,7 @@ func TestARequestSentToAnotherNameIsRefused(t *testing.T) {
 			{"a path that is none", "GET", "/", ``},
 		} {
 			status, answer := b.call(c.method, c.path, c.body, "Host", host, "Origin", "http://"+host)
-			if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" {
+			if told, _ := answer["error"].(string); status != http.StatusForbidden || told == "" || answer["code"] != "other_name" {
 				t.Errorf("%s, sent to %s: status %d with %v, want 403 and a word about it", c.what, host, status, answer)
 			}
 		}
@@ -378,6 +383,7 @@ func TestAFaultOfTheServerIsLoggedAndNotTold(t *testing.T) {
 	if told, _ := answer["error"].(string); strings.Contains(told, "campaigns") || told == "" {
 		t.Errorf("the answer tells the caller about the inside: %v", answer)
 	}
+	b.code(answer, "failed")
 	if said := b.log.String(); !strings.Contains(said, "campaigns") || !strings.Contains(said, "/api/campaigns") {
 		t.Errorf("the log does not say what failed: %q", said)
 	}
@@ -402,6 +408,7 @@ func TestHealthAndReadiness(t *testing.T) {
 	if told, _ := answer["error"].(string); !strings.Contains(told, "the broker") {
 		t.Errorf("the answer does not say what is missing: %v", answer)
 	}
+	b.code(answer, "not_ready")
 	b.expect("up, although not ready", "GET", "/healthz", "", http.StatusOK)
 }
 
@@ -424,12 +431,12 @@ func TestFromABriefThatIsRead(t *testing.T) {
 	}
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
 	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
-	refused := b.expect("an approval with an open phrase", "POST", "/api/campaigns/1/approve", `{}`, http.StatusUnprocessableEntity)
+	refused := b.expect("a review with an open phrase", "POST", "/api/campaigns/1/review", `{}`, http.StatusUnprocessableEntity)
 	if problems, _ := refused["problems"].([]any); len(problems) != 1 || !strings.Contains(problems[0].(string), "podcast") {
 		t.Errorf("the refusal: %v", refused)
 	}
-	b.expect("a decision about an old version", "POST", "/api/campaigns/1/phrases/1/drop", `{"version": 1}`, http.StatusConflict)
-	b.expect("a decision about a phrase that is mapped", "POST", "/api/campaigns/1/phrases/0/drop", `{"version": 3}`, http.StatusUnprocessableEntity)
+	b.code(b.expect("a decision about an old version", "POST", "/api/campaigns/1/phrases/1/drop", `{"version": 1}`, http.StatusConflict), "moved")
+	b.code(b.expect("a decision about a phrase that is mapped", "POST", "/api/campaigns/1/phrases/0/drop", `{"version": 3}`, http.StatusUnprocessableEntity), "invalid")
 	b.expect("a decision about no phrase", "POST", "/api/campaigns/1/phrases/one/drop", `{"version": 3}`, http.StatusNotFound)
 	without := b.expect("without the phrase", "POST", "/api/campaigns/1/phrases/1/drop", `{"version": 3}`, http.StatusOK)
 	if without["version"] != float64(4) || !strings.Contains(without["rule"].(string), "İstanbul") {
@@ -441,7 +448,7 @@ func TestFromABriefThatIsRead(t *testing.T) {
 	if status["version"] != float64(4) || offer["code"] != "SES10" {
 		t.Errorf("the campaign: %v", status)
 	}
-	b.expect("the approval", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	if said := b.log.String(); said != "" {
 		t.Errorf("requests without a fault were logged: %q", said)
 	}
@@ -452,6 +459,7 @@ func TestABriefIsWrittenAnew(t *testing.T) {
 	b := start(t)
 	b.expect("a campaign", "POST", "/api/campaigns", `{"brief": "mock:mesgul"}`, http.StatusCreated)
 	answer := b.expect("a model with no room", "POST", "/api/campaigns/1/audience", `{}`, http.StatusBadGateway)
+	b.code(answer, "no_answer")
 	if told, _ := answer["error"].(string); !strings.Contains(told, "Claude") || strings.Contains(told, "529") {
 		t.Errorf("the caller is told %v", answer)
 	}

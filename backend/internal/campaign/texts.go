@@ -47,14 +47,17 @@ type ChannelTexts struct {
 
 // TextView is a text as a person sees it.
 type TextView struct {
-	Channel string    `json:"channel"`
-	Version int64     `json:"version"`
-	Status  string    `json:"status"`
-	Origin  string    `json:"origin"`
-	Subject string    `json:"subject"`
-	Body    string    `json:"body"`
-	Current bool      `json:"current"`
-	MadeAt  time.Time `json:"made_at"`
+	Channel string `json:"channel"`
+	Version int64  `json:"version"`
+	Status  string `json:"status"`
+	Origin  string `json:"origin"`
+	Subject string `json:"subject"`
+	Body    string `json:"body"`
+	Current bool   `json:"current"`
+	// Stale says that it was written for another rule or another offer. It
+	// can be sent all the same, and the review says so.
+	Stale  bool      `json:"stale"`
+	MadeAt time.Time `json:"made_at"`
 	// Problems are what stops a text that failed, and Warnings what it says
 	// otherwise than the offer.
 	Problems []content.Problem `json:"problems"`

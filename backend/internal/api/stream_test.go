@@ -99,7 +99,7 @@ func TestATextIsStreamed(t *testing.T) {
 			t.Errorf("%s: shown %q and %q, last %v", channel, shown(events, "subject"), shown(events, "body"), last)
 		}
 	}
-	b.expect("the approval", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
 	if said := b.log.String(); said != "" {
 		t.Errorf("logged: %q", said)
 	}
@@ -141,6 +141,7 @@ func TestAPageThatIsClosedDoesNotStopTheText(t *testing.T) {
 	if len(events) != 1 || events[0].kind != "delta" {
 		t.Fatalf("the first event: %v", events)
 	}
+	b.code(b.expect("a second text at the same time", "POST", "/api/campaigns/1/content/sms/generate", "", http.StatusConflict), "writing")
 	if status, _ := b.listen(context.Background(), "/api/campaigns/1/content/sms/generate", never); status != http.StatusConflict {
 		t.Errorf("a second text while the first is written: status %d, want 409", status)
 	}

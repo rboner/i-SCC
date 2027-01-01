@@ -123,7 +123,7 @@ func TestALateAnswerDoesNotTakeThePlaceOfAPerson(t *testing.T) {
 	texts(t, conn, id)
 	r := halfKnown(t)
 	r.first = func() {
-		if _, err := campaign.Approve(ctx, other, id, false, now); err != nil {
+		if _, err := approve(ctx, other, id, false, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -162,7 +162,7 @@ func TestAnotherBrief(t *testing.T) {
 	if n := count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is null and current_email_content_version_id is null", id); n != 1 {
 		t.Error("the texts of the old brief are still the campaign's")
 	}
-	if _, err := campaign.Approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "no audience") {
+	if _, err := approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "no audience") {
 		t.Errorf("an approval without an audience for the new brief: %v", err)
 	}
 	if err := campaign.SetBrief(ctx, conn, 999, "x"); !errors.Is(err, campaign.ErrNotFound) {
@@ -174,14 +174,14 @@ func TestAnotherBrief(t *testing.T) {
 	if _, err := conn.Exec(ctx, "update campaigns set brief = 'changed behind its back' where id = $1", id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "another brief") {
+	if _, err := approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "another brief") {
 		t.Errorf("an audience of another brief: %v", err)
 	}
 	if err := campaign.SetBrief(ctx, conn, id, "a brief"); err != nil {
 		t.Fatal(err)
 	}
 	approved := ready(t, conn)
-	if _, err := campaign.Approve(ctx, conn, approved, false, now); err != nil {
+	if _, err := approve(ctx, conn, approved, false, now); err != nil {
 		t.Fatal(err)
 	}
 	if err := campaign.SetBrief(ctx, conn, approved, "x"); !errors.Is(err, campaign.ErrApproved) {

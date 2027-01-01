@@ -48,6 +48,9 @@ type Reading struct {
 type View struct {
 	// Rule is the rule in words.
 	Rule string `json:"rule"`
+	// Conditions has each condition in words, by its id: what a phrase of
+	// the brief became.
+	Conditions map[string]string `json:"conditions"`
 	// Segment is the rule itself.
 	Segment  segment.Segment    `json:"segment"`
 	Channels []string           `json:"channels"`
@@ -63,7 +66,7 @@ type Phrase struct {
 }
 
 func view(r audience.Reading, now time.Time) View {
-	v := View{Segment: r.Segment, Channels: r.Channels, Offer: r.Offer, Warnings: r.Warnings, Phrases: []Phrase{}}
+	v := View{Segment: r.Segment, Channels: r.Channels, Offer: r.Offer, Warnings: r.Warnings, Phrases: []Phrase{}, Conditions: map[string]string{}}
 	// An empty list is one, and not null, also when there was no answer.
 	if v.Channels == nil {
 		v.Channels = []string{}
@@ -76,6 +79,13 @@ func view(r audience.Reading, now time.Time) View {
 	}
 	if r.Segment.Scope == segment.Everyone || r.Segment.Rule != nil {
 		v.Rule = segment.Sentence(r.Segment, now)
+	}
+	if r.Segment.Scope == segment.Everyone {
+		v.Conditions[audience.EveryoneID] = v.Rule
+	} else if r.Segment.Rule != nil {
+		for _, c := range r.Segment.Rule.Conditions {
+			v.Conditions[c.ID] = segment.ConditionSentence(c, now)
+		}
 	}
 	return v
 }

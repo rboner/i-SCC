@@ -85,22 +85,10 @@ func decodeVersion(r *audience.Reading, rule, criteria, offer, warnings []byte) 
 // writeVersion writes an audience as a new version, and makes it the
 // campaign's when current is set. by is the model that wrote it, or nil for
 // a person.
-//
-// A text belongs to the rule and the offer it was written for: when one of
-// them is another one than before, the texts are no longer the campaign's.
-// When only the channels, a warning or a decision about a phrase change,
-// they stay.
 func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r audience.Reading, by *Asker, current bool) (version int64, err error) {
 	parts, err := encodeVersion(r)
 	if err != nil {
 		return 0, err
-	}
-	var same bool
-	err = tx.QueryRow(ctx,
-		`select exists (select 1 from campaigns c join segment_versions s on s.id = c.current_segment_version_id
-		                where c.id = $1 and s.rule is not distinct from $2::jsonb and s.offer = $3::jsonb)`, id, parts.rule, parts.offer).Scan(&same)
-	if err != nil {
-		return 0, fmt.Errorf("compare the audience of campaign %d with the one before: %w", id, err)
 	}
 	origin := "human"
 	var model, effort, prompt *string
@@ -119,12 +107,9 @@ func writeVersion(ctx context.Context, tx pgx.Tx, id int64, briefHash string, r 
 	if !current {
 		return version, nil
 	}
-	_, err = tx.Exec(ctx,
-		`update campaigns set current_segment_version_id = $2,
-		        current_sms_content_version_id = case when $3 then current_sms_content_version_id end,
-		        current_email_content_version_id = case when $3 then current_email_content_version_id end
-		 where id = $1`, id, version, same)
-	if err != nil {
+	// The texts stay the campaign's, also when they were written for another
+	// rule: they are stale then, and the review asks about them.
+	if _, err := tx.Exec(ctx, "update campaigns set current_segment_version_id = $2 where id = $1", id, version); err != nil {
 		return 0, fmt.Errorf("make the audience the current one of campaign %d: %w", id, err)
 	}
 	return version, nil

@@ -15,7 +15,7 @@ func TestACampaignIsReadAtOneMoment(t *testing.T) {
 	conn := open(t)
 	id := ready(t, conn)
 	reader := &between{Conn: conn, then: func() {
-		if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+		if _, err := approve(ctx, conn, id, false, now); err != nil {
 			t.Fatal(err)
 		}
 	}}

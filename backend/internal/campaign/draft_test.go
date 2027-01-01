@@ -131,7 +131,7 @@ func TestSwitchingAChannelKeepsTheTexts(t *testing.T) {
 	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1", id); n != 3 {
 		t.Errorf("the campaign has %d versions of its rule, want one for each change of its channels", n)
 	}
-	approval, err := campaign.Approve(ctx, conn, id, false, now)
+	approval, err := approve(ctx, conn, id, false, now)
 	if err != nil || approval.Channels[broker.SMS].Sending != 3 || approval.Channels[broker.Email].Sending != 3 {
 		t.Fatalf("a campaign whose channel was switched off and on: %+v, %v, want three messages on each channel", approval, err)
 	}
@@ -144,7 +144,7 @@ func TestSwitchingAChannelKeepsTheTexts(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, off, in(here), []string{broker.Email}, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	approval, err = campaign.Approve(ctx, conn, off, false, now)
+	approval, err = approve(ctx, conn, off, false, now)
 	if err != nil || len(approval.Channels) != 1 || approval.Channels[broker.Email].Sending != 3 {
 		t.Fatalf("a campaign whose SMS was switched off: %+v, %v, want three e-mails and nothing else", approval, err)
 	}
@@ -158,7 +158,7 @@ func TestAnApprovedCampaignCannotBeChanged(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := ready(t, conn)
-	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+	if _, err := approve(ctx, conn, id, false, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(elsewhere), both, nil, now); !errors.Is(err, campaign.ErrApproved) {

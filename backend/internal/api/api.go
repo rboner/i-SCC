@@ -17,6 +17,8 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
+	"github.com/rboner/i-SCC/backend/internal/catalog"
+	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/metrics"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -62,7 +64,9 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	s := &Server{db: db, by: by, ready: ready, log: log, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/campaigns", s.create)
+	mux.HandleFunc("GET /api/campaigns", s.list)
 	mux.HandleFunc("GET /api/campaigns/{id}", s.read)
+	mux.HandleFunc("GET /api/campaigns/{id}/reach", s.reach)
 	mux.HandleFunc("GET /api/campaigns/{id}/progress", s.progress)
 	mux.HandleFunc("PUT /api/campaigns/{id}/brief", s.brief)
 	mux.HandleFunc("POST /api/campaigns/{id}/audience", s.audience)
@@ -70,8 +74,10 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	mux.HandleFunc("PUT /api/campaigns/{id}/segment", s.segment)
 	mux.HandleFunc("PUT /api/campaigns/{id}/content/{channel}", s.content)
 	mux.HandleFunc("POST /api/campaigns/{id}/content/{channel}/generate", s.generate)
+	mux.HandleFunc("POST /api/campaigns/{id}/review", s.review)
 	mux.HandleFunc("POST /api/campaigns/{id}/approve", s.approve)
 	mux.HandleFunc("GET /api/mode", func(w http.ResponseWriter, _ *http.Request) { answer(w, http.StatusOK, s.by.Mode) })
+	mux.HandleFunc("GET /api/catalog", s.catalog)
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("GET /metrics", s.metrics)
@@ -84,7 +90,7 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 	// request that only reads.
 	guard := http.NewCrossOriginProtection()
 	guard.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		answer(w, http.StatusForbidden, map[string]string{"error": "a request that a page of another site sends is not taken"})
+		refuse(w, http.StatusForbidden, "other_site", "a request that a page of another site sends is not taken")
 	}))
 	guarded := guard.Handler(mux)
 
@@ -104,7 +110,7 @@ func New(db DB, by Models, ready func(context.Context) error, log *slog.Logger, 
 		// process, under whatever name it knows it by, and tell nothing
 		// about a campaign or a customer.
 		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && r.URL.Path != "/metrics" && !served[hostname(r.Host)] {
-			answer(w, http.StatusForbidden, map[string]string{"error": "the API is not served under the name this request was sent to"})
+			refuse(w, http.StatusForbidden, "other_name", "the API is not served under the name this request was sent to")
 			return
 		}
 		guarded.ServeHTTP(w, r)
@@ -225,7 +231,7 @@ func (s *Server) dropPhrase(w http.ResponseWriter, r *http.Request) {
 	}
 	index, err := strconv.Atoi(r.PathValue("index"))
 	if err != nil {
-		answer(w, http.StatusNotFound, map[string]string{"error": "there is no such phrase"})
+		refuse(w, http.StatusNotFound, "not_found", "there is no such phrase")
 		return
 	}
 	var request struct {
@@ -288,7 +294,9 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, map[string]int64{"version": version})
 }
 
-func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
+// review works out what the campaign would send now, and keeps it for the
+// approval.
+func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.id(w, r)
 	if !ok {
 		return
@@ -300,12 +308,71 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	if !s.decode(w, r, &request) {
 		return
 	}
-	approval, err := campaign.Approve(r.Context(), s.db, id, request.Everyone, s.now())
+	review, err := campaign.OpenReview(r.Context(), s.db, id, request.Everyone, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusCreated, review)
+}
+
+// reach counts the people of the audience as it is.
+func (s *Server) reach(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	reach, err := campaign.ReadReach(r.Context(), s.db, id, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, reach)
+}
+
+func (s *Server) list(w http.ResponseWriter, r *http.Request) {
+	all, err := campaign.List(r.Context(), s.db)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	answer(w, http.StatusOK, map[string]any{"campaigns": all})
+}
+
+func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.id(w, r)
+	if !ok {
+		return
+	}
+	var request struct {
+		// Review is the one that the marketer has seen.
+		Review int64 `json:"review"`
+		// Accepted says that they accept everything it lists.
+		Accepted bool `json:"accepted"`
+	}
+	if !s.decode(w, r, &request) {
+		return
+	}
+	approval, err := campaign.Approve(r.Context(), s.db, id, request.Review, request.Accepted, s.now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	answer(w, http.StatusOK, approval)
+}
+
+// catalog tells a page what it can offer: the values of an attribute, the
+// highest numbers of a rule, and what a text is measured by. What the server says about a text is what
+// counts; a page only counts along.
+func (s *Server) catalog(w http.ResponseWriter, _ *http.Request) {
+	values := map[string][]string{}
+	for _, field := range catalog.Fields() {
+		values[field] = catalog.Values(field)
+	}
+	answer(w, http.StatusOK, map[string]any{"values": values, "most": map[string]int{
+		"age": segment.MaxAge, "within_days": segment.MaxWindowDays, "min_count": segment.MaxCount,
+	}, "text": map[string]any{
+		"sms": content.MaxSMS, "subject": content.MaxSubject, "first_name": content.FirstName, "neutral": content.Neutral, "opt_out": content.OptOut, "store": content.Store}})
 }
 
 // healthz says that the process is up, and nothing more.
@@ -319,7 +386,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if err := s.ready(ctx); err != nil {
-		answer(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		refuse(w, http.StatusServiceUnavailable, "not_ready", err.Error())
 		return
 	}
 	answer(w, http.StatusOK, map[string]string{"status": "ready"})
@@ -330,7 +397,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) id(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		answer(w, http.StatusNotFound, map[string]string{"error": campaign.ErrNotFound.Error()})
+		refuse(w, http.StatusNotFound, "not_found", campaign.ErrNotFound.Error())
 		return 0, false
 	}
 	return id, true
@@ -343,13 +410,13 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBody))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(v); err != nil {
-		answer(w, http.StatusBadRequest, map[string]string{"error": "the body of the request cannot be read: " + err.Error()})
+		refuse(w, http.StatusBadRequest, "unreadable", "the body of the request cannot be read: "+err.Error())
 		return false
 	}
 	// Only the end of the body may follow. More says nothing about that: it
 	// is false before a brace or a bracket too, and when reading fails.
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		answer(w, http.StatusBadRequest, map[string]string{"error": "the body of the request holds more than one JSON value"})
+		refuse(w, http.StatusBadRequest, "unreadable", "the body of the request holds more than one JSON value")
 		return false
 	}
 	return true
@@ -357,31 +424,58 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // fail answers with the status of an error. What the caller can do something
 // about is said in words; anything else is logged, and the caller is told
-// only that it failed.
+// only that it failed. The code is for a page, which has its own words for
+// each of them, in the language of the person who reads it.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *campaign.Invalid
 	var noAnswer *campaign.NoAnswer
+	var changed *campaign.Changed
+	conflict := func(code string) {
+		refuse(w, http.StatusConflict, code, err.Error())
+	}
+	notYet := func(code string) {
+		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "code": code, "problems": []string{err.Error()}})
+	}
 	switch {
+	case errors.As(err, &changed):
+		answer(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed", "changed": map[string]any{
+			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited}})
 	case errors.As(err, &invalid):
-		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "problems": invalid.Problems})
+		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "code": "invalid", "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
-		answer(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrApproved), errors.Is(err, campaign.ErrMoved), errors.Is(err, campaign.ErrWriting):
-		answer(w, http.StatusConflict, map[string]string{"error": err.Error()})
-	case errors.Is(err, campaign.ErrEmpty), errors.Is(err, campaign.ErrEveryone):
-		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the campaign cannot be approved as it is", "problems": []string{err.Error()}})
+		refuse(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, campaign.ErrApproved):
+		conflict("approved")
+	case errors.Is(err, campaign.ErrMoved):
+		conflict("moved")
+	case errors.Is(err, campaign.ErrWriting):
+		conflict("writing")
+	case errors.Is(err, campaign.ErrReviewOver):
+		conflict("review_over")
+	case errors.Is(err, campaign.ErrEmpty):
+		notYet("nobody")
+	case errors.Is(err, campaign.ErrEveryone):
+		notYet("everyone")
+	case errors.Is(err, campaign.ErrNotAccepted):
+		notYet("not_accepted")
 	case r.Context().Err() != nil:
 		// The caller went away, or the server is stopping, and what was
 		// under way was given up. That is no fault, and nobody reads the answer.
 		s.log.Info("a request was given up", "method", r.Method, "path", r.URL.Path, "error", r.Context().Err())
-		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the request was given up"})
+		refuse(w, http.StatusServiceUnavailable, "given_up", "the request was given up")
 	case errors.As(err, &noAnswer):
 		s.log.Error("Claude did not answer", "method", r.Method, "path", r.URL.Path, "error", err)
-		answer(w, http.StatusBadGateway, map[string]string{"error": "Claude did not answer; try again in a moment"})
+		refuse(w, http.StatusBadGateway, "no_answer", "Claude did not answer; try again in a moment")
 	default:
 		s.log.Error("a request failed", "method", r.Method, "path", r.URL.Path, "error", err)
-		answer(w, http.StatusInternalServerError, map[string]string{"error": "the request failed; the log of the server says why"})
+		refuse(w, http.StatusInternalServerError, "failed", "the request failed; the log of the server says why")
 	}
+}
+
+// refuse answers with an error: a sentence for a person, and one word for a
+// page or a program to go by.
+func refuse(w http.ResponseWriter, status int, code, sentence string) {
+	answer(w, status, map[string]string{"error": sentence, "code": code})
 }
 
 func answer(w http.ResponseWriter, status int, body any) {

@@ -34,8 +34,9 @@ var (
 	ErrApproved = errors.New("the campaign is approved, and nothing of it can be changed")
 	// ErrEmpty: nobody would get a message.
 	ErrEmpty = errors.New("nobody would get a message: a campaign without a recipient cannot be approved")
-	// ErrEveryone: the audience is every customer, and the approval did not say so.
-	ErrEveryone = errors.New("the audience is every customer: the approval has to say that this is meant")
+	// ErrEveryone: the audience is every customer, and the request for the
+	// review did not say so.
+	ErrEveryone = errors.New("the audience is every customer: the request for the review has to say that this is meant, with \"everyone\": true")
 )
 
 // Invalid is a request that cannot be taken as it is, with what is wrong

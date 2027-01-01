@@ -22,7 +22,7 @@ func TestAnApprovalWritesWhoGetsWhat(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := ready(t, conn)
-	approval, err := campaign.Approve(ctx, conn, id, false, now)
+	approval, err := approve(ctx, conn, id, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestAnApprovalRunsTheRuleAsOfItsMoment(t *testing.T) {
 		t.Fatalf("the rule of a draft is told the same a week later, so it names no date: %q", draft.Rule)
 	}
 
-	approval, err := campaign.Approve(ctx, conn, id, false, then)
+	approval, err := approve(ctx, conn, id, false, then)
 	if err != nil || approval.Channels[broker.SMS] != (campaign.Counts{Matched: 1, Sending: 1}) {
 		t.Fatalf("the approval: %+v, %v, want the one customer with a visit in the thirty days before it", approval, err)
 	}
@@ -152,10 +152,10 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := ready(t, conn)
-	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+	if _, err := approve(ctx, conn, id, false, now); err != nil {
 		t.Fatal(err)
 	}
-	again, err := campaign.Approve(ctx, conn, id, false, now.Add(time.Hour))
+	again, err := approve(ctx, conn, id, false, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,11 +189,11 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if _, err := conn.Exec(ctx, "update channel_consents set allowed = false where channel = 'email'"); err != nil {
 		t.Fatal(err)
 	}
-	first, err := campaign.Approve(ctx, conn, quiet, false, now)
+	first, err := approve(ctx, conn, quiet, false, now)
 	if err != nil || first.Channels[broker.Email] != (campaign.Counts{Matched: 2, NoConsent: 2}) || first.Channels[broker.SMS].Sending != 2 {
 		t.Fatalf("an approval that writes to one channel of two: %+v, %v", first, err)
 	}
-	again, err = campaign.Approve(ctx, conn, quiet, false, now)
+	again, err = approve(ctx, conn, quiet, false, now)
 	if err != nil || len(again.Channels) != 2 || again.Channels[broker.Email] != (campaign.Counts{SendingOnly: true}) || again.Channels[broker.SMS] != (campaign.Counts{Sending: 2, SendingOnly: true}) {
 		t.Errorf("the second approval of it: %+v, %v, want two messages by SMS and none by e-mail", again, err)
 	}
@@ -214,6 +214,7 @@ func TestTwoApprovalsAtTheSameMoment(t *testing.T) {
 	ctx := context.Background()
 	conn, database := openAt(t)
 	id := ready(t, conn)
+	shown := review(t, conn, id).ID
 
 	release := held(t, conn, id)
 	type result struct {
@@ -224,7 +225,7 @@ func TestTwoApprovalsAtTheSameMoment(t *testing.T) {
 	for range 2 {
 		other := testdb.Connect(t, database)
 		go func() {
-			approval, err := campaign.Approve(ctx, other, id, false, now)
+			approval, err := campaign.Approve(ctx, other, id, shown, true, now)
 			results <- result{approval, err}
 		}()
 	}
@@ -258,12 +259,13 @@ func TestAChangeDuringAnApprovalIsRefused(t *testing.T) {
 	ctx := context.Background()
 	conn, database := openAt(t)
 	id := ready(t, conn)
+	shown := review(t, conn, id).ID
 
 	release := held(t, conn, id)
 	approved := make(chan error, 1)
 	approving := testdb.Connect(t, database)
 	go func() {
-		_, err := campaign.Approve(ctx, approving, id, false, now)
+		_, err := campaign.Approve(ctx, approving, id, shown, true, now)
 		approved <- err
 	}()
 	// The approval is first in the line for the campaign.
@@ -302,7 +304,7 @@ func TestAChangeDuringAnApprovalIsRefused(t *testing.T) {
 func TestAnApprovalNeedsAnAudienceAndTexts(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	if _, err := campaign.Approve(ctx, conn, 999, false, now); !errors.Is(err, campaign.ErrNotFound) {
+	if _, err := approve(ctx, conn, 999, false, now); !errors.Is(err, campaign.ErrNotFound) {
 		t.Errorf("a campaign that does not exist: %v", err)
 	}
 
@@ -310,7 +312,7 @@ func TestAnApprovalNeedsAnAudienceAndTexts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, bare, false, now); !wrong(err) {
+	if _, err := approve(ctx, conn, bare, false, now); !wrong(err) {
 		t.Errorf("a campaign without an audience: %v", err)
 	}
 	if _, _, err := campaign.SetSegment(ctx, conn, bare, in(here), both, nil, now); err != nil {
@@ -321,70 +323,15 @@ func TestAnApprovalNeedsAnAudienceAndTexts(t *testing.T) {
 	// a Go map is not even: of two entries, the one written first comes first
 	// seven times in eight, and thirty tries can all look right by chance.
 	for range 200 {
-		if _, err := campaign.Approve(ctx, conn, bare, false, now); !wrong(err) || !strings.Contains(err.Error(), "sms") {
+		if _, err := approve(ctx, conn, bare, false, now); !wrong(err) || !strings.Contains(err.Error(), "sms") {
 			t.Fatalf("a campaign without its texts: %v, want the word that the SMS text is missing", err)
 		}
 	}
 	if _, err := campaign.SetContent(ctx, conn, bare, broker.SMS, "", "hello", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, bare, false, now); !wrong(err) || !strings.Contains(err.Error(), "email") {
+	if _, err := approve(ctx, conn, bare, false, now); !wrong(err) || !strings.Contains(err.Error(), "email") {
 		t.Errorf("a campaign without its e-mail text: %v", err)
-	}
-	nothingWritten(t, conn)
-}
-
-// A text belongs to the audience it was written for: a new rule takes the texts
-// of the old one away.
-func TestAnApprovalRefusesTheTextsOfAnotherAudience(t *testing.T) {
-	ctx := context.Background()
-	conn := open(t)
-	stale := ready(t, conn)
-	var oldSMS, oldMail int64
-	if err := conn.QueryRow(ctx, "select current_sms_content_version_id, current_email_content_version_id from campaigns where id = $1", stale).Scan(&oldSMS, &oldMail); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := campaign.SetSegment(ctx, conn, stale, in(elsewhere), both, nil, now); err != nil {
-		t.Fatal(err)
-	}
-	if n := count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is null and current_email_content_version_id is null", stale); n != 1 {
-		t.Error("a new rule left the texts of the old one with the campaign")
-	}
-	if _, err := campaign.Approve(ctx, conn, stale, false, now); !wrong(err) {
-		t.Errorf("a campaign whose texts were written for another audience: %v", err)
-	}
-	// The approval looks for itself: also when the old texts are put back by
-	// some other way, they are not sent to the new audience.
-	if _, err := conn.Exec(ctx, "update campaigns set current_sms_content_version_id = $2, current_email_content_version_id = $3 where id = $1", stale, oldSMS, oldMail); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := campaign.Approve(ctx, conn, stale, false, now); !wrong(err) || !strings.Contains(err.Error(), "not written for the current audience") {
-		t.Errorf("old texts that were put back: %v", err)
-	}
-	nothingWritten(t, conn)
-}
-
-// The rule is the same one, and the text still is not for this campaign: it was
-// written for another offer, or it is not finished. The API writes neither yet.
-func TestAnApprovalRefusesATextThatDoesNotFit(t *testing.T) {
-	ctx := context.Background()
-	conn := open(t)
-	for what, change := range map[string]string{
-		"another offer": `update segment_versions set offer = '{"code": "YAZ20"}' where id = (select current_segment_version_id from campaigns where id = $1)`,
-		"no text yet":   `update content_versions set status = 'generating' where id = (select current_sms_content_version_id from campaigns where id = $1)`,
-	} {
-		id := ready(t, conn)
-		// A version of its own for the audience, with the same rule: the texts
-		// stay, and belong to the one before.
-		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := conn.Exec(ctx, change, id); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := campaign.Approve(ctx, conn, id, false, now); !wrong(err) || !strings.Contains(err.Error(), "not written for the current audience") {
-			t.Errorf("%s: %v", what, err)
-		}
 	}
 	nothingWritten(t, conn)
 }
@@ -398,13 +345,16 @@ func TestAnApprovalChecksTheStoredRuleAgain(t *testing.T) {
 	if _, err := conn.Exec(ctx, `update segment_versions set rule = replace(rule::text, $2, 'Atlantis')::jsonb where campaign_id = $1`, gone, here); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, gone, false, now); !wrong(err) || !strings.Contains(err.Error(), "no longer") {
+	if _, err := approve(ctx, conn, gone, false, now); !wrong(err) || !strings.Contains(err.Error(), "no longer") {
 		t.Errorf("a stored rule with a value the catalogue does not have: %v", err)
 	}
 	// Reading it says the same, and does not give "no rule" for a rule that
 	// cannot be told.
-	if status, err := campaign.Read(ctx, conn, gone, now); err != nil || status.Rule != "" || !strings.Contains(status.RuleProblem, "Atlantis") {
+	if status, err := campaign.Read(ctx, conn, gone, now); err != nil || status.Rule != "" || len(status.Audience.Conditions) != 0 || !strings.Contains(status.RuleProblem, "Atlantis") {
 		t.Errorf("reading a campaign with such a rule: %+v, %v, want the word about the value", status, err)
+	}
+	if _, err := campaign.ReadReach(ctx, conn, gone, now); !wrong(err) || !strings.Contains(err.Error(), "no longer") {
+		t.Errorf("counting the people of such a rule: %v", err)
 	}
 	good := ready(t, conn)
 	if status, err := campaign.Read(ctx, conn, good, now); err != nil || status.Rule == "" || status.RuleProblem != "" {
@@ -416,8 +366,34 @@ func TestAnApprovalChecksTheStoredRuleAgain(t *testing.T) {
 	if _, err := conn.Exec(ctx, "update segment_versions set rule = null where campaign_id = $1", none); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, none, false, now); !wrong(err) || !strings.Contains(err.Error(), "no audience") {
+	if _, err := approve(ctx, conn, none, false, now); !wrong(err) || !strings.Contains(err.Error(), "no audience") {
 		t.Errorf("a campaign whose audience has no rule: %v", err)
+	}
+	// A text that failed is never the current one. Should it be, it is not sent
+	// as an empty one.
+	unfinished := ready(t, conn)
+	if _, err := conn.Exec(ctx, "update content_versions set status = 'failed' where id = (select current_sms_content_version_id from campaigns where id = $1)", unfinished); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, unfinished, false, now); !wrong(err) || !strings.Contains(err.Error(), "not finished") {
+		t.Errorf("a review of a text that failed: %v", err)
+	}
+	nothingWritten(t, conn)
+}
+
+// The rule stops being accepted while a review is open, and nobody has edited the
+// campaign. The approval gives the reason, and does not say that somebody did.
+func TestTheStoredRuleIsGoneAtTheApproval(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	r := review(t, conn, id)
+	if _, err := conn.Exec(ctx, `update segment_versions set rule = replace(rule::text, $2, 'Atlantis')::jsonb where campaign_id = $1`, id, here); err != nil {
+		t.Fatal(err)
+	}
+	var changed *campaign.Changed
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); !wrong(err) || errors.As(err, &changed) || !strings.Contains(err.Error(), "no longer") {
+		t.Errorf("%v, want the reason", err)
 	}
 	nothingWritten(t, conn)
 }
@@ -434,12 +410,12 @@ func TestAnApprovalOfEveryCustomerHasToSaySo(t *testing.T) {
 	if _, err := campaign.SetContent(ctx, conn, all, broker.SMS, "", "hello", now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, all, false, now); !errors.Is(err, campaign.ErrEveryone) {
+	if _, err := approve(ctx, conn, all, false, now); !errors.Is(err, campaign.ErrEveryone) {
 		t.Errorf("every customer, without the word for it: %v", err)
 	}
 	nothingWritten(t, conn)
 
-	approval, err := campaign.Approve(ctx, conn, all, true, now)
+	approval, err := approve(ctx, conn, all, true, now)
 	if err != nil || approval.Channels[broker.SMS] != (campaign.Counts{Matched: 7, NoConsent: 1, Duplicate: 1, Sending: 5}) {
 		t.Errorf("every customer, with the word for it: %+v, %v", approval, err)
 	}
@@ -454,7 +430,7 @@ func TestAnApprovalWithoutARecipientIsRefused(t *testing.T) {
 	if _, err := conn.Exec(ctx, "update customers set city = $1 where id <> 5", elsewhere); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, nobody, false, now); !errors.Is(err, campaign.ErrEmpty) {
+	if _, err := approve(ctx, conn, nobody, false, now); !errors.Is(err, campaign.ErrEmpty) {
 		t.Errorf("a campaign that nobody would get: %v", err)
 	}
 	nothingWritten(t, conn)
@@ -478,7 +454,7 @@ func TestATextThatNobodyGetsStopsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	withdraw("channel = 'sms'")
-	approval, err := campaign.Approve(ctx, conn, id, false, now)
+	approval, err := campaign.Approve(ctx, conn, id, review(t, conn, id).ID, true, now)
 	if err != nil || approval.Channels[broker.SMS].Sending != 0 || approval.Channels[broker.Email].Sending == 0 {
 		t.Errorf("the approval: %+v, %v; want e-mails and no SMS", approval, err)
 	}

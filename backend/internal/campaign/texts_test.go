@@ -52,7 +52,7 @@ func TestATextIsWrittenAndSent(t *testing.T) {
 	if letter.Current == nil || len(letter.Current.Warnings) != 1 || letter.Current.Warnings[0].Code != content.OfferLeft {
 		t.Errorf("the e-mail of the campaign: %+v", letter.Current)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+	if _, err := approve(ctx, conn, id, false, now); err != nil {
 		t.Fatal(err)
 	}
 	if got := rows(t, conn, id, broker.SMS); len(got) != 3 || got[2].body != "Merhaba Deniz, %10 indirim sizi bekliyor."+content.OptOut {
@@ -157,7 +157,7 @@ func TestATextOfAPersonPassesTheSameRules(t *testing.T) {
 		t.Errorf("a text that is too long for one: %v", err)
 	}
 	// The name came after the text was written: the approval measures again.
-	if _, err := campaign.Approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "1 alıcıda") {
+	if _, err := approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "1 alıcıda") {
 		t.Errorf("an approval of it: %v", err)
 	}
 	if n := count(t, conn, "select count(*) from deliveries"); n != 0 {
@@ -167,7 +167,7 @@ func TestATextOfAPersonPassesTheSameRules(t *testing.T) {
 	if _, err := conn.Exec(ctx, "update channel_consents set allowed = false where address = '905321110004'"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+	if _, err := approve(ctx, conn, id, false, now); err != nil {
 		t.Errorf("without the one: %v", err)
 	}
 }

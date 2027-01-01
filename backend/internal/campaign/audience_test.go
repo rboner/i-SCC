@@ -32,7 +32,7 @@ func TestAPhraseStopsTheCampaignUntilSomebodyDecides(t *testing.T) {
 		t.Errorf("the reading: %+v", reading.View)
 	}
 	texts(t, conn, id)
-	if _, err := campaign.Approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "podcast dinleyen müşterilere") {
+	if _, err := approve(ctx, conn, id, false, now); !strings.Contains(problem(err), "podcast dinleyen müşterilere") {
 		t.Errorf("an approval with an open phrase: %v, want a word about the phrase", err)
 	}
 
@@ -58,7 +58,7 @@ func TestAPhraseStopsTheCampaignUntilSomebodyDecides(t *testing.T) {
 		t.Fatalf("without the phrase: %d, %+v, %v", version, view, err)
 	}
 	// The rule is the same, so the texts are still the campaign's.
-	approval, err := campaign.Approve(ctx, conn, id, false, now)
+	approval, err := approve(ctx, conn, id, false, now)
 	if err != nil || approval.Channels[broker.SMS].Matched != 5 {
 		t.Fatalf("the approval: %+v, %v", approval, err)
 	}
@@ -81,7 +81,7 @@ func TestWithoutItsLastPhraseTheAudienceIsEveryone(t *testing.T) {
 	if reading.Outcome != audience.NeedsDecision || reading.Rule != "" {
 		t.Fatalf("the reading: %+v", reading)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, true, now); problem(err) == "" {
+	if _, err := approve(ctx, conn, id, true, now); problem(err) == "" {
 		t.Errorf("an approval before the decision, with the word for everyone: %v", err)
 	}
 	_, view, err := campaign.DropPhrase(ctx, conn, id, reading.Version, 0, now)
@@ -89,10 +89,10 @@ func TestWithoutItsLastPhraseTheAudienceIsEveryone(t *testing.T) {
 		t.Fatalf("without the phrase: %+v, %v", view, err)
 	}
 	texts(t, conn, id)
-	if _, err := campaign.Approve(ctx, conn, id, false, now); !errors.Is(err, campaign.ErrEveryone) {
+	if _, err := approve(ctx, conn, id, false, now); !errors.Is(err, campaign.ErrEveryone) {
 		t.Errorf("the approval without the word for everyone: %v", err)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, true, now); err != nil {
+	if _, err := approve(ctx, conn, id, true, now); err != nil {
 		t.Errorf("the approval with it: %v", err)
 	}
 }
@@ -107,14 +107,14 @@ func TestABriefThatNamesNobody(t *testing.T) {
 	if reading.Outcome != audience.NoAudience || reading.Rule != "" {
 		t.Fatalf("the reading: %+v", reading)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, true, now); !strings.Contains(problem(err), "no audience") {
+	if _, err := approve(ctx, conn, id, true, now); !strings.Contains(problem(err), "no audience") {
 		t.Errorf("an approval of nobody: %v", err)
 	}
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	texts(t, conn, id)
-	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
+	if _, err := approve(ctx, conn, id, false, now); err != nil {
 		t.Errorf("an approval of what a person chose: %v", err)
 	}
 }
@@ -157,11 +157,11 @@ func TestAnEditKeepsWhatTheBriefSaid(t *testing.T) {
 	if got := openOnes(); !slices.Equal(got, []string{"podcast dinleyen müşterilere"}) || look().Audience.Offer.Discount != "%10" || !hasTexts() {
 		t.Errorf("after a channel was switched off: open %q, %+v, texts %v", got, look().Audience.Offer, hasTexts())
 	}
-	// Another offer: the rule stays, and the texts are about the old one.
+	// Another offer: the rule stays, and so do the texts, which are stale now.
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, &audience.Offer{Discount: "%20"}, now); err != nil {
 		t.Fatal(err)
 	}
-	if look().Audience.Offer.Discount != "%20" || hasTexts() {
+	if look().Audience.Offer.Discount != "%20" || !hasTexts() || !look().Texts[broker.SMS].Current.Stale {
 		t.Errorf("after another offer: %+v, texts %v", look().Audience.Offer, hasTexts())
 	}
 	// Another city is the same condition, corrected.
@@ -218,8 +218,8 @@ func TestTheSameEditKeepsTheTexts(t *testing.T) {
 	put(both)
 	texts(t, conn, id)
 	put([]string{broker.SMS})
-	if n := count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is not null", id); n != 1 {
-		t.Error("only a channel changed, and the SMS text is no longer the campaign's")
+	if c := look(t, conn, id, now).Texts[broker.SMS].Current; c == nil || c.Stale {
+		t.Errorf("only a channel changed, and the SMS text is %+v, want one for this rule", c)
 	}
 }
 
@@ -383,7 +383,7 @@ func TestAnOfferFromBeforeIsTheSameOffer(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
-		t.Errorf("the texts of a draft from before: %v", err)
+	if r := review(t, conn, id); len(r.ToAccept) != 0 {
+		t.Errorf("the texts of a draft from before: %+v", r.ToAccept)
 	}
 }

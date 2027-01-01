@@ -678,6 +678,41 @@ Both reviewers found no fault in the running code and the same four things that 
 
 With one of these taken away a test of this package fails: the single active consumer of a queue (174 requests in one second), the rate of the repeats (127), the sweeper (the campaign does not end), and the key that stays the same (the comparison with the provider's record).
 
+### 2026-12-30 An approval sends what its review showed
+
+`campaign.OpenReview`, `campaign.Approve`, `GET .../reach` and `GET /api/campaigns`: the backend of day 5 of the plan, sections 8 ("Review'a geçiş kapısı") and 10. It takes the place of the plain approval of step 9. Choices, each open to change:
+
+- The approval compares a fingerprint of the versions and of everybody's address and text. Section 10 has the moment of the review in it as well; it is not, because the approval takes that moment from the review itself, and it could never differ.
+- When the two differ the answer has names, twenty of each list at most, and the count of all. The names are read at that moment and are kept nowhere.
+- A review holds the hash of each message and not the message. The texts are in `content_versions`, and a second copy of them with every name would be customer data for nothing.
+- Only the newest review of a campaign can be approved. Two people who look at the same campaign and both open a review: the first of them gets a 409 that says so.
+- A text that was written for another rule stays with the campaign, is called stale and has to be accepted. In step 9 it was taken away. That was simpler, and left a person with nothing when they changed one city.
+- Everything to accept is one list and one word, `accepted`, and the server refuses an approval without it. The plan says why it is one list: warnings that come again and again are read less.
+- "Everyone" is asked for when the review is opened and is written down with what was accepted.
+- The numbers next to a condition compare the audience with the one without it, so a rule with five conditions runs six queries. They have an answer of their own, and the page asks for it when the rule changes.
+- The approval still answers `already` to a second click, whatever review it names.
+- `GET /api/catalog` has the values an attribute can have and what a text is measured by, so that the page has no copy of either. The page counts along; what the server says about a text is what counts.
+
+- Every refusal of the API has a `code`, one word, next to its sentence. The sentences are English and for whoever calls the API by hand; the page is Turkish and has its own words for each code.
+- The sample called the longest e-mail is the one with the longest subject, since that has the limit, and among equal subjects the one with the longest text. The first version stopped at the subject, and the page showed a short text as the longest one.
+
+Broken on purpose, each once, and a test failed for that reason: 39 guards. The test for the last one passed at first, because the longest text happened to come last; it puts it first now.
+
+The two reviewers found four things, and most of them both did:
+
+- A name that grew after the review can make an SMS too long. The approval then said "invalid" and not who had changed. The people are gathered before the length is judged now, and a text that no longer fits is a difference like another one.
+- A campaign from before there were reviews showed its rule with the dates of today. It has the moment of its rows again, as before this change.
+- "Every refusal has a code" was not true for a body that cannot be read, an id that is none and the two refusals with 403. They have one now, and one function writes them all.
+- Nothing tested the limit of twenty names, the limit of a hundred campaigns, the reach of every customer and its words. Each has a test.
+
+Sixteen guards of these were broken on purpose, and a test failed for each.
+
+The check of this branch in CI was cut off after ten minutes, in the middle of `make audit`; `make check` before it had passed. The tests have grown to nine minutes there. The audit is a job of its own now and runs next to the check, which has twenty minutes.
+
+Kept as it is: a second approval is told `already` also when it names an older review than the one that was approved. What went out is then not what that person saw; the README says so.
+
+Not in this step: the page. Until it is there, a review is a long JSON.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

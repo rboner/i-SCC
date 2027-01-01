@@ -68,19 +68,37 @@ The events are `delta`, letters that were added; `repair`, with the reasons why 
 curl -X PUT localhost:8080/api/campaigns/1/content/sms -d '{"body": "Merhaba {{first_name}}, %20 indirim sizi bekliyor. Kodunuz: BURSA20."}'
 ```
 
+How many people the rule has, on each channel and for each of its conditions:
+
 ```bash
-curl -X POST localhost:8080/api/campaigns/1/approve -d '{}'
+curl localhost:8080/api/campaigns/1/reach
 ```
+
+The approval has two steps. The first works out what would be sent at this moment and shows it:
+
+```bash
+curl -X POST localhost:8080/api/campaigns/1/review -d '{}'
+```
+
+Its answer has the rule with its dates, the phrases of the brief, how many people of each channel have no address, no consent or an address that another of them has too, a message of middle length and the longest one, and `to_accept`: everything a person has to have seen, such as a part of the brief that nothing used, a number that nobody said, a text that was written for another rule, or an offer that the text leaves out. A review can be approved for 30 minutes, and only the newest one of a campaign. `{"everyone": true}` is needed when the rule is `{"scope": "everyone"}`.
+
+The second step approves that review and accepts its list:
+
+```bash
+curl -X POST localhost:8080/api/campaigns/1/approve -d '{"review": 1, "accepted": true}'
+```
+
+It works everything out once more, for the moment of the review and with the consent, the names and the addresses of now. When anything is different nothing is sent, and the answer is a 409 that says who has left, who has come, by name, and how many people would get another text. To see it, open a review, take one consent back with `make withdraw-consent ADDRESS=...`, and approve. What customers do after the review was opened is not looked at. Consent is read once more right before each message is sent.
 
 ```bash
 curl localhost:8080/api/campaigns/1
 ```
 
-The approval answers with what became of the customers the rule selects, for each channel: how many have no address, no consent, an address that another of them has too, and how many messages were written. The last command says how many rows are in which state. With the seeded customers and the two cities İstanbul and Ankara, an approval wrote 3,543 messages, and 39 seconds later 3,526 were sent and 17 had failed with the permanent errors the mock provider injects.
+This one says how many rows are in which state. With the seeded customers and the two cities İstanbul and Ankara, an approval wrote 3,543 messages, and 39 seconds later 3,526 were sent and 17 had failed with the permanent errors the mock provider injects.
 
-`{"scope": "everyone", "channels": ["sms"]}` is the rule for every customer, and its approval needs `{"everyone": true}`.
+A second approval changes nothing. Its answer has `"already": true` and, for each channel of the campaign, how many messages there are. A text stays with its campaign when the rule or the offer changes. It is `stale` then, and can be sent when that is accepted. Once a campaign is approved, the rule that `GET` shows has the dates of the review.
 
-A second approval changes nothing. Its answer has `"already": true` and, for each channel of the campaign, how many messages there are; the other numbers were those of the first approval and are not kept anywhere, so they are left out. Sending the same rule again with other channels keeps the texts; another rule takes them away, because a text is written for an audience. Once a campaign is approved, the rule that `GET` shows has the dates of the approval, whenever it is read.
+A refusal has a status, a sentence in `error`, and in `code` one word that a program can go by, such as `changed`, `review_over` or `nobody`. For a path or a method that the API does not have, Go's router answers by itself, in plain text.
 
 The API takes no request that changes something from a page of another site: a browser marks such a request, and it is answered with 403. `curl` sends no mark. It also answers only under a name it has: `localhost`, `127.0.0.1`, `::1`, and the names in `API_HOSTS`, separated by commas. A request that was sent to another name gets 403, whatever it asks for, except `/healthz` and `/readyz`.
 
@@ -133,7 +151,7 @@ An answer is kept and used again for the same brief, the same model and the same
 - `backend/internal/relay`: moves the rows of the outbox into RabbitMQ. A round takes the oldest rows that are not published yet, at most 100, publishes them as messages that survive a restart of the broker, waits for the broker to confirm each one, and marks the ones it took. A row stays when the broker refuses the message, when no confirmation comes within five seconds, and when the message comes back because no queue is bound for it. A round has fifteen seconds in all, also for the database. Three things end the relay, each with an error: a message that came back, because a queue or a binding is missing then, a channel that is closed, and a broker that no longer answers. A row that stays is not taken again before the relay has been through the rest of the outbox, so a queue that is full does not hold up the messages for the others. A repeat is published at once, with the time it is due, and the broker holds it. The worker runs it.
 - `backend/internal/testdb` and `backend/internal/testbroker`: a database and a RabbitMQ virtual host of its own for each test, because the tests of different packages run at the same time.
 - `backend/internal/provider`: the mock of the SMS and e-mail provider, see "The mock provider". It is written against `docs/provider-contract.md`.
-- `backend/internal/campaign`: what happens to a campaign before it is sent, in its plain form. A draft has its brief read, or gets a rule by hand, and a text for each channel, each as a new version. No lock is held while the model answers, and a late answer does not take the place of what a person wrote in the meantime. A phrase about the audience that waits for a decision stops the approval. The approval is one transaction: it runs the rule as of that moment, leaves out who has no address or no consent on a channel, gives an address that several of the customers have one message, puts the first name into the text, or "Değerli müşterimiz" when the customer has none or shares the address with somebody, and writes a row and its first message for everybody who is left. A second approval changes nothing, and an approved campaign cannot be changed. A rule or a text that arrives while the approval is under way waits for it and is then refused.
+- `backend/internal/campaign`: what happens to a campaign before it is sent. A draft has its brief read, or gets a rule by hand, and a text for each channel, each as a new version. No lock is held while the model answers, and a late answer does not take the place of what a person wrote in the meantime. A review works out who would get which message at one moment and keeps it, with a hash in the place of each text; a phrase about the audience that waits for a decision, a channel without a text and an empty audience stop it. The approval is one transaction: it works the same out again, compares, and writes a row and its first message for everybody, or nothing. An address that several of the customers have gets one message; the first name is put into the text, or "Değerli müşterimiz" when the customer has none or shares the address with somebody. A second approval changes nothing, and an approved campaign cannot be changed. A rule or a text that arrives while the approval is under way waits for it and is then refused.
 - `backend/internal/llm`: one question to Claude and its answer, through the official Go SDK. It says how an answer ended, and an answer that stopped before its end is an error.
 - `backend/internal/mockclaude`: stands in for the Claude API in the tests. It speaks its HTTP and its stream, and refuses what the real one refuses.
 - `backend/internal/audience`: turns a brief into a rule with that. It holds the prompt, the schema of the answer and the checks: every phrase stands in the brief, every condition has a phrase, every value is one of the catalogue, and what no phrase uses, what a condition assumes and what an offer adds is told. An answer with a mistake is corrected once, and the correction may change nothing but the mistake.
@@ -279,9 +297,8 @@ The API counts in the database when it is asked, so its numbers are right after 
 
 - The words and the numbers of an offer are compared with the brief one by one, and another ending makes no other word. A new meaning that is made of words the brief has is not told, and neither is a word that only looks like one of them: "erkek" for "erken".
 - The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
-- Who of the selected customers may be written to, and the numbers per channel, are in the answer to the approval. To see them before approving comes with the review step.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
-- The approval is the plain one: it is not bound to a review that the marketer saw, so two people who approve at the same moment are not told apart from one who clicks twice.
+- Two people who approve at the same moment are not told apart from one who clicks twice: the second is told that it was done, also when they had an older review open and what went out is not what they saw.
 - The rate limit of a worker is exact for the turns it gives and not for the calls: a call follows its turn after the claim, and when one is later than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this.
 - The checks of a brief see whether the model quoted it and used all of it. They do not see a phrase that was put onto the wrong condition. The rule in words is shown for that, and reading it is a weak assurance.
 - Outside of the phrases, these words of a brief are not reported as unused: ve, veya, ya da, ile, ama, ayrıca, de, da, ki, bu, bir, için, olarak, lütfen, the forms of gönder, yolla, at, ilet, duyur, bildir, haber ver, yap, yaz and tanıt that ask for the campaign, olsun, olan, olanlar, istiyoruz, istiyorum, kampanya, mesaj, and müşteri, kullanıcı and üye in the forms that address them. `smallWords` in `internal/audience` is the list.

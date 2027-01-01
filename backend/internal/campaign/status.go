@@ -18,9 +18,9 @@ type Status struct {
 	Brief  string `json:"brief"`
 	Status string `json:"status"`
 	// Rule is the current rule in words, and empty while there is none, or
-	// none that can be told; RuleProblem then says so. Its
-	// dates are those of the moment it is read at while the campaign is a
-	// draft, and those of the approval afterwards: the rule that was run.
+	// none that can be told; RuleProblem then says so. Its dates are those
+	// of the moment it is read at while the campaign is a draft, and those
+	// of the review that was approved afterwards: the rule that was run.
 	Rule     string   `json:"rule"`
 	Channels []string `json:"channels"`
 	// RuleProblem says why Rule is empty although the campaign has a rule:
@@ -49,21 +49,24 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 	s := Status{ID: id, Channels: []string{}, Deliveries: map[string]map[string]int{}, Texts: map[string]ChannelTexts{}}
 	var rule, criteria, offer, warnings, texts []byte
 	var version *int64
-	// Every row has the moment of the approval as the time it was made.
+	// What was approved is the audience of the moment of its review. A
+	// campaign from before there were reviews has the moment of its rows.
 	var approved *time.Time
 	err := db.QueryRow(ctx,
 		`select c.brief, c.status, s.id, s.rule, s.criteria, s.offer, s.warnings, coalesce(s.channels, '{}'),
-		        (select min(d.created_at) from deliveries d where d.campaign_id = c.id),
+		        coalesce((select r.as_of from reviews r where r.campaign_id = c.id and r.approved_at is not null),
+		                 (select min(d.created_at) from deliveries d where d.campaign_id = c.id)),
 		        coalesce((select jsonb_object_agg(by_channel.channel, by_channel.states)
 		                  from (select by_state.channel, jsonb_object_agg(by_state.state, by_state.n) as states
 		                        from (select d.channel, d.state, count(*) as n from deliveries d
 		                              where d.campaign_id = c.id group by d.channel, d.state) by_state
 		                        group by by_state.channel) by_channel), '{}'),
 		        (select jsonb_agg(jsonb_build_object('channel', t.channel, 'version', t.id, 'status', t.status, 'origin', t.origin,
-		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems) order by t.status = 'generating', t.id)
+		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems, 'stale', t.stale) order by t.status = 'generating', t.id)
 		         from (select v.*, coalesce(v.id in (c.current_sms_content_version_id, c.current_email_content_version_id), false) as current,
+		                      not coalesce(w.rule = s.rule and w.offer = s.offer, false) as stale,
 		                      row_number() over (partition by v.channel order by v.id desc) as age
-		               from content_versions v where v.campaign_id = c.id) t
+		               from content_versions v join segment_versions w on w.id = v.segment_version_id where v.campaign_id = c.id) t
 		         where t.current or t.age = 1 or t.status = 'generating')
 		 from campaigns c
 		 left join segment_versions s on s.id = c.current_segment_version_id where c.id = $1`, id).
@@ -92,7 +95,7 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 	}
 	seen := view(reading, asOf)
 	if s.RuleProblem != "" {
-		seen.Rule = ""
+		seen.Rule, seen.Conditions = "", map[string]string{}
 	}
 	s.Version, s.Rule, s.Audience = *version, seen.Rule, &seen
 	return s, addTexts(&s, texts, reading.Offer, now)
