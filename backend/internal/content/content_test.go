@@ -71,15 +71,47 @@ func TestWhatStopsAText(t *testing.T) {
 		"www in capitals":                     {sms("(WWW.ORNEK.TR)"), []string{Link}},
 		"no space after the point":            {sms("Büyük indirim.Coşkuyla bekliyoruz"), nil},
 		"no space, and then Biz":              {sms("İndirim başladı.Biz hazırız"), nil},
-		"a name that ends in biz":             {sms("ornek.biz adresinde"), []string{Link}},
-		"a short link":                        {sms("bit.ly/abc"), []string{Link}},
-		"another scheme":                      {sms("app://open"), []string{Link}},
-		"a sign that is no tag":               {sms("3 < 5, siz & biz, saat 10:30"), nil},
-		"points that are no link":             {sms("1.500 TL, vb. ürünler, No.5. Son gün 31.12."), nil},
+		"no space, and then Online":           {sms("İndirim başladı.Online mağazamıza bekleriz"), nil},
+		"no space, and then Dev":              {sms("Kış geldi.Dev indirim başladı"), nil},
+		"no space, and then Net":              {sms("İndirim başladı.Net fiyatlar"), nil},
+		"no space, and then Site":             {sms("İndirim başladı.Site açıldı"), nil},
+		"no space, and then Link":             {sms("İndirim başladı.Link aşağıda"), nil},
+		"one capital, and a path":             {sms("Magaza.Online/kis adresinde"), []string{Link}},
+		"a name that ends in dev":             {sms("ornek.dev adresinde"), []string{Link}},
+		"a name in capitals that ends in BIZ": {sms("ORNEK.BIZ adresinde"), []string{Link}},
+		// The price of those: it could be a name as well.
+		"a name with one capital behind the point": {sms("Ornek.Net adresinde"), nil},
+		"a name in capitals":                       {sms("ORNEK.NET adresinde"), []string{Link}},
+		"a name that ends in online":               {sms("ornek.online adresinde"), []string{Link}},
+		"a name that ends in biz":                  {sms("ornek.biz adresinde"), []string{Link}},
+		"a short link":                             {sms("bit.ly/abc"), []string{Link}},
+		"another scheme":                           {sms("app://open"), []string{Link}},
+		"an ending behind the variable":            {sms("Merhaba {{first_name}}.com"), []string{Link}},
+		"an ending behind it in the subject":       {mail("{{first_name}}.com.tr", fine), []string{Link}},
+		"a scheme behind the variable":             {sms("{{first_name}}://x"), []string{Link}},
+		"a tag with the variable":                  {mail("Konu", "Merhaba <{{first_name}}>"), []string{Markup}},
+		"an entity with the variable":              {mail("Konu", "Siz&{{first_name}};"), []string{Markup}},
+		"a sentence behind the variable":           {sms("Merhaba {{first_name}}.Dev indirim başladı, {{first_name}}."), nil},
+		"a sign that is no tag":                    {sms("3 < 5, siz & biz, saat 10:30"), nil},
+		"points that are no link":                  {sms("1.500 TL, vb. ürünler, No.5. Son gün 31.12."), nil},
 	} {
 		if got := codes(Check(c.text, nil)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", what, got, c.want)
 		}
+		// What somebody gets breaks the same rules as what was written.
+		sent := c.text
+		sent.Subject, sent.Body = strings.ReplaceAll(sent.Subject, FirstName, "Ayse"), strings.ReplaceAll(sent.Body, FirstName, "Ayse")
+		if got := codes(Check(sent, nil)); !slices.Equal(got, c.want) {
+			t.Errorf("%s, with a name in it: %q, want %q", what, got, c.want)
+		}
+	}
+}
+
+// A person reads what is wrong in the words of the text, with its variable.
+func TestAProblemNamesTheVariable(t *testing.T) {
+	problems := Check(sms("Merhaba {{first_name}}.com"), nil)
+	if len(problems) != 1 || !strings.HasSuffix(problems[0].Text, ": {{first_name}}.com") {
+		t.Errorf("%+v", problems)
 	}
 }
 
@@ -341,6 +373,49 @@ func TestMostParts(t *testing.T) {
 	}{{[]string{"Can"}, 1}, {[]string{"Can", "Şükrü", "Ali"}, 2}, {[]string{"Can", ""}, 3}, {nil, 3}} {
 		if got := MostParts(text, c.names); got != c.want {
 			t.Errorf("for %q: %d parts, want %d", c.names, got, c.want)
+		}
+	}
+}
+
+// The last day of an offer, and one without a number, are looked for by their
+// words. An amount is none of another one, and a code is found as it is written.
+func TestCompareTheRestOfTheOffer(t *testing.T) {
+	until, free := audience.Offer{Ends: "31 Aralık"}, audience.Offer{Discount: "ücretsiz kargo"}
+	for _, c := range []struct {
+		text  string
+		offer audience.Offer
+		want  []string
+	}{
+		{"Son gün 31 Aralık.", until, nil},
+		{"31 ARALIK'a kadar", until, nil},
+		{"31 aralığa kadar", until, nil},
+		{"Son gün 15 Ocak.", until, []string{NotOffered + " 15 Ocak", OfferLeft + " 31 Aralık"}},
+		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 31 Aralık"}},
+		{"Pazartesi gününe kadar", audience.Offer{Ends: "pazar günü"}, []string{OfferLeft + " pazar günü"}},
+		{"Ücretsiz kargoyla gelir", free, nil},
+		{"Kapınıza gelir", free, []string{OfferLeft + " ücretsiz kargo"}},
+		{"%20 kaçmaz", audience.Offer{Discount: "%20 indirim"}, nil},
+		// Next to a number the words that promise something are looked for.
+		{"%20 indirim sizi bekliyor", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz"}},
+		{"%20 indirim, kargo da bedava", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, nil},
+		{"500 TL üzeri ücretsiz kargo", audience.Offer{Discount: "500 TL üzeri ücretsiz kargo"}, nil},
+		{"100 TL indirim", audience.Offer{Discount: "100 TL indirim ve kahve hediye"}, []string{OfferLeft + " hediye"}},
+		{"Merhaba", audience.Offer{Discount: " ", Ends: " "}, nil},
+		{"100 TL indirim, hediyeniz hazır", audience.Offer{Discount: "100 TL indirim ve kahve hediye"}, nil},
+		{"1.500 TL indirim sizi bekliyor", audience.Offer{Discount: "500 TL indirim"}, []string{NotOffered + " 1500 TL", OfferLeft + " 500 TL"}},
+		{"500 TL indirim", audience.Offer{Discount: "500 TL indirim"}, nil},
+		{"%20,5 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " %20.5", OfferLeft + " %20"}},
+		{"yaz20 ile alın", audience.Offer{Code: "YAZ20"}, nil},
+	} {
+		var got []string
+		for _, w := range Compare(sms(c.text), c.offer) {
+			got = append(got, w.Code+" "+w.Value)
+			if !strings.Contains(w.Text, w.Value) {
+				t.Errorf("%q: the words %q do not name %q", c.text, w.Text, w.Value)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: %q, want %q", c.text, got, c.want)
 		}
 	}
 }
