@@ -101,6 +101,8 @@ var (
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
 	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`) // "Samsun'dakilere"
 	exceptWords    = turkish(`\p{L}+(?:['’]\p{L}+)? hariç`)      // "çalışanlarımız hariç"
+	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
+	onlyPeople     = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* )*$`) // between a phrase and its "no"
 	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
 	goods          = turkish(`^(?:\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
 )
@@ -196,7 +198,7 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 }
 
 // excluded is how a list of names says that it means everybody else.
-const excluded = `(?: hariç| dışında\p{L}*)`
+const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
