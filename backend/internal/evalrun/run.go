@@ -141,7 +141,10 @@ func (e *brokenError) Unwrap() error { return e.err }
 
 // one measures one brief, unless the run has ended.
 func (r *run) one(ctx context.Context, c *Case, say func(string)) {
-	if r.mayAsk(ctx) != nil {
+	if err := r.mayAsk(ctx); err != nil {
+		// The last call of the brief before may have been the one
+		// that reached the limit, and nobody has said so yet.
+		r.end(err)
 		return
 	}
 	if err := r.measure(ctx, c); err != nil {

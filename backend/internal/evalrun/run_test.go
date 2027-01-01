@@ -274,3 +274,18 @@ func TestARunThatCannotGoOn(t *testing.T) {
 		t.Errorf("%d calls after the first answer was lost", m.calls)
 	}
 }
+
+// The last call that a brief needs reaches the limit. The brief is whole, and
+// the run is not: the next brief was never read. The test is the AI
+// review's.
+func TestTheLimitOnTheLastCallOfABrief(t *testing.T) {
+	all := briefs(t)
+	m := mock(t)
+	m.used = 20_000 // the third reading passes 1 USD
+	cfg := config(&kept{})
+	cfg.Real, cfg.Parallel = true, 1
+	r, err := Run(context.Background(), m, cfg, []eval.Brief{all["unsupported-gender"], all["plain-cities"]}, nil, selects(1), func(string) {})
+	if err != nil || len(r.Cases) != 1 || !strings.Contains(r.Unfinished, "as much as they may") {
+		t.Errorf("%d cases, unfinished %q, %v", len(r.Cases), r.Unfinished, err)
+	}
+}
