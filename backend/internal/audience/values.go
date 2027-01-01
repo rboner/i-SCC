@@ -340,8 +340,9 @@ func codes(text string) []string {
 		default:
 			switch {
 			case beforeACode.MatchString(last), slices.Contains(behindACode, last):
-				announced = true
+				announced, lastIsCode = true, inFront // "KIS20 kupon kodunuz" has said it too
 			case last == "indirim": // "kodu ... indirim" is still about the code
+				lastIsCode = inFront
 			default:
 				announced = false
 			}
