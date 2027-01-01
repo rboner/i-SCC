@@ -89,7 +89,7 @@ The mock speaks the same HTTP, so the real client and all the checks run, and it
 - "bütün müşteriler", "herkes"
 - "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille"
 
-A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used.
+A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". A verb in a form that is not in this list ("alışveriş yapmadıysanız", "harcamayan"), and "en az N kez" in front of a verb that says no, wait for a decision: the mock would read them as their opposite. Whatever else it does not know is reported as text that nobody used.
 
 `mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off.
 
