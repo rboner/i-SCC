@@ -782,7 +782,7 @@ The AI review of these fixes was cut off at the 16,000 tokens a reply may have: 
 
 Eight guards of these were broken on purpose, and each was caught.
 
-Whether a reply may be longer than 16,000 tokens is the developer's to say: it is one of the three limits on what a run of that job costs.
+That limit is 40,000 tokens since the developer merged #10 on the same day. A review of #21 had used all 16,000 for thinking and ended without a comment. Alternative: a lower effort, which would make every review think less.
 
 ## Agent mistakes
 
