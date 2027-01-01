@@ -19,6 +19,11 @@
 #   make outage     close the mock provider of the running stack for SECONDS;
 #   make throttle   or make it answer 429 for SECONDS. CHANNEL is sms or
 #                   email; without it both. SECONDS=0 ends it.
+#   make dlq-redrive       put the dead messages of CAMPAIGN back in the queue
+#   make republish-overdue ask again for the messages of CAMPAIGN that have been
+#                          due for longer than OLDER_THAN seconds, 300 if not said
+#   make withdraw-consent  take back the consent for ADDRESS, a phone number or
+#                          an e-mail address
 #
 # Written for GNU Make 3.81: no .ONESHELL, no $(file ...), no grouped targets.
 
@@ -30,7 +35,7 @@ unexport ANTHROPIC_API_KEY
 # One target per product area. backend is Go, frontend is an npm project.
 AREAS := backend frontend
 
-.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history eval eval-cases outage throttle $(AREAS)
+.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history eval eval-cases outage throttle dlq-redrive republish-overdue withdraw-consent $(AREAS)
 
 test: $(AREAS)
 	@missing=""; for a in $(AREAS); do [ -d "$$a" ] || missing="$$missing $$a"; done; \
@@ -85,3 +90,15 @@ eval eval-cases:
 # Without SECONDS the binary prints how it is used and fails.
 outage throttle:
 	@docker compose exec provider /scc $@ $(if $(CHANNEL),$(CHANNEL),all) $(SECONDS)
+
+# These run in the container of the API, which has the addresses of the
+# database and of the broker. Without its argument each of them prints how it is
+# used and fails.
+dlq-redrive:
+	@docker compose exec api /scc $@ $(CAMPAIGN)
+
+republish-overdue:
+	@docker compose exec api /scc $@ $(CAMPAIGN) $(if $(OLDER_THAN),$(OLDER_THAN),300)
+
+withdraw-consent:
+	@docker compose exec api /scc $@ "$(ADDRESS)"

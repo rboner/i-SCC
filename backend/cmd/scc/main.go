@@ -30,17 +30,21 @@ const usage = `usage: scc <command>
   eval-cases                    only check the cases, and ask no model
   provider                      run the mock of the SMS and e-mail provider
   provider-health               fail unless the provider answers
+  dlq-redrive <campaign>        put the dead messages of a campaign back
+  republish-overdue <campaign> <seconds>
+                                ask again for messages due for longer than that
+  withdraw-consent <address>    take back the consent for an address
   outage <channel> <seconds>    close the provider for that long
   throttle <channel> <seconds>  make the provider answer 429 for that long
 
-migrate, seed, api and worker read the address of the database from
-DATABASE_URL, provider from PROVIDER_DATABASE_URL. api and worker also need
-AMQP_URL, and worker PROVIDER_URL. api has a brief read by the mock at
-LLM_MOCK_URL, or with LLM_MODE=real by Claude with ANTHROPIC_API_KEY, and
-eval asks the same one. eval works in a database of its own on the server of
-DATABASE_URL and writes to the folder EVAL_OUT; EVAL_APART is a folder with
-more briefs, and EVAL_MAX_USD ends a run that has cost that much. A channel is
-sms, email or all, and zero seconds end an outage or a throttle.
+The commands read the address of the database from DATABASE_URL, provider from
+PROVIDER_DATABASE_URL. api, worker and dlq-redrive also need AMQP_URL, and
+worker PROVIDER_URL. api has a brief read by the mock at LLM_MOCK_URL, or with
+LLM_MODE=real by Claude with ANTHROPIC_API_KEY, and eval asks the same one.
+eval works in a database of its own on the server of DATABASE_URL and writes
+to the folder EVAL_OUT; EVAL_APART is a folder with more briefs, and
+EVAL_MAX_USD ends a run that has cost that much. A channel is sms, email or
+all, and zero seconds end an outage or a throttle.
 `
 
 // errUsage marks a call that the binary cannot make sense of.
@@ -54,6 +58,9 @@ func main() {
 	stop()
 	switch {
 	case errors.Is(err, errUsage):
+		if err != errUsage { //nolint:errorlint // is there more to say than how it is used?
+			fmt.Fprintln(os.Stderr, "scc:", err)
+		}
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	case err != nil:
@@ -68,8 +75,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	if len(args) == 0 {
 		return errUsage
 	}
-	if command := args[0]; command == "outage" || command == "throttle" {
+	switch command := args[0]; command {
+	case "outage", "throttle":
 		return providerControl(ctx, getenv, out, command, args[1:])
+	case "dlq-redrive":
+		return redrive(ctx, getenv, out, args[1:])
+	case "republish-overdue":
+		return republish(ctx, getenv, out, args[1:])
+	case "withdraw-consent":
+		return withdrawConsent(ctx, getenv, out, args[1:])
 	}
 	if len(args) != 1 {
 		return errUsage

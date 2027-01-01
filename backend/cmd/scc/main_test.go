@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -43,5 +44,26 @@ func TestAFailureExitsWithOne(t *testing.T) {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Fatalf("scc migrate without DATABASE_URL ended with %v, want exit code 1", err)
+	}
+}
+
+// A call that makes no sense ends with 2 and says how the binary is used, and
+// before that what was wrong, when there is more to say than that.
+func TestAWrongCallSaysWhatIsWrong(t *testing.T) {
+	if args := os.Getenv("SCC_TEST_ARGS"); args != "" {
+		os.Args = append([]string{"scc"}, strings.Fields(args)...)
+		main()
+		return
+	}
+	for args, says := range map[string]string{"republish-overdue 1 5m": `scc: usage: "5m" is no number of seconds from 1 to 1000000` + "\nusage: scc <command>\n", "nonsense": "usage: scc <command>\n"} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAWrongCallSaysWhatIsWrong$") //nolint:gosec // this test
+		cmd.Env = append(os.Environ(), "SCC_TEST_ARGS="+args)
+		var said bytes.Buffer
+		cmd.Stderr = &said
+		err := cmd.Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 2 || !strings.HasPrefix(said.String(), says) {
+			t.Errorf("scc %s ended with %v and said %q", args, err, said.String())
+		}
 	}
 }

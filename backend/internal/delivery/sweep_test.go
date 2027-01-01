@@ -204,33 +204,3 @@ func TestACampaignIsCompleteWithoutAnOpenRow(t *testing.T) {
 		t.Errorf("the draft is %s", got)
 	}
 }
-
-// Taking a dead row out of the dead letter queue locks its campaign. A
-// completion check at that moment waits, and then sees the row that is open
-// again.
-func TestACampaignIsNotCompletedWhileARowIsPutBack(t *testing.T) {
-	conn, campaign := open(t)
-	id := enqueue(t, conn, campaign, toPhone)[0]
-	for n := 1; n <= 6; n++ {
-		fail(t, conn, id, n, Result{Kind: Retryable, Error: "503"})
-	}
-	whileHeld(t, conn,
-		func(tx pgx.Tx) {
-			ctx := context.Background()
-			// What a redrive does to the row, by hand: the redrive is not written yet.
-			if _, err := tx.Exec(ctx, "select 1 from campaigns where id = $1 for update", campaign); err != nil {
-				t.Error(err)
-			}
-			if _, err := tx.Exec(ctx, "update deliveries set state = 'queued', attempts = 0, attempt_no = attempt_no + 1, finished_at = null where id = $1", id); err != nil {
-				t.Error(err)
-			}
-		},
-		func(ctx context.Context, db DB) {
-			if n, err := CompleteCampaigns(ctx, db); err != nil || n != 0 {
-				t.Errorf("the check completed %d campaigns, %v; want none", n, err)
-			}
-		})
-	if got := status(t, conn, campaign); got != "sending" {
-		t.Errorf("the campaign is %s, although a row is queued again", got)
-	}
-}

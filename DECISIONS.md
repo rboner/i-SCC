@@ -582,6 +582,30 @@ Of what was only advised: a reading with other channels than the case is listed;
 
 Not in this step: a run with Claude, the three briefs that are kept apart, and answers of Claude that are kept for the tests.
 
+### 2026-12-30 What repairs a campaign: the sweeper and three commands
+
+`internal/sweeper`, `delivery.Redrive`, `delivery.Republish`, `internal/deadletter`, and `make dlq-redrive`, `republish-overdue` and `withdraw-consent`: the first part of day 4 of the plan, section 11. Choices, each open to change:
+
+- The sweeper runs in every worker process, every two seconds. The plan says "every few seconds". Two at the same moment do not get in each other's way, which the tests of `internal/delivery` show.
+- It ends only when the process does. An error of the database is logged and tried again, and does not stop the consumers, which wait for the database by themselves.
+- A redrive commits the rows first and clears the queue afterwards. When the broker does not answer, the rows go out all the same, the command says so and fails, and the next redrive drops what was left.
+- A message in the dead letter queue that cannot be read is dropped, with a line in the log that has its length and not its words. No row stands for it.
+- `republish-overdue` leaves out rows in `sending`, which the sweeper ends, and rows whose message still waits in the outbox. It asks for the others also when their channel is paused: the second message is stale.
+- `withdraw-consent` finds the channel by the form of the address, and also takes back a consent for an address that no customer has. The answer does not repeat the address.
+- The commands run in the container of the API and not of a worker: there are two workers, and either may be starting again.
+
+Broken on purpose, each once, and a test failed for that reason: 45 guards, 8 of them after the review. One more, a look at the time before each message, made no difference, because the question to the database ends with it anyway; it is taken out. (2026-12-31: that was wrong. A letter that cannot be read asks the database nothing, so a clearing of such letters went on after it was stopped. The AI review of the pull request found it. The look is back, with a test that puts such a letter in.)
+
+The two reviewers found six blocking faults, one of them the same. What was wrong and is changed:
+
+- When `dlq-redrive` was stopped, or its two minutes were over, the clearing went on in the background with a connection that was being closed, and the broker was blamed. It is waited for now, and only a broker that says nothing is called silent.
+- A dead letter with a number that no row can have stopped every redrive at the same place. It is dropped like any other stale one.
+- Three things had no test: that the command clears a queue, that a consent is written down for an address nobody has, and a broker that takes the connection and says nothing.
+
+Of what was only advised: what is wrong with a call is printed before the usage, and an empty address is a missing one. Both reviewers wondered about a redrive of thousands of rows; the dead letters are held back with one statement now instead of one for each row.
+
+Not in this step: the numbers that show a lost message or a full dead letter queue, `make reconcile`, and the tests with two workers and with a broker that is started again.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

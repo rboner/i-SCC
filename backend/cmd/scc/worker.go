@@ -15,13 +15,15 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/relay"
 	"github.com/rboner/i-SCC/backend/internal/sender"
+	"github.com/rboner/i-SCC/backend/internal/sweeper"
 	"github.com/rboner/i-SCC/backend/internal/worker"
 )
 
-// serveWorker runs the two halves of a worker until it is told to stop: the
-// relay, which moves the outbox into the broker, and the consumers, which
-// call the provider. When one of the two cannot go on, the other is stopped
-// too, and the command ends with the error. Compose starts it again.
+// serveWorker runs the parts of a worker until it is told to stop: the relay,
+// which moves the outbox into the broker, the consumers, which call the
+// provider, and the sweeper. When the relay or the consumers cannot go on,
+// the others are stopped too, and the command ends with the error. Compose
+// starts it again.
 func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	log := slog.New(slog.NewTextHandler(out, nil))
 	cfg, err := workerConfig(getenv)
@@ -79,11 +81,15 @@ func serveWorker(ctx context.Context, getenv func(string) string, out io.Writer)
 		return err
 	}
 	log.Info("the worker runs", "send_rate", cfg.SendRate, "retry_rate", cfg.RetryRate)
-	// From a stop on, both halves have the time the calls on their way get,
-	// and a little more.
+	// From a stop on, every part has the time the calls on their way get, and a
+	// little more.
 	return runTogether(ctx, cfg.Grace+2*time.Second, log,
-		half{"the relay", func(ctx context.Context) error { return outbox.Run(ctx, pool, relay.Idle, log) }},
-		half{"the consumers", consumers.Run},
+		part{"the relay", func(ctx context.Context) error { return outbox.Run(ctx, pool, relay.Idle, log) }},
+		part{"the consumers", consumers.Run},
+		part{"the sweeper", func(ctx context.Context) error {
+			sweeper.Sweeper{DB: pool, Backoff: cfg.Backoff, Log: log}.Run(ctx)
+			return nil
+		}},
 	)
 }
 
@@ -103,32 +109,32 @@ func declareOn(conn *amqp.Connection) error {
 	return nil
 }
 
-// half is one of the things a worker does at the same time as the other.
-type half struct {
+// part is one of the things a worker does at the same time.
+type part struct {
 	name string
 	run  func(context.Context) error
 }
 
-// runTogether runs the halves until ctx ends or one of them ends by itself,
-// and then stops them all. A half that is not back within the grace is left
+// runTogether runs the parts until ctx ends or one of them ends by itself,
+// and then stops them all. One that is not back within the grace is left
 // behind: a relay in a write to a broker that does not read, consumers that
 // wait for the broker's answer to their cancelling.
-func runTogether(ctx context.Context, grace time.Duration, log *slog.Logger, halves ...half) error {
+func runTogether(ctx context.Context, grace time.Duration, log *slog.Logger, parts ...part) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	ended := make(chan error, len(halves))
-	for _, h := range halves {
+	ended := make(chan error, len(parts))
+	for _, p := range parts {
 		go func() {
-			err := h.run(ctx)
+			err := p.run(ctx)
 			if err != nil {
-				err = fmt.Errorf("%s: %w", h.name, err)
+				err = fmt.Errorf("%s: %w", p.name, err)
 			}
 			ended <- err
 		}()
 	}
 
 	var first error
-	running := len(halves)
+	running := len(parts)
 	select {
 	case first = <-ended:
 		running--
@@ -142,7 +148,7 @@ func runTogether(ctx context.Context, grace time.Duration, log *slog.Logger, hal
 			first = errors.Join(first, err)
 			running--
 		case <-deadline:
-			log.Warn("the worker ends although one of its halves has not stopped")
+			log.Warn("the worker ends although one of its parts has not stopped")
 			return first
 		}
 	}

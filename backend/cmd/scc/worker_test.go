@@ -86,7 +86,7 @@ func TestTheWorkerEndsWhenItsRelayCannotGoOn(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatalf("the worker did not end; it wrote: %s", out.String())
 	}
-	if said := out.String(); strings.Contains(said, "one of its halves has not stopped") {
+	if said := out.String(); strings.Contains(said, "one of its parts has not stopped") {
 		t.Errorf("the consumers were not stopped when the relay ended: %s", said)
 	}
 }
@@ -112,7 +112,7 @@ func TestTheWorkerEndsWhenItsConsumersCannotGoOn(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatalf("the worker did not end; it wrote: %s", out.String())
 	}
-	if said := out.String(); strings.Contains(said, "one of its halves has not stopped") {
+	if said := out.String(); strings.Contains(said, "one of its parts has not stopped") {
 		t.Errorf("the relay was not stopped when the consumers ended: %s", said)
 	}
 }
@@ -237,7 +237,7 @@ func stopWithoutTheBroker(t *testing.T, writing bool) {
 	case <-time.After(25 * time.Second):
 		t.Fatalf("the worker did not end %v after the stop; it wrote: %s", time.Since(stopped), out.String())
 	}
-	if said := out.String(); !strings.Contains(said, "one of its halves has not stopped") {
+	if said := out.String(); !strings.Contains(said, "one of its parts has not stopped") {
 		t.Errorf("the worker did not say that it left its consumers behind: %s", said)
 	}
 }
