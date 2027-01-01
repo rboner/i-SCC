@@ -115,6 +115,25 @@ func TestWordsThatTheOfferAdds(t *testing.T) {
 		{"çanak ve %10 indirim", "%10 indirim ve çanta", "çanta"},
 		{"çay ve %10 indirim", "%10 indirim ve çanta", "çanta"},
 		{"Bursa'ya özel %10 indirim", "Bursa’ya özel %10 indirim", ""},
+		// A number in words, on either side and of two words.
+		{"3 al 2 öde, %10 indirim", "%10 indirim ve üç al iki öde", ""},
+		{"3 al 2 öde, %10 indirim", "%10 indirim ve beş al iki öde", "beş"},
+		{"%20 indirim ve on iki taksit", "%20 indirim ve 12 taksit", ""},
+		{"%20 indirim ve 12 taksit", "%20 indirim ve on iki taksit", ""},
+		{"%20 indirim ve on iki taksit", "%20 indirim ve 2 taksit", "2"},
+		{"%20 indirim ve 2 taksit", "%20 indirim ve on iki taksit", "on iki"},
+		{"%20 indirim ve on iki taksit", "%20 indirim ve on iki taksit", ""},
+		{"%20 indirim ve yüz beş puan", "%20 indirim ve 105 puan", ""},
+		// Words for a number that are other words as well.
+		{"1.000 TL altına %10, üstüne %20 indirim", "1.000 TL altı %10, üstü %20 indirim", ""},
+		{"yüze özel bakım ürünlerinde %20 indirim", "yüz bakım ürünlerinde %20 indirim", ""},
+		{"%10 indirim ve 1.500 puan hediye", "%10 indirim ve 1500 puan hediye", ""},
+		{"%10 indirim ve 1.500 puan hediye", "%10 indirim ve 500 puan hediye", "500"},
+		{"%10 indirim: 1.500 puan, 2.500 puan.", "%10 indirim: 1500 puan, 2500 puan.", ""},
+		{"%20 indirim, 10.01.2027'ye kadar", "%20 indirim, 10.01'e kadar", ""},
+		{"3 ürün seçip sepete ekleyene %20 indirim", "3 ürün seç, %20 indirim", ""},
+		// Four letters in common, and no ending behind them.
+		{"montlarda %20 indirim", "%20 indirim ve montaj", "montaj"},
 	} {
 		a := written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: c.brief, Role: RoleOffer})
 		a.Offer = Offer{Discount: c.discount}

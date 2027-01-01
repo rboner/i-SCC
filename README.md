@@ -232,7 +232,7 @@ The three need the stack to run.
 
 ## Known limits
 
-- A warning tells when the offer has a number, a code or a last day that the brief does not have. Other words next to a number that is right are not compared: when the brief says "%20 indirim" and the model reads "%20 indirim ve ücretsiz kargo", nothing says so but the offer itself, which stands on the page and in the review.
+- The words and the numbers of an offer are compared with the brief one by one, and another ending makes no other word, except "-siz": "ücretsiz" is not "ücret". A new meaning that is made of words the brief has is not told, and neither is a word that only looks like one of them: "erkek" for "erken".
 - The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
 - Who of the selected customers may be written to, and the numbers per channel, are in the answer to the approval. To see them before approving comes with the review step.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
