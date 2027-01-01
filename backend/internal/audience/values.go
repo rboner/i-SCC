@@ -39,7 +39,8 @@ var (
 func tidy(text string) string { return string(spell(text).letters) }
 
 // take calls found for every place of the forms in a text and returns the
-// text with those places blank. Nothing else moves.
+// text with marks in those places: what stood on the two sides of a value does not
+// stand together without it. Nothing else moves.
 func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimals string)) string {
 	for _, form := range forms {
 		for _, m := range form.FindAllStringSubmatchIndex(text, -1) {
@@ -51,7 +52,7 @@ func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimal
 				decimals = text[m[4]:m[5]]
 			}
 			found(m[0], text[m[2]:m[3]], decimals)
-			text = text[:m[0]] + strings.Repeat(" ", m[1]-m[0]) + text[m[1]:]
+			text = text[:m[0]] + strings.Repeat(".", m[1]-m[0]) + text[m[1]:]
 		}
 	}
 	return text
@@ -137,6 +138,22 @@ func added(discount, text string) []string {
 		}
 	}
 	return out
+}
+
+// inLine puts words that are told into one line. Two words for a number that stood
+// apart do so there as well: "on, beş" and not "on beş", which is another number.
+func inLine(words []string) string {
+	var out strings.Builder
+	for i, w := range words {
+		if i > 0 && len(spell(words[i-1]+" "+w).stems()) == 1 {
+			out.WriteString(",")
+		}
+		if i > 0 {
+			out.WriteString(" ")
+		}
+		out.WriteString(w)
+	}
+	return out.String()
 }
 
 // withoutPoints writes "1.500 puan" as "1500 puan", which is how another one may
@@ -247,7 +264,7 @@ func (w stem) same(o stem) bool {
 // shortEnding is an ending of at most two letters, as of "montun", "çaya" and
 // "öder", or none. A word can also lose its last letter to one: the "p" of "kitap"
 // in front of the "bı" of "kitabı". The "aj" of "montaj" is no ending.
-var shortEnding = regexp.MustCompile(`^(?:[aeıiuünmkptçrlşz]|[^aeıioöuü][aeıiuü]|[aeıiuü][mnkzrşptl])?$`)
+var shortEnding = regexp.MustCompile(`^(?:[aeıiuünmkptçr]|[^aeıioöuü][aeıiuü]|[aeıiuü][mnkzrşp])?$`)
 
 // sameWord says whether two words differ in their ending only: "indirim" and
 // "indirimli", "ürünlerimizde" and "ürünlerde", "kitap" and "kitabı". The fewer
