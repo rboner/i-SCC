@@ -273,6 +273,7 @@ const (
 // that the text does not mention.
 func Compare(t Text, offer audience.Offer) []Warning {
 	out := []Warning{}
+	offer.Discount, offer.Ends = strings.TrimSpace(offer.Discount), strings.TrimSpace(offer.Ends)
 	text := norm.NFC.String(t.Subject + " . " + t.Body)
 	said, offered := audience.OfferValues(audience.Offer{Discount: text}), audience.OfferValues(offer)
 	for _, v := range said {
@@ -291,10 +292,34 @@ func Compare(t Text, offer audience.Offer) []Warning {
 	if offer.Ends != "" && !audience.Mentioned(text, offer.Ends) {
 		out = append(out, left(offer.Ends))
 	}
-	if offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: offer.Discount})) == 0 && !audience.Mentioned(text, offer.Discount) {
-		out = append(out, left(offer.Discount))
+	if offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: offer.Discount})) == 0 {
+		if !audience.Mentioned(text, offer.Discount) {
+			out = append(out, left(offer.Discount))
+		}
+		return out
+	}
+	// Next to a number only what promises something more: "%20 indirim ve
+	// ücretsiz kargo". The other words are free, "%20 indirim" and "%20 kaçmaz".
+	for _, words := range promises {
+		if word := oneOf(offer.Discount, words); word != "" && oneOf(text, words) == "" {
+			out = append(out, left(word))
+		}
 	}
 	return out
+}
+
+// promises are words for something that an offer gives. Those of one row say the
+// same.
+var promises = [][]string{{"ücretsiz", "bedava"}, {"hediye"}}
+
+// oneOf returns the first of some words that stands in a text, or nothing.
+func oneOf(text string, words []string) string {
+	for _, w := range words {
+		if audience.Mentioned(text, w) {
+			return w
+		}
+	}
+	return ""
 }
 
 // isAmount says whether a value of an offer is a percentage or an amount, in the

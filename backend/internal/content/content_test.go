@@ -217,6 +217,13 @@ func TestCompareTheRestOfTheOffer(t *testing.T) {
 		{"Ücretsiz kargoyla gelir", free, nil},
 		{"Kapınıza gelir", free, []string{OfferLeft + " ücretsiz kargo"}},
 		{"%20 kaçmaz", audience.Offer{Discount: "%20 indirim"}, nil},
+		// Next to a number the words that promise something are looked for.
+		{"%20 indirim sizi bekliyor", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz"}},
+		{"%20 indirim, kargo da bedava", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, nil},
+		{"500 TL üzeri ücretsiz kargo", audience.Offer{Discount: "500 TL üzeri ücretsiz kargo"}, nil},
+		{"100 TL indirim", audience.Offer{Discount: "100 TL indirim ve kahve hediye"}, []string{OfferLeft + " hediye"}},
+		{"Merhaba", audience.Offer{Discount: " ", Ends: " "}, nil},
+		{"100 TL indirim, hediyeniz hazır", audience.Offer{Discount: "100 TL indirim ve kahve hediye"}, nil},
 		{"1.500 TL indirim sizi bekliyor", audience.Offer{Discount: "500 TL indirim"}, []string{NotOffered + " 1500 TL", OfferLeft + " 500 TL"}},
 		{"500 TL indirim", audience.Offer{Discount: "500 TL indirim"}, nil},
 		{"%20,5 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " %20.5", OfferLeft + " %20"}},
