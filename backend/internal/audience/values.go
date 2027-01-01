@@ -39,7 +39,7 @@ var (
 func tidy(text string) string { return string(spell(text).letters) }
 
 // take calls found for every place of the forms in a text and returns the
-// text with those places blank. Nothing else moves.
+// text with a # at each of those places. Nothing else moves.
 func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimals string)) string {
 	for _, form := range forms {
 		for _, m := range form.FindAllStringSubmatchIndex(text, -1) {
@@ -51,7 +51,7 @@ func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimal
 				decimals = text[m[4]:m[5]]
 			}
 			found(m[0], text[m[2]:m[3]], decimals)
-			text = text[:m[0]] + strings.Repeat(" ", m[1]-m[0]) + text[m[1]:]
+			text = text[:m[0]] + "#" + strings.Repeat(" ", m[1]-m[0]-1) + text[m[1]:]
 		}
 	}
 	return text
@@ -115,6 +115,7 @@ var noCode = regexp.MustCompile(`^(?:SMS|\d*(?:TL|TRY|L[İI]RA))$`)
 // added returns the words and the numbers of a discount that a text does not have.
 // Percentages, amounts and codes are compared elsewhere.
 func added(discount, text string) []string {
+	discount, text = withoutPoints(discount), withoutPoints(text)
 	offered, has := spell(discount), spell(text).stems()
 	values, others, said := offers(discount), otherNumbers(discount), otherNumbers(text)
 	var out []string
@@ -124,10 +125,12 @@ func added(discount, text string) []string {
 		switch {
 		case smallWords[w.says], unitOrCode.MatchString(w.says), slices.ContainsFunc(values, is):
 			known = true
+		case w.number > 0 && slices.Contains(said, strconv.FormatInt(w.number, 10)):
+			known = true
 		case strings.ContainsFunc(w.says, unicode.IsDigit):
 			known = !slices.Contains(others, w.says) || slices.Contains(said, w.says)
 		default:
-			known = slices.ContainsFunc(has, func(h stem) bool { return is(h.says) || sameWord(w.says, h.says) })
+			known = slices.ContainsFunc(has, w.same)
 		}
 		if !known {
 			out = append(out, string(offered.original[offered.at[w.from]:offered.at[w.to-1]+1]))
@@ -135,6 +138,42 @@ func added(discount, text string) []string {
 	}
 	return out
 }
+
+// inLine puts words that are told into one line. Two words for a number that stood
+// apart do so there as well: "on, beş" and not "on beş", which is another number.
+func inLine(words []string) string {
+	var out strings.Builder
+	for i, w := range words {
+		if i > 0 && len(spell(words[i-1]+" "+w).stems()) == 1 {
+			out.WriteString(",")
+		}
+		if i > 0 {
+			out.WriteString(" ")
+		}
+		out.WriteString(w)
+	}
+	return out.String()
+}
+
+// withoutPoints writes "1.500 puan" as "1500 puan", which is how another one may
+// write it. An amount of lira is read the same in both forms. The points of
+// "10.01.2027" are left: what looks like a number there has digits around it.
+func withoutPoints(text string) string {
+	out, done := "", 0
+	for _, at := range anyNumber.FindAllStringIndex(text, -1) {
+		n := text[at[0]:at[1]]
+		if !digitInFront.MatchString(text[:at[0]]) && !digitBehind.MatchString(text[at[1]:]) {
+			n = strings.ReplaceAll(n, ".", "")
+		}
+		out, done = out+text[done:at[0]]+n, at[1]
+	}
+	return out + text[done:]
+}
+
+var (
+	digitInFront = regexp.MustCompile(`\d\.?$`)
+	digitBehind  = regexp.MustCompile(`^\.?\d`)
+)
 
 // unitOrCode is a word that only says what a number or a word next to it is.
 var unitOrCode = regexp.MustCompile(`^(?:tl|try|lira\pL*|yüzde|kod\pL*)$`)
@@ -145,10 +184,8 @@ func otherNumbers(text string) []string {
 	ignore := func(int, string, string) {}
 	var out []string
 	for _, w := range spell(take(take(tidy(text), percents, ignore), liras, ignore)).stems() {
-		if n, ok := lookup(units, w.says); ok {
-			out = append(out, strconv.FormatInt(n, 10))
-		} else if n, ok := lookup(tens, w.says); ok {
-			out = append(out, strconv.FormatInt(n, 10))
+		if w.number > 0 {
+			out = append(out, strconv.FormatInt(w.number, 10))
 		} else if _, err := strconv.ParseInt(w.says, 10, 64); err == nil {
 			out = append(out, w.says)
 		}
@@ -157,10 +194,11 @@ func otherNumbers(text string) []string {
 }
 
 // stem is a word of a text without what follows an apostrophe: the "Bursa" of
-// "Bursa'da".
+// "Bursa'da". A number of several words is one: "on iki", "yüz yirmi beş".
 type stem struct {
 	from, to int
 	says     string // in small letters
+	number   int64  // what a word for a number stands for, 0 for any other word
 }
 
 func (text spelled) stems() []stem {
@@ -175,11 +213,57 @@ func (text spelled) stems() []stem {
 		}
 		ending := from > 1 && text.letters[from-1] == '\'' && text.letters[from-2] != ' '
 		if i > from && !ending {
-			out = append(out, stem{from, i, strings.ToLower(string(text.letters[from:i]))})
+			out = text.add(out, stem{from: from, to: i, says: strings.ToLower(string(text.letters[from:i]))})
 		}
 	}
 	return out
 }
+
+// add puts a word behind the others. When it goes on with the number in front of
+// it, the two become one. A mark between them keeps them apart: "yirmi, beş".
+func (text spelled) add(words []stem, w stem) []stem {
+	w.number, _ = lookup(units, w.says)
+	if w.number == 0 {
+		w.number, _ = lookup(tens, w.says)
+	}
+	if last := len(words) - 1; last >= 0 {
+		before := words[last]
+		n := together(before.number, w.number)
+		if n > 0 && strings.TrimSpace(string(text.letters[before.to:w.from])) == "" {
+			w.from, w.says, w.number = before.from, before.says+" "+w.says, n
+			words = words[:last]
+		}
+	}
+	return append(words, w)
+}
+
+// together returns the number that two words for a number make, or 0 when they
+// are two numbers: "on iki" is 12, "yüz yirmi" 120 and "iki yüz" 200.
+func together(a, b int64) int64 {
+	switch {
+	case a == 0 || b == 0:
+		return 0
+	case b < 10 && a%10 == 0, b < 100 && a%100 == 0:
+		return a + b
+	case b == 100 && a > 1 && a < 10:
+		return a * b
+	}
+	return 0
+}
+
+// same says whether two words are the same number, or the same word with another
+// ending.
+func (w stem) same(o stem) bool {
+	if w.number > 0 && o.number > 0 || strings.Contains(w.says+o.says, " ") {
+		return w.number == o.number
+	}
+	return w.says == o.says || sameWord(w.says, o.says)
+}
+
+// shortEnding is an ending of at most two letters, as of "montun", "çaya" and
+// "öder", or none. A word can also lose its last letter to one: the "p" of "kitap"
+// in front of the "bı" of "kitabı". The "aj" of "montaj" is no ending.
+var shortEnding = regexp.MustCompile(`^(?:[aeıiuünmkptçr]|[^aeıioöuü][aeıiuü]|[aeıiuü][mnkzrşp])?$`)
 
 // sameWord says whether two words differ in their ending only: "indirim" and
 // "indirimli", "ürünlerimizde" and "ürünlerde", "kitap" and "kitabı". The fewer
@@ -195,7 +279,7 @@ func sameWord(a, b string) bool {
 		return slices.ContainsFunc([]string{"siz", "suz", "süz"}, func(s string) bool { return strings.HasPrefix(rest, s) })
 	}
 	short := func(rest string) bool {
-		return len([]rune(rest)) <= 2 || strings.HasPrefix(rest, "ler") || strings.HasPrefix(rest, "lar")
+		return shortEnding.MatchString(rest) || strings.HasPrefix(rest, "ler") || strings.HasPrefix(rest, "lar")
 	}
 	switch {
 	case without(restX), without(restY):
