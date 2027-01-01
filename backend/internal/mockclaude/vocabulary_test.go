@@ -103,7 +103,7 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		"Podcast dinleyen bütün müşterilere":                  audience.NeedsDecision,
 		"Gold olmayanlara %10 indirim":                        audience.NeedsDecision,
 		"Gold üyelere KDV hariç 500 TL indirim":               audience.Ready,
-		"Bütün müşteriler değil, gold üyelere %10 indirim":    audience.Ready,
+		"Bu kez bütün müşteriler değil, gold üyelere":         audience.Ready,
 		"Gold üyelere %20 indirim, indirimli ürünler hariç":   audience.Ready,
 		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere": audience.NeedsDecision,
 		"Son 14 günde sepetinde ayakkabı bırakan müşterilere": audience.NeedsDecision,
