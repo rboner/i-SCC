@@ -46,6 +46,12 @@ fi
 grep -q '^COPY .*/etc/ssl/certs/ca-certificates\.crt /etc/ssl/certs/$' backend/Dockerfile 2>/dev/null ||
   bad "backend/Dockerfile copies no root certificates into the image, so it cannot call the Claude API"
 
+# The API starts with the mock that reads its briefs. Without that,
+# `docker compose up api` brings up an API that reads none, and no test starts
+# the services.
+sed -n '/^  api:$/,/^  [a-z]/p' compose.yaml 2>/dev/null | sed -n '/^    depends_on:$/,/^    [a-z]/p' | grep -q '^      llm-mock:$' ||
+  bad "the service api in compose.yaml does not depend on llm-mock, so an API that is started alone reads no brief"
+
 # Briefs that are kept apart are refused inside the repository. The script is
 # run for it, with a docker that does nothing, so that a guard that is gone
 # starts no stack.
