@@ -313,8 +313,8 @@ var twoAmounts = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+ ?- ?\d{1,3}(?:\.\d{3})
 
 // A time of day: "18:00" and "9.30", or "saat 18" without minutes.
 var (
-	clock  = regexp.MustCompile(`\b([01]?\d|2[0-3])[:.]([0-5]\d)\b`)
-	oClock = regexp.MustCompile(`(?i)\bsaat[\s\p{Zs}]+([01]?\d|2[0-3])(?:[^\d:.\p{L}]|[:.]?$|[:.]\D)`)
+	clock  = regexp.MustCompile(`\b([01]?\d|2[0-4])[:.]([0-5]\d)\b`)
+	oClock = regexp.MustCompile(`(?i)\bsaat[\s\p{Zs}]+([01]?\d|2[0-4])(?:[^\d:.\p{L}]|[:.]?$|[:.]\D)`)
 )
 
 // hours returns the times of day in a text, in one form.

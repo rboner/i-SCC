@@ -380,6 +380,8 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Saat 10.10.2027'de duruyor", audience.Offer{Ends: "10 Ekim"}, nil},
 		{"10 Ocak 0:00'a kadar", audience.Offer{Ends: "10 Ocak 00:00"}, nil},
 		{"10 Ocak 00:00", audience.Offer{Ends: "10 Ocak 0:00"}, nil},
+		{"31 Aralık 18:00'e kadar", audience.Offer{Ends: "31 Aralık 24:00"}, []string{OfferLeft + " 24:00"}},
+		{"31 Aralık saat 24'e kadar", audience.Offer{Ends: "31 Aralık 24:00"}, nil},
 		{"10 Ocak 23:59'a kadar", audience.Offer{Ends: "10 Ocak saat 18'e kadar"}, []string{OfferLeft + " 18:00"}},
 		{"10 Ocak 00:30'a kadar", audience.Offer{Ends: "10 Ocak 0:30"}, nil},
 		{"10 Ocak saat 18'e kadar", audience.Offer{Ends: "10 Ocak 18:00"}, nil},

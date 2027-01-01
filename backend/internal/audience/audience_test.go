@@ -582,6 +582,11 @@ func TestAGroupAndTheRule(t *testing.T) {
 		{segment.All, []segment.Condition{tier(segment.NotIn, "gold")}, "gold üyelere kahve", stops},
 		{segment.Any, []segment.Condition{bursa, gold}, "gold üyelere kahve", stops},
 		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki veya gold üyelere kahve", told},
+		// Side by side they are the gold ones of Bursa, and the rule takes more.
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki tüm gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold üyelere kahve", told},
+		{segment.Any, []segment.Condition{where("city", segment.In, "Bursa", "Ankara")}, "Bursa Ankara'daki üyelere kahve", told},
 		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold ve VIP üyelere kahve", stops},
 		{segment.Any, []segment.Condition{gold}, "gold üyelere kahve", ""},
 		{segment.Any, []segment.Condition{gold}, "gold ve VIP üyelere kahve", stops},
