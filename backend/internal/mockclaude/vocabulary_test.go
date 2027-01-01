@@ -94,6 +94,9 @@ func TestTheVocabulary(t *testing.T) {
 		"30 yaşından büyük müşterilere":              {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
 		"5.000 TL'den fazla harcayan müşterilere":    {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend}},
 		"Toplam 5.000 TL'den az harcayanlara":        {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.LessThan, Value: &spend}},
+		"Toplam en az 5.000 TL harcamış müşterilere": {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
+		"Toplam en az 5.000 TL harcaYANLARA":         {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
+		"Son 30 günde alışveriş yapmış müşterilere":  {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},
 		"Toplam en az 5.000 TL harcayan müşterilere": {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
 	} {
 		result, _, err := read(t, brief)
@@ -160,6 +163,31 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		}
 		if strings.HasPrefix(brief, "Bütün") && result.Reading.Segment.Scope != segment.Everyone {
 			t.Errorf("%q: %+v, want everyone", brief, result.Reading.Segment)
+		}
+	}
+}
+
+// A verb in a form that the mock does not know may say the opposite, and "not
+// three times" is not "never". It asks, and makes no condition of either.
+func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
+	for _, brief := range []string{
+		"Son 30 günde alışveriş yapmadıysanız %10 indirim",
+		"Son 3 ayda hiç alışveriş yapmadılar",
+		"Son 30 günde alışveriş yapmayıp bizi unutanlara",
+		"Son 30 günde siteye girmediler",
+		"Son 30 günde sitemizi ziyaret etmediyseniz",
+		"Toplam en az 5.000 TL harcamayan müşterilere",
+		"Toplam en az 5.000 TL harcamamış müşterilere",
+		"Son 30 günde en az 3 kez alışveriş yapmayan müşterilere",
+		"Son 30 günde en az 1 kez alışveriş yapmayan müşterilere",
+		"Son 30 günde siteye en az 3 kez girmeyen müşterilere",
+	} {
+		result, _, err := read(t, brief)
+		if err != nil || result.Outcome != audience.NeedsDecision || result.Reading.Segment.Rule != nil {
+			t.Errorf("%q: %s, %+v, %v; want a question and no rule", brief, result.Outcome, result.Reading.Segment.Rule, err)
+		}
+		if d := result.Reading.Offer.Discount; d != "" && d != "%10 indirim" {
+			t.Errorf("%q: the offer is %q", brief, d)
 		}
 	}
 }
