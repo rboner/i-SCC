@@ -3,88 +3,10 @@ package eval
 import (
 	"fmt"
 	"slices"
-	"testing"
 
 	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
-
-// Every rule that is one step away from a rule written by hand selects other
-// customers. Where one does not, a model could make that mistake and be
-// scored as right, so either a customer is missing or the two rules mean the
-// same, and the list below says why.
-//
-// This tests the customers, not the model: it shows that they tell the
-// mistakes of this list apart, and not that they tell every mistake apart.
-func TestEveryNeighbourOfARuleSelectsOthers(t *testing.T) {
-	conn := open(t)
-	// Neighbours that mean the same as the rule, by name. None so far.
-	same := map[string]string{}
-	total, seen := 0, map[string]bool{}
-	// The customers that are there for something: the ones a brief means,
-	// and the ones that alone tell a neighbour from its rule.
-	needed := map[int64]bool{}
-	for _, b := range briefs(t) {
-		if b.Reference == nil {
-			continue
-		}
-		for _, id := range b.Customers {
-			needed[id] = true
-		}
-		list := neighbours(*b.Reference)
-		if len(list) == 0 {
-			t.Errorf("%s: its rule has no neighbour", b.Name)
-		}
-		for _, n := range list {
-			total++
-			name := b.Name + ": " + n.what
-			seen[name] = true
-			apart := difference(selects(t, conn, n.segment), b.Customers)
-			if len(apart) == 1 {
-				needed[apart[0]] = true
-			}
-			if len(apart) == 0 && same[name] == "" {
-				t.Errorf("%s: selects %v too, so nothing tells it from the rule", name, b.Customers)
-			}
-		}
-	}
-	for name := range same {
-		if !seen[name] {
-			t.Errorf("%q is listed as meaning the same, and is no neighbour", name)
-		}
-	}
-	customers, err := Customers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range customers {
-		if !needed[c.ID] {
-			t.Errorf("customer %d (%s) tells nothing apart that the others do not", c.ID, c.Why)
-		}
-	}
-	t.Logf("%d neighbours, %d of them mean the same as their rule", total, len(same))
-	// The exact number, which the README names too: with a limit below it, a
-	// kind of step could be lost and nobody would know.
-	if total != 136 {
-		t.Errorf("%d neighbours were made, want 136: a step was lost or added", total)
-	}
-}
-
-// difference returns the ids that are in one of the two lists only.
-func difference(a, b []int64) []int64 {
-	var apart []int64
-	for _, id := range a {
-		if !slices.Contains(b, id) {
-			apart = append(apart, id)
-		}
-	}
-	for _, id := range b {
-		if !slices.Contains(a, id) {
-			apart = append(apart, id)
-		}
-	}
-	return apart
-}
 
 type neighbour struct {
 	what    string
@@ -225,4 +147,20 @@ func clone(s segment.Segment) segment.Segment {
 		r.Conditions[i].Values = slices.Clone(r.Conditions[i].Values)
 	}
 	return segment.Segment{Scope: s.Scope, Rule: &r}
+}
+
+// difference returns the ids that are in one of the two lists only.
+func difference(a, b []int64) []int64 {
+	var apart []int64
+	for _, id := range a {
+		if !slices.Contains(b, id) {
+			apart = append(apart, id)
+		}
+	}
+	for _, id := range b {
+		if !slices.Contains(a, id) {
+			apart = append(apart, id)
+		}
+	}
+	return apart
 }

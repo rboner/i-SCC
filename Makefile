@@ -12,6 +12,10 @@
 #   make audit      known vulnerabilities in the Go modules of backend/. Not part
 #                   of `make check`: it needs the network, and its result changes
 #                   when the vulnerability database does.
+#   make eval       measure the model with the briefs of the eval. With
+#                   LLM_MODE=real it asks Claude and costs money. APART is a
+#                   folder with briefs that are kept out of the repository.
+#   make eval-cases only check the briefs, those of APART too. Asks no model.
 #   make outage     close the mock provider of the running stack for SECONDS;
 #   make throttle   or make it answer 429 for SECONDS. CHANNEL is sms or
 #                   email; without it both. SECONDS=0 ends it.
@@ -26,7 +30,7 @@ unexport ANTHROPIC_API_KEY
 # One target per product area. backend is Go, frontend is an npm project.
 AREAS := backend frontend
 
-.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history outage throttle $(AREAS)
+.PHONY: test check precommit hooks audit hygiene secrets-staged secrets-history eval eval-cases outage throttle $(AREAS)
 
 test: $(AREAS)
 	@missing=""; for a in $(AREAS); do [ -d "$$a" ] || missing="$$missing $$a"; done; \
@@ -71,6 +75,11 @@ audit:
 # frontend/ does not exist.
 frontend:
 	@sh scripts/check-frontend.sh
+
+# Not a check, and in no check: with LLM_MODE=real it costs money. The key has
+# to be in .env, because no program that make starts gets it from the shell.
+eval eval-cases:
+	@APART="$(APART)" sh scripts/eval.sh $@
 
 # The commands run inside the container of the provider, with its own binary.
 # Without SECONDS the binary prints how it is used and fails.

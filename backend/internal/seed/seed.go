@@ -39,8 +39,9 @@ var (
 		"Arslan", "Doğan", "Kılıç", "Aslan", "Çetin", "Kara", "Koç", "Kurt", "Özkan", "Şimşek",
 		"Polat", "Korkmaz", "Erdoğan", "Güneş", "Bulut", "Aksoy", "Tekin", "Uçar", "Güler", "Işık",
 	}
-	// Long names, for texts that have to fit a limit with the name filled in.
-	longFirstNames = []string{"Abdurrahman Gazi Muhammed Mustafa", "Fatma Zehra Nurefşan Gülbahar", "Muhammed Abdülkadir Selahattin"}
+	// LongFirstNames are for texts that have to fit a limit with the name
+	// filled in.
+	LongFirstNames = []string{"Abdurrahman Gazi Muhammed Mustafa", "Fatma Zehra Nurefşan Gülbahar", "Muhammed Abdülkadir Selahattin"}
 	longLastNames  = []string{"Karaosmanoğlu Büyükdemirci", "Hacıibrahimoğlu Küçükyılmaz"}
 
 	// How many customers out of a hundred live in each city of the catalogue,
@@ -122,7 +123,7 @@ func generate(now time.Time) rows {
 		case n < 3:
 			first = nil // some customers have no first name
 		case n < 4:
-			first = pick(r, longFirstNames)
+			first = pick(r, LongFirstNames)
 			last = pick(r, longLastNames)
 		}
 

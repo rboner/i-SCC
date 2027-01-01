@@ -165,15 +165,7 @@ func StartWriting(ctx context.Context, db DB, id int64, channel string, now time
 			return fmt.Errorf("read the %s text of campaign %d: %w", channel, id, err)
 		}
 		w.segmentVersion = version
-		w.order = writer.Order{Channel: channel, Audience: segment.Sentence(r.Segment, now), Offer: r.Offer, Longest: content.Longest(w.names)}
-		for _, p := range r.Phrases {
-			switch p.Role {
-			case audience.RoleOffer:
-				w.order.About = append(w.order.About, p.Text)
-			case audience.RoleTone:
-				w.order.Tone = append(w.order.Tone, p.Text)
-			}
-		}
+		w.order = writer.OrderFor(channel, r, segment.Sentence(r.Segment, now), w.names)
 		err = tx.QueryRow(ctx,
 			`insert into content_versions (campaign_id, segment_version_id, channel, status, origin, created_at)
 			 values ($1, $2, $3, 'generating', 'model', $4) returning id`, id, version, channel, now).Scan(&w.version)

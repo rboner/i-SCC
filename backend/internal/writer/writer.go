@@ -48,6 +48,21 @@ type Order struct {
 	Longest int
 }
 
+// OrderFor orders the text of a channel for a reading. sentence is its rule in
+// words, and names are the names the recipients are greeted with.
+func OrderFor(channel string, r audience.Reading, sentence string, names []string) Order {
+	o := Order{Channel: channel, Audience: sentence, Offer: r.Offer, Longest: content.Longest(names)}
+	for _, p := range r.Phrases {
+		switch p.Role {
+		case audience.RoleOffer:
+			o.About = append(o.About, p.Text)
+		case audience.RoleTone:
+			o.Tone = append(o.Tone, p.Text)
+		}
+	}
+	return o
+}
+
 // Event is something to show while a text is written.
 type Event struct {
 	// Kind is Delta or Repair.

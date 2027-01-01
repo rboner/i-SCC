@@ -6,6 +6,9 @@ secrets/
 *.pem
 *.key
 
+# What the mock says in an eval. Only a run with Claude is a result.
+docs/eval/*-mock/
+
 # Scratch files for the reviewer (the diff under review).
 .review/
 

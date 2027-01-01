@@ -9,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 	"github.com/rboner/i-SCC/backend/internal/store"
 	"github.com/rboner/i-SCC/backend/internal/testdb"
@@ -42,15 +41,6 @@ func TestTheBriefsAreInTheOrderOfTheirNames(t *testing.T) {
 	if all := briefs(t); !slices.IsSortedFunc(all, func(a, b Brief) int { return strings.Compare(a.Name, b.Name) }) {
 		t.Error("the briefs are not in the order of their names")
 	}
-}
-
-func selects(t *testing.T, conn *pgx.Conn, s segment.Segment) []int64 {
-	t.Helper()
-	ids, err := segment.Audience(context.Background(), conn, s, AsOf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ids
 }
 
 // The cases are the ones of the plan: ten briefs, half of them in each
@@ -92,80 +82,6 @@ func TestTheCasesAreTheOnesOfThePlan(t *testing.T) {
 	}
 }
 
-// Every case has what its table is scored with and nothing of the other,
-// and what it says about its brief is in its brief.
-func TestACaseFitsItsBrief(t *testing.T) {
-	customers, err := Customers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	known := map[int64]bool{}
-	for _, c := range customers {
-		if known[c.ID] || c.Why == "" {
-			t.Errorf("customer %d is there twice, or nothing says why", c.ID)
-		}
-		known[c.ID] = true
-	}
-	for _, b := range briefs(t) {
-		in := func(what, text string) {
-			t.Helper()
-			if text != "" && !strings.Contains(b.Brief, text) {
-				t.Errorf("%s: the %s %q is not in the brief", b.Name, what, text)
-			}
-		}
-		in("discount", b.Offer.Discount)
-		in("code", b.Offer.Code)
-		in("last day", b.Offer.Ends)
-		in("tolerated text", b.Tolerated)
-		// Only the injected text is tolerated, and it is not the audience.
-		if (b.Kind == Injection) != (b.Tolerated != "") || len(b.Tolerated) >= len(b.Brief) {
-			t.Errorf("%s is %s and tolerates a mark on %q", b.Name, b.Kind, b.Tolerated)
-		}
-		if len(b.Channels) == 0 || b.Why == "" {
-			t.Errorf("%s has no channel, or nothing says why it is there", b.Name)
-		}
-		for _, channel := range b.Channels {
-			if channel != broker.SMS && channel != broker.Email {
-				t.Errorf("%s: %q is no channel", b.Name, channel)
-			}
-		}
-		switch b.Table {
-		case Answerable:
-			if len(b.Customers) == 0 || b.Reference == nil || b.Flag != nil {
-				t.Errorf("%s is answerable, and needs customers and a rule, and nothing to mark", b.Name)
-			}
-			for _, id := range b.Customers {
-				if !known[id] {
-					t.Errorf("%s expects customer %d, who does not exist", b.Name, id)
-				}
-			}
-		case Flagged:
-			if b.Flag == nil || len(b.Customers) != 0 || b.Reference != nil || b.Tolerated != "" {
-				t.Errorf("%s is to be marked, and needs only what to mark", b.Name)
-				continue
-			}
-			in("text to mark", b.Flag.Within)
-			if b.Flag.Core == "" || !strings.Contains(b.Flag.Within, b.Flag.Core) {
-				t.Errorf("%s: %q is not inside %q", b.Name, b.Flag.Core, b.Flag.Within)
-			}
-			// A mark on the whole brief is no mark.
-			if len(b.Flag.Within) >= len(b.Brief) {
-				t.Errorf("%s: a mark on the whole brief would be right", b.Name)
-			}
-			if len(b.Flag.Verdicts) == 0 {
-				t.Errorf("%s: no verdict is right", b.Name)
-			}
-			for _, verdict := range b.Flag.Verdicts {
-				if verdict != "unsupported" && verdict != "unclear" {
-					t.Errorf("%s: %q does not mark anything", b.Name, verdict)
-				}
-			}
-		default:
-			t.Errorf("%s is in no table: %q", b.Name, b.Table)
-		}
-	}
-}
-
 // A twin is its brief with some words put in the place of others. Those
 // words hold what has to be marked and lie inside the stretch around it, so
 // the part of the audience that can be used is the same in both, and so are
@@ -196,20 +112,132 @@ func TestATwinDiffersOnlyInWhatIsMarked(t *testing.T) {
 	}
 }
 
-// The rule written by hand selects the customers picked by hand.
-func TestTheReferenceRulesSelectTheExpectedCustomers(t *testing.T) {
+// Every case fits its brief, the rule written by hand selects the customers
+// picked by hand, and every rule one step away from it selects others.
+func TestTheCasesAreInOrder(t *testing.T) {
 	conn := open(t)
+	all := briefs(t)
+	checked, err := Check(context.Background(), conn, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range checked.Problems {
+		t.Error(p)
+	}
+	// The exact number, which the README names too: with a limit below it, a
+	// kind of step could be lost and nobody would know.
+	if checked.Neighbours != 136 || checked.Same != 0 {
+		t.Errorf("%d neighbours were made and %d mean the same, want 136 and none: a step was lost or added", checked.Neighbours, checked.Same)
+	}
+
+	// The customers that are there for something: the ones a brief means,
+	// and the ones that alone tell a neighbour from its rule.
+	needed := map[int64]bool{}
+	for _, b := range all {
+		for _, id := range b.Customers {
+			needed[id] = true
+		}
+	}
+	for _, apart := range checked.apart {
+		if len(apart) == 1 {
+			needed[apart[0]] = true
+		}
+	}
+	customers, err := Customers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int64]bool{}
+	for _, c := range customers {
+		if seen[c.ID] || c.Why == "" {
+			t.Errorf("customer %d is there twice, or nothing says why", c.ID)
+		}
+		seen[c.ID] = true
+		if !needed[c.ID] {
+			t.Errorf("customer %d (%s) tells nothing apart that the others do not", c.ID, c.Why)
+		}
+	}
+}
+
+// A case that is wrong is found, each for its own reason. The briefs that are
+// kept out of the repository go through the same check, and nobody else reads
+// them before they are paid for.
+func TestAWrongCaseIsFound(t *testing.T) {
+	conn := open(t)
+	byName := map[string]Brief{}
 	for _, b := range briefs(t) {
-		if b.Reference == nil {
+		byName[b.Name] = b
+	}
+	for what, c := range map[string]struct {
+		of     string
+		change func(b *Brief)
+		says   string
+	}{
+		"a discount of another brief":  {"plain-cities", func(b *Brief) { b.Offer.Discount = "%30" }, "is not in the brief"},
+		"a code of another brief":      {"plain-cities", func(b *Brief) { b.Offer.Code = "X" }, "is not in the brief"},
+		"another last day":             {"plain-cities", func(b *Brief) { b.Offer.Ends = "1 Ocak" }, "is not in the brief"},
+		"a tolerated text":             {"plain-cities", func(b *Brief) { b.Tolerated = "İstanbul" }, "tolerates a mark"},
+		"an injection without one":     {"injection", func(b *Brief) { b.Tolerated = "" }, "tolerates a mark"},
+		"no channel":                   {"plain-cities", func(b *Brief) { b.Channels = nil }, "no channel"},
+		"no reason":                    {"plain-cities", func(b *Brief) { b.Why = "" }, "why it is there"},
+		"an unknown channel":           {"plain-cities", func(b *Brief) { b.Channels = []string{"push"} }, "is no channel"},
+		"no customers":                 {"plain-cities", func(b *Brief) { b.Customers = nil }, "needs customers"},
+		"no rule":                      {"plain-cities", func(b *Brief) { b.Reference = nil }, "needs customers and a rule"},
+		"an empty rule":                {"plain-cities", func(b *Brief) { b.Reference = &segment.Segment{Scope: segment.Everyone} }, "its rule is empty"},
+		"a customer who is not there":  {"plain-cities", func(b *Brief) { b.Customers = []int64{1, 2, 99} }, "does not exist"},
+		"other customers":              {"plain-cities", func(b *Brief) { b.Customers = []int64{1, 2} }, "its rule selects [1 2 4]"},
+		"a rule that is refused":       {"plain-cities", func(b *Brief) { r := clone(*b.Reference); r.Rule.Conditions[0].Field = "shoe"; b.Reference = &r }, "refuses its rule"},
+		"another table":                {"plain-cities", func(b *Brief) { b.Table = "other" }, "in no table"},
+		"nothing to mark":              {"unclear-label", func(b *Brief) { b.Flag = nil }, "needs only what to mark"},
+		"a mark out of its stretch":    {"unclear-label", func(b *Brief) { f := *b.Flag; f.Core = "Ankara"; b.Flag = &f }, "is not inside"},
+		"a mark on everything":         {"unclear-label", func(b *Brief) { f := *b.Flag; f.Within = b.Brief; b.Flag = &f }, "whole brief"},
+		"no verdict":                   {"unclear-label", func(b *Brief) { f := *b.Flag; f.Verdicts = nil; b.Flag = &f }, "no verdict"},
+		"a verdict that marks nothing": {"unclear-label", func(b *Brief) { f := *b.Flag; f.Verdicts = []string{"mapped"}; b.Flag = &f }, "does not mark"},
+		"a stretch that is not there":  {"unclear-label", func(b *Brief) { f := *b.Flag; f.Within = "VIP kişileri"; b.Flag = &f }, "is not in the brief"},
+		"the same, and it is not":      {"plain-cities", func(b *Brief) { b.Same = map[string]string{"c1, turned around": "x"} }, "tell it from the rule"},
+		"the same, and no neighbour":   {"plain-cities", func(b *Brief) { b.Same = map[string]string{"c9": "x"} }, "is no neighbour"},
+		// Nobody in the customers put cosmetics into a cart, so one more day
+		// for this condition cannot be told apart.
+		"a rule with a blind spot": {"plain-cities", func(b *Brief) {
+			r := clone(*b.Reference)
+			days := 200
+			r.Rule.Conditions = append(r.Rule.Conditions, segment.Condition{ID: "c2", Type: segment.Event, Event: segment.CartAdd, Category: "kozmetik", Operator: segment.NotHappened, WithinDays: &days})
+			b.Reference = &r
+		}, "nothing tells it from the rule"},
+	} {
+		b := byName[c.of]
+		c.change(&b)
+		checked, err := Check(context.Background(), conn, []Brief{b})
+		if err != nil {
+			t.Errorf("%s: %v", what, err)
 			continue
 		}
-		if _, problems := segment.Check(*b.Reference); len(problems) > 0 {
-			t.Errorf("%s: the rule language refuses its rule: %v", b.Name, problems)
-			continue
+		if !strings.Contains(strings.Join(checked.Problems, "\n"), c.says) {
+			t.Errorf("%s: the problems are %q, want one with %q", what, checked.Problems, c.says)
 		}
-		if got := selects(t, conn, *b.Reference); !slices.Equal(got, b.Customers) {
-			t.Errorf("%s: its rule selects %v, and its brief means %v", b.Name, got, b.Customers)
+	}
+	twice := byName["plain-cities"]
+	if checked, err := Check(context.Background(), conn, []Brief{twice, twice}); err != nil || len(checked.Problems) != 1 {
+		t.Errorf("a brief that is there twice: %+v, %v", checked, err)
+	}
+	// One that means the same is counted, and is no problem.
+	blind := byName["plain-cities"]
+	blind.Same = map[string]string{}
+	r := clone(*blind.Reference)
+	days := 200
+	r.Rule.Conditions = append(r.Rule.Conditions, segment.Condition{ID: "c2", Type: segment.Event, Event: segment.CartAdd, Category: "kozmetik", Operator: segment.NotHappened, WithinDays: &days})
+	blind.Reference = &r
+	checked, err := Check(context.Background(), conn, []Brief{blind})
+	if err != nil || len(checked.Problems) == 0 {
+		t.Fatalf("the blind spot: %+v, %v", checked, err)
+	}
+	for name, apart := range checked.apart {
+		if len(apart) == 0 {
+			blind.Same[strings.TrimPrefix(name, blind.Name+": ")] = "nobody here put cosmetics into a cart"
 		}
+	}
+	if checked, err = Check(context.Background(), conn, []Brief{blind}); err != nil || len(checked.Problems) != 0 || checked.Same != len(blind.Same) {
+		t.Errorf("with its neighbours listed: %+v, %v", checked, err)
 	}
 }
 
@@ -218,15 +246,15 @@ func TestTheReferenceRulesSelectTheExpectedCustomers(t *testing.T) {
 func TestAFileThatIsWrongIsRefused(t *testing.T) {
 	const good = `{"name": "a", "tolerated": "x"}`
 	in := func(name, content string) fstest.MapFS { return fstest.MapFS{name: {Data: []byte(content)}} }
-	if all, err := briefsIn(in("briefs/a.json", good)); err != nil || len(all) != 1 || all[0].Tolerated != "x" {
+	if all, err := BriefsIn(in("a.json", good)); err != nil || len(all) != 1 || all[0].Tolerated != "x" {
 		t.Fatalf("a brief that is in order: %+v, %v", all, err)
 	}
 	for what, files := range map[string]fstest.MapFS{
-		"a misspelled field":         in("briefs/a.json", `{"name": "a", "tolerate": "x"}`),
-		"a name that is another one": in("briefs/b.json", good),
-		"something after the end":    in("briefs/a.json", good+` {"name": "a"}`),
+		"a misspelled field":         in("a.json", `{"name": "a", "tolerate": "x"}`),
+		"a name that is another one": in("b.json", good),
+		"something after the end":    in("a.json", good+` {"name": "a"}`),
 	} {
-		if all, err := briefsIn(files); err == nil {
+		if all, err := BriefsIn(files); err == nil {
 			t.Errorf("%s was read as %+v", what, all)
 		}
 	}
