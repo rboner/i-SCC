@@ -2,7 +2,9 @@ package audience
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 // "Son 3 aydaki" and "geçen haftaki" name a length of time as "son 3 ayda" does.
@@ -92,6 +94,12 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"KIS20 kodunu iphone15 alanlara gönderelim":           {"KIS20"},
 		"KIS20 kodunuz iphone15 modellerinde geçerli":         {"KIS20"},
 		"KIS20 indirim kodunuz iphone15 modellerinde geçerli": {"KIS20"},
+		"KIS20 geçerli. Kodunuz yaz20":                        {"KIS20", "yaz20"},
+		"KIS20. Kodunuz YAZLIK":                               {"KIS20", "YAZLIK"},
+		"KIS20 kodunuz: YAZLIK":                               {"KIS20", "YAZLIK"},
+		"Kupon: %20lik indirim":                               {"%20"},
+		"İndirim kuponu: 50liralık":                           {"50 TL"},
+		"kod: 20lik":                                          nil,
 		"KIS20 kupon kodunuz iphone15 modellerinde geçerli":   {"KIS20"},
 		"KIS20 geldi, indirim kodunuz yaz20":                  {"KIS20", "yaz20"},
 		"KIS20 kodu A50 modellerinde geçerli":                 {"KIS20"},
@@ -173,6 +181,8 @@ func TestWordsThatTheOfferAdds(t *testing.T) {
 		{"yüze özel bakım ürünlerinde %20 indirim", "yüz bakım ürünlerinde %20 indirim", ""},
 		{"%10 indirim ve 1.500 puan hediye", "%10 indirim ve 1500 puan hediye", ""},
 		{"%10 indirim ve 1.500 puan hediye", "%10 indirim ve 500 puan hediye", "500"},
+		{"%10 indirim: 1.500 puan, 2.500 puan.", "%10 indirim: 1500 puan, 2500 puan.", ""},
+		{"%20 indirim, 10.01.2027'ye kadar", "%20 indirim, 10.01'e kadar", ""},
 		{"3 ürün seçip sepete ekleyene %20 indirim", "3 ürün seç, %20 indirim", ""},
 		// Four letters in common, and no ending behind them.
 		{"montlarda %20 indirim", "%20 indirim ve montaj", "montaj"},
@@ -199,5 +209,20 @@ func TestWordsOfTheAudienceAreNoOffer(t *testing.T) {
 	a.Offer = Offer{Discount: "%20 indirim ve ücretsiz kargo"}
 	if r, faults := check(a, who+" müşterilere %20 indirim"); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
 		t.Errorf("%v, %v; want the free shipping told as made up", faults, r.Warnings)
+	}
+}
+
+// A count right behind "kod" is no code, in small letters and in capitals, and is
+// one behind a colon.
+func TestACountIsNoCode(t *testing.T) {
+	for _, count := range strings.Fields("3gün 3hafta 3ay 3yıl 3sene 3saat 3dakika 3kez 3defa 3kişi 3adet") {
+		for _, c := range []string{count, strings.ToUpperSpecial(unicode.TurkishCase, count)} {
+			if got := offers("kodu " + c + " geçerli"); len(got) != 0 {
+				t.Errorf("kodu %s: %q, want no code", c, got)
+			}
+			if got := offers("kod: " + c); !slices.Equal(got, []string{c}) && len(c) > len("3ay") {
+				t.Errorf("kod: %s: %q, want it", c, got)
+			}
+		}
 	}
 }

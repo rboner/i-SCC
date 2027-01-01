@@ -57,7 +57,7 @@ func between(s, from, to string) string {
 }
 
 const (
-	or     = `(?:ya(?: )?da|ve(?: )?ya|yahut)` // also as people misspell it
+	or     = `(?:ya(?: )?da|ve(?: )?ya(?:hut)?|yahut)` // also as people misspell it
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
 	folks  = `(?:müşteri|üye|kullanıcı)(?:l[ae]r\p{L}*|[mydns]\p{L}*)?` // and not "üyelik"
@@ -92,7 +92,7 @@ var (
 	negated       = turkish(`^m[ae](?:y[ae]n|miş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
 	// nothing was bought at all, or nothing was put into the cart.
-	noCart        = turkish(` (?:hiç(?:bir (?:şey|ürün))?|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
+	noCart        = turkish(` (?:hiç(?:bir(?:şey| şey| ürün))?|hiçbir$|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
 	everyoneWords = turkish(`(?:bütün|tüm) ` + folks + `|herkes\p{L}*`)
 	offerWords    = turkish(`((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):?\s*([A-ZÇĞİÖŞÜ]+[0-9]+)`)
@@ -113,8 +113,10 @@ var (
 		`(?:gönder|yolla|yaz|at|git|ilet|duyur)m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)`)
 	onlyPeople = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
 	label      = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
-	// A phrase that goes on with the one behind it: "Bursa'daki", "Bursa'dakiler ve".
-	together      = turkish(`(?:k(?:ı|i)|[ae]n|,? (?:ve|` + or + `)) $`)
+	// What joins a phrase with the one behind it, and how a phrase ends that only
+	// says more about that one: "Bursa'daki", "alışveriş yapan".
+	joins         = turkish(`^,? (?:ve|ile|` + or + `) $`)
+	goesOn        = turkish(`(?:k(?:ı|i)|[ae]n)$`)
 	categoryWords = turkish(strings.Join(everyName(catalog.Category), "|"))
 	// Of an offer, and no people: what it is not for, and when it does not hold.
 	goods = turkish(`^(?:` + moments + ` |bun|\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|` + strings.Join(everyName(catalog.Category), "|") + `)`)

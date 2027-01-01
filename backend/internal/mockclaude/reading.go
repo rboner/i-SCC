@@ -143,14 +143,29 @@ func (r *reading) turnedAround() {
 				r.all[i], r.all[i].from, r.all[i].to = n, min(f.from, n.from), max(f.to, n.to)
 			}
 		}
-		// The "hariç" of a phrase right behind this one is about both: "Bursa'daki
-		// gold üyeler hariç", "Bursa'dakiler ve gold üyeler hariç".
 		for _, g := range r.all[:known] {
-			if f.to <= g.from && len(g.conditions) > 0 && excepts.MatchString(r.brief[g.from:g.to]) && together.MatchString(r.brief[f.from:g.from]) {
+			if f.to <= g.from && len(g.conditions) > 0 && r.exceptsBoth(f, g) {
 				r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock bu “hariç”in neyi kapsadığını bilemiyor."
 			}
 		}
 	}
+}
+
+// exceptsBoth says whether the "hariç" of a phrase is about the one in front of it
+// too: "Bursa'daki gold üyeler hariç", "Bursa'dakiler ve gold üyeler hariç". A
+// comma lists them only when everybody else is named: "Gold üyeler, Kayseri'dekiler
+// hariç" are the gold ones, and with "herkese" behind it they are left out.
+func (r *reading) exceptsBoth(f, g found) bool {
+	between := r.brief[f.to:g.from]
+	switch {
+	case !excepts.MatchString(r.brief[g.from:g.to]):
+		return false
+	case strings.TrimSpace(between) == ",":
+		return slices.ContainsFunc(r.all, func(e found) bool {
+			return e.everyone && g.to <= e.from && strings.TrimSpace(r.brief[g.to:e.from]) == ""
+		})
+	}
+	return joins.MatchString(between) || strings.TrimSpace(between) == "" && goesOn.MatchString(r.brief[f.from:f.to])
 }
 
 func condition(c segment.Condition) (found, bool) {

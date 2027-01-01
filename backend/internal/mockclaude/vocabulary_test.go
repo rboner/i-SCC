@@ -46,6 +46,8 @@ func TestTheMockAsksAboutAnOr(t *testing.T) {
 		"Konya'daki müşterilere veya sadece gold üyelere yazalım.":                             {"gold üyelere"},
 		"Konya'daki müşterilere (veya gold üyelere) yazalım.":                                  {"gold üyelere"},
 		"Konya'daki müşterilere yada gold üyelere %10 indirim.":                                {"gold üyelere"},
+		"Konya'daki müşterilere veyahut gold üyelere yazalım.":                                 {"gold üyelere"},
+		"Konya'daki müşterilere yahut gold üyelere yazalım.":                                   {"gold üyelere"},
 		"Konya'daki müşterilere ve ya gold üyelere yazalım.":                                   {"gold üyelere"},
 		"Gold üyelere ya da son 6 ay içinde alışveriş yapan müşterilere %10 indirim.":          {"alışveriş yapan müşterilere"},
 		"Gold üyelere veya bugüne kadar 5.000 TL'den fazla harcayan müşterilere kargo bedava.": {"5.000 TL'den fazla harcayan müşterilere"},
@@ -108,6 +110,7 @@ func TestTheVocabulary(t *testing.T) {
 		"Son 3 ayda hiç alışveriş yapmayan müşterilere":     {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
 		"Gümüş yada altın üyelere":                          {{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: []string{"silver", "gold"}}},
 		"Son 90 günde hiç bir ürün satın almayan üyelere":   {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
+		"Son 90 günde hiçbirşey satın almayan üyelere":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
 		"Son 90 günde hiçbir alışveriş yapmayan üyelere":    {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
 		"Son 90 günde hiçbir şey satın almayan müşterilere": {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
 		"Son 10 günde siteye girenlere":                     {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10)}},
@@ -225,6 +228,10 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		// The "no" is further away, in front, or about more than its phrase.
 		"Bütün müşterilere %10 indirim, gold üyeler dahil değil.":                audience.NeedsDecision,
 		"Bursa'dakiler ve gold üyeler hariç herkese %10 indirim.":                audience.NeedsDecision,
+		"Bursa'dakiler ile gold üyeler hariç herkese %10 indirim.":               audience.NeedsDecision,
+		"Bursa'dakiler, gold üyeler hariç herkese %10 indirim.":                  audience.NeedsDecision,
+		"Son 30 günde sepetine ürün ekleyip hiçbir alışveriş yapmayan üyelere":   audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbirşey almayan üyelere":                  audience.NeedsDecision,
 		"Bursa'daki gold üyeler hariç herkese %10 indirim.":                      audience.NeedsDecision,
 		"Son 30 günde alışveriş yapan gold üyeler hariç herkese":                 audience.NeedsDecision,
 		"Herkese değil, sadece öğretmenlere %20 indirim verelim.":                audience.NeedsDecision,
@@ -234,6 +241,8 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		"Bütün müşterilere %10 indirim, 18 yaş altına göndermeyelim.":            audience.NeedsDecision,
 		"Herkese yazalım, gold üyelere gitmesin.":                                audience.NeedsDecision,
 		"Konya'daki müşterilere, gold üyeler hariç, %10 indirim":                 audience.Ready,
+		"Gold üyeler, Kayseri'dekiler hariç. %10 indirim":                        audience.Ready,
+		"Konya'daki müşterilere, gold üyeler hariç herkese %10 indirim":          audience.NeedsDecision,
 		"Konya'daki müşterilere gold üyeler hariç %10 indirim":                   audience.Ready,
 		"Gold üyeler kaçırmasın, %10 indirim":                                    audience.Ready,
 		"Şehir içi hariç herkese kargo bedava":                                   audience.NeedsDecision,
@@ -255,6 +264,33 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		}
 		if strings.HasPrefix(brief, "Bütün") && result.Reading.Segment.Scope != segment.Everyone {
 			t.Errorf("%q: %+v, want everyone", brief, result.Reading.Segment)
+		}
+	}
+}
+
+// A "hariç" is about the two phrases it ends, and about no other one.
+func TestWhatAnExceptionIsAbout(t *testing.T) {
+	result, _, err := read(t, "Konya'daki müşterilere %10 indirim verelim, 30 yaş altı ve gold üyeler hariç.")
+	open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
+	if err != nil || len(open) != 1 || open[0].Text != "30 yaş altı" {
+		t.Errorf("open: %+v, %v; want the age alone", open, err)
+	}
+}
+
+// Each word of the two longest lists does what it is there for: a verb that says
+// who gets nothing is a question, and a time an offer leaves out is none.
+func TestTheListsOfTheMock(t *testing.T) {
+	want := map[string]audience.Outcome{}
+	for _, verb := range strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın") {
+		want["Gold üyelere "+verb] = audience.NeedsDecision
+	}
+	for _, time := range strings.Split("pazar,pazartesi,salı,çarşamba,perşembe,cuma,cumartesi,cumartesileri,ocak,şubat,mart,nisan,mayıs,haziran,temmuz,ağustos,eylül,ekim,kasım,aralık,"+
+		"hafta sonu,ay sonları,haftaiçi,doğum günü,iş saatleri,yaz ayları,anneler haftası,cuma akşamı,yılbaşı gecesi,resmi tatil,bayramlar,kampanya tarihleri,yılbaşı,bugün,yarın", ",") {
+		want["Gold üyelere kargo bedava, "+time+" hariç"] = audience.Ready
+	}
+	for brief, outcome := range want {
+		if result, _, err := read(t, brief); err != nil || result.Outcome != outcome {
+			t.Errorf("%q: %s, %+v, %v; want %s", brief, result.Outcome, result.Reading.Phrases, err, outcome)
 		}
 	}
 }
