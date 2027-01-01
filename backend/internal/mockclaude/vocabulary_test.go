@@ -237,8 +237,20 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		"Gold üyelere ve Samsun'dakilere %10 indirim": "Samsun'dakilere",
 		"Bursa'daki özel müşterilere %10 indirim.":    "özel müşterilere",
 		"Herkese yazalım, çalışanlarımız hariç.":      "çalışanlarımız hariç",
-		"Son 7 günde sepetini terk eden müşterilere":  "Son 7 günde sepetini terk eden müşterilere",
-		"Son 7 günde sepetini terk eden gold üyelere": "Son 7 günde sepetini terk eden",
+		// These look like a time, or stand behind one.
+		"Bu hafta Samsun hariç herkese kargo bedava.":                               "Samsun hariç",
+		"Bu ay çalışanlarımız hariç bütün müşterilere %20 indirim.":                 "çalışanlarımız hariç",
+		"Hatay ili hariç bütün müşterilere kargo bedava.":                           "ili hariç",
+		"İstanbul'daki müşterilere aynı gün teslimatı duyuralım, Bayrampaşa hariç.": "Bayrampaşa hariç",
+		"Tatildekiler hariç herkese SMS atalım.":                                    "Tatildekiler hariç",
+		"Güneydoğu hariç bütün müşterilere %20 indirim.":                            "Güneydoğu hariç",
+		// "From" can be an age, a tier or a window, so it is asked about.
+		"18 yaşından itibaren bütün müşterilere %10 indirim.": "itibaren",
+		"Gümüşten itibaren tüm üyelere %10 indirim.":          "itibaren",
+		// A name in capitals is a name.
+		"DİYARBAKIR VE İZMİR'DEKİ MÜŞTERİLERE %10 indirim": "DİYARBAKIR",
+		"Son 7 günde sepetini terk eden müşterilere":       "Son 7 günde sepetini terk eden müşterilere",
+		"Son 7 günde sepetini terk eden gold üyelere":      "Son 7 günde sepetini terk eden",
 		// The spending is not read, so the rule would be about the age alone.
 		"30 yaş ve üzeri, toplam harcaması en az 10.000 TL olan müşterilere sadece e-posta ile yazalım.": "olan müşterilere",
 	} {
@@ -336,6 +348,19 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Bu yıl Anneler Günü da gold üyelere özel %10 indirim.",
 		"yeni kampanya ile izmir'deki üyelere teşekkür edelim",
 		"Gold üyeye ürünlere özel %10 indirim.",
+		// When an offer does not hold.
+		"Gold üyelere kargo bedava, hafta sonu hariç.",
+		"Gold üyelere kargo bedava, hafta sonları hariç.",
+		"Gold üyelere kargo bedava, pazar hariç.",
+		"Gold üyelere kargo bedava, pazar günleri hariç.",
+		"Gold üyelere kargo bedava, resmi tatiller hariç.",
+		"Gold üyelere kargo bedava, 31 Aralık hariç.",
+		"Gold üyelere kargo bedava, hafta içi hariç.",
+		"Gold üyelere kargo bedava, haftasonu hariç.",
+		"Gold üyelere kargo bedava, pazarları hariç.",
+		"Gold üyelere kargo bedava, ocak ayı hariç.",
+		"Gold üyelere %10 indirim, özel günler hariç.",
+		"Gold üyelere %10 indirim, yılbaşı gecesi hariç.",
 		"Yılbaşı geldi, gümüş ve platin üyelere %10 indirim.",
 		"Kış indirimi başladı ve gold üyelere kargo bedava.",
 		"yılbaşı geldi, bursa ve izmir'deki üyelere %10 indirim",
@@ -359,6 +384,9 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Kadıköy'deki mağazamızın açılışına gold üyeleri davet edelim.",
 		"Yeni gelen montları İstanbul'daki müşterilere tanıtalım.",
 		"Son 30 günde siteye giren ama alışveriş yapmayan müşterilere %10 indirim.",
+		"Son 30 günde siteye giren fakat alışveriş yapmayan müşterilere %10 indirim.",
+		"Son 30 günde siteye giren ancak alışveriş yapmayan müşterilere %10 indirim.",
+		"Bu haziran gold üyelere %10 indirim.",
 		"Son 14 günde sepetini doldurup almayan müşterilere hatırlatma yapalım.",
 	} {
 		if result, _, err := read(t, brief); err != nil || result.Outcome != audience.Ready {

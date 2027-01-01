@@ -65,6 +65,11 @@ const (
 	amount = `([\d.]+(?:,\d+)?) TL`
 	spend  = `harca(\p{L}+)` + who
 	lately = `(?:son \d+ )?` // "son 7 günde sepetini terk eden" is one phrase
+	// A time that an offer leaves out, and no people: "hafta sonu", "pazar
+	// günleri", "31 Aralık". The words are whole: "Bayrampaşa" is a place.
+	moments = `(?:(?:pazar|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi)(?:l[ae]r(?:ı|i))?|` +
+		`ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık|` +
+		`(?:hafta)?(?:sonu|sonları)|hafta(?: )?içi|(?:gün|saat|ay|hafta|gece|akşam|tatil|bayram|tarih)(?:ı|i|ü|sı|si)?(?:l[ae]r(?:ı|i)?)?|yılbaşı|bugün|yarın)`
 	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
@@ -100,12 +105,12 @@ var (
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`) // "Samsun'dakilere"
-	exceptWords    = turkish(`\p{L}+(?:['’]\p{L}+)? hariç`)      // "çalışanlarımız hariç"
+	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)          // "Samsun'dakilere"
+	exceptWords    = turkish(`(?:hafta içi|\p{L}+(?:['’]\p{L}+)?) hariç`) // "çalışanlarımız hariç"
 	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
 	onlyPeople     = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* )*$`) // between a phrase and its "no"
 	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
-	goods          = turkish(`^(?:\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
+	goods          = turkish(`^(?:` + moments + ` |\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
 )
 
 // everyName returns the values of a field and their other names, ready to be
