@@ -220,8 +220,9 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 // excluded is how a list of names says that it means everybody else.
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
-// unsent is a verb that says that somebody gets nothing.
-const unsent = `(?:gönder|yolla|yaz|at|git|ilet|duyur)m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)`
+// unsent is a verb that says that somebody gets nothing: "göndermeyelim", "gönderme",
+// and the passive "gönderilmesin".
+const unsent = `(?:gönder|yolla|yaz|at|git|ilet|duyur|bildir|haber ver)(?:(?:i|ı|u|ü)?[ln])?m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)?`
 
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)

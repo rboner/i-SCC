@@ -1303,3 +1303,22 @@ The newest AI review of #22 had found what #24 fixes: when the last call of a br
 - **Three findings of 30 December about #25 are closed in #25 itself**: the seventh check of `make reconcile`, the test that the progress counts one campaign only, and the help text of the oldest due message. They had been closed in #30 and #33 on the same day, to touch each branch once. The developer merges from the bottom and wants a pull request to hold the answers to its own reviews. The code went down with the same words, so nothing above had to be merged again. The table of the numbers in the README still had the old sentence; that was not closed anywhere before.
 
 **Agent mistake.** The description of #24 was written anew after its last push and not before. The review job starts with the push, so it read the old description and reported what was no longer true. The description comes first now.
+
+### 2027-01-02 The open reviews of #26 to #40, from the lowest up
+
+The developer asked that the reviews of every open pull request are acted on without being asked. Until now a finding was often closed in a branch further up, and the one it was about was merged without it. Seven agents held the 118 open findings of #27 to #40 against the code of their own pull request and against the top; about half were repeats. What was closed higher up went down with the same words, so that the branches above do not conflict. Choices, each open to change:
+
+- **The rules for the code of an offer stand in #33 as a whole.** Four reviews found parts of them there. The half of #39 about "kodunuz" went down with them, because a version in between would have been one more that nobody needs.
+- **A deleted customer is in `left` with an empty name**, `texts` of a refusal counts people while `left_count` and `joined_count` count messages, and a text that is not finished is refused with a sentence (#26).
+- **Somebody is asked again about the offer when a phrase about the audience goes** (#30, from #33).
+- **Not changed: "indirim" is told when the brief says "%20" only.** Next to "100 TL hediye çeki" in the brief and "100 TL indirim" in the offer that word is the only sign that a voucher became a discount. It is in the README.
+- **Not changed: "ağaç" is told for "ağacı".** With ç for c a made-up "koç" would stand in "kocaman". Two tests hold it.
+- **Not changed: a town in front of a comma, a space or "hem" is not asked about by the mock**, "Samsun, İzmir'deki". The rule about what stands beside a group is kept short on purpose, and the README names the forms.
+- **A price with a point and "₺" is read where no day could be**: "99.90 ₺ 3 taksit", "149.05 ₺", "₺99.90". "10.01 ₺500" stays a day.
+- **A comment with a blocking finding that was discarded stays open until the merge** (#31), because nobody but the session has looked at that decision.
+
+**Agent mistakes.**
+
+- The agent said that `make check` had passed on a state of #27, and told two reviewers so. It had read the result of an older run with the same name; the run itself had failed, at the test of an early message (14 ms, B2). The script moves old results away before it starts now. Two more old results lay there, and were seen by their date.
+- It answered the reviews of #26 before the branch was pushed: the push stood behind a comparison of commit names with seven letters, and git writes eight since today.
+- Of the fixes for #24 and #27, three had a fault of their own that the next reviewers found: two numbers in one warning that ran together, "10 Ocak/18:00" that was no day any more, and a year that went away with the telephone number behind it.

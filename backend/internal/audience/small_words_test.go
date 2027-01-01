@@ -32,6 +32,7 @@ func TestALengthOfTimeWithKi(t *testing.T) {
 func TestACodeInSmallLetters(t *testing.T) {
 	for text, want := range map[string][]string{
 		"%20 indirim, kod: yaz20":                         {"%20", "yaz20"},
+		"indirimli fiyatı 99.90 ₺":                        {"99.9 TL"}, // at the end of the text
 		"kodu Kis20 ile":                                  {"Kis20"},
 		"kod: 20yaz":                                      {"20yaz"},
 		"indirim kodu kış-20":                             {"kış-20"},
@@ -62,6 +63,9 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"Kod 30GÜN geçerli":                               nil,
 		"KODU 3GUN GEÇERLİ":                               nil,
 		"Kodu 2HAFTA geçerli":                             nil,
+		"KODU 5KİŞİYE GÖNDERELİM":                         nil,
+		"KODU 3GÜNDE BİTİYOR":                             nil,
+		"Kodu 24SAATTEN önce kullanın":                    nil,
 		"Kodu 30GÜNLÜK":                                   nil,
 		"kodu 24saat geçerli":                             nil,
 		"Kodu 24SAAT geçerli":                             nil,
@@ -99,7 +103,6 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"KIS20 kodunuz: YAZLIK":                               {"KIS20", "YAZLIK"},
 		"Kupon: %20lik indirim":                               {"%20"},
 		"İndirim kuponu: 50liralık":                           {"50 TL"},
-		"indirimli fiyatı 99.90 ₺":                            {"99.9 TL"}, // at the end of the text
 		"Not: YAZLIK ürünlerde %20":                           {"%20"},
 		"kod: 20lik":                                          nil,
 		"KIS20 kupon kodunuz iphone15 modellerinde geçerli":   {"KIS20"},

@@ -33,10 +33,15 @@ var (
 	// A point in front of the kuruş of an amount, "99.90 TL", and of the part of a
 	// percentage, "%12.5". It is read as the comma.
 	// In "10.01 %20 indirim" the sign belongs to the number behind it, and the
-	// point to a day.
+	// point to a day. When a number follows "₺", the point is one of an amount only
+	// where no day could be: "99.90 ₺ 3 taksit". With the sign right in front it
+	// always is: "₺99.90".
 	pointed = []*regexp.Regexp{
 		regexp.MustCompile(`(?i)(\d)\.(\d{1,2}(?: ?(?:tl|lira|try)| ?[₺%]\s*(?:[^\d\s]|$)))`),
 		regexp.MustCompile(`((?:^|\D)% ?\d+)\.(\d{1,2}(?:\D|$))`),
+		regexp.MustCompile(`((?:^|[^\d.])\d+(?:\.\d{3})*)\.((?:00|1[3-9]|[2-9]\d) ?₺)`),
+		regexp.MustCompile(`((?:^|[^\d.])(?:3[2-9]|[4-9]\d|\d{3,}))\.(\d{1,2} ?₺)`),
+		regexp.MustCompile(`(₺\d+(?:\.\d{3})*)\.(\d{1,2}(?:\D|$))`),
 	}
 	anyMark = regexp.MustCompile(`[^\pL\pN\s'’]`)
 )
@@ -247,11 +252,6 @@ func offers(text string) []string {
 // noCode is a word in capitals that can come right after the word "kod" and is
 // none: a channel, or an amount without a space.
 var noCode = regexp.MustCompile(`^(?:SMS|E-?(?:POSTA|MA[İI]L)|\d*(?:TL|TRY|L[İI]RA))$`)
-
-// oneCount is a length of time or a count in capitals: "3GÜN" in "kodu 3GÜN
-// geçerli". "20AYRICALIK" only begins like one, and behind a colon, "kod: 20YIL",
-// it is a code all the same.
-var oneCount = regexp.MustCompile(`^\d+(?:G[ÜU]N|HAFTA|AY|Y[Iİ]L|SENE|SAAT|DAK[İI]KA|KEZ|DEFA|K[İI][ŞS][İI]|ADET)(?:L[IİUÜ]K)?$`)
 
 // added returns the words and the numbers of a discount that a text does not have.
 // Percentages, amounts and codes are compared elsewhere.
@@ -516,6 +516,10 @@ var (
 	// length of time or a count, "3gün" and "3kez".
 	anAmount = regexp.MustCompile(`(?i)^\d+(?:tl|try|l[ıi]ra|l[ıiuü]k)\pL*$`)
 	aCount   = regexp.MustCompile(`(?i)^\d+(?:gün|hafta|ay|y[ıi]l|sene|saat|dak[ıi]ka|kez|defa|k[ıi]ş[ıi]|adet)\pL*$`)
+	// oneCount is a length of time or a count in capitals: "3GÜN" in "kodu 3GÜN
+	// geçerli". "20AYRICALIK" only begins like one, and behind a colon, "kod: 20YIL",
+	// it is a code all the same.
+	oneCount = regexp.MustCompile(`^\d+(?:G[ÜU]N|HAFTA|AY|Y[Iİ]L|SENE|SAAT|DAK[İI]KA|KEZ|DEFA|K[İI][ŞS][İI]|ADET)(?:L[IİUÜ]K)?(?:Y?[AEIİUÜ]|[DT][AE]N?|N?[IİUÜ]N)?$`)
 	// "Ki" makes "the last month's" of a month: "geçen ayki", "son 3 aydakilere". What
 	// follows it is an ending of its own, so that "aykırı" is no month.
 	withKi = regexp.MustCompile(`^(.+?)ki(?:(?:ler|n).*)?$`)

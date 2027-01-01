@@ -41,6 +41,7 @@ func TestTheMockAsksAboutAnOr(t *testing.T) {
 		// The "or" between marks, at the start of a sentence, behind an offer, and with a word more.
 		"Konya'daki müşterilere, ya da gold üyelere yazalım.":                                  {"gold üyelere"},
 		"Konya'da olan ya da gold üyelere yazalım.":                                            {"olan", "gold üyelere"},
+		"Gold üyelere ya da Bursa'daki 30 yaş üstü müşterilere yazalım.":                       {"Bursa'daki", "30 yaş üstü müşterilere"},
 		"Konya'daki müşterilere ya da, gold üyelere yazalım.":                                  {"gold üyelere"},
 		"Konya'daki müşterilere yazalım. Ya da gold üyelere yazalım.":                          {"gold üyelere"},
 		"Konya'daki müşterilere %10 indirim ya da gold üyelere kargo bedava":                   {"gold üyelere"},
@@ -290,6 +291,11 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		"Konya'daki müşterilere %10 indirim verelim, 30 yaş altı ve gold üyeler hariç.":   {"30 yaş altı"},
 		"Bursa'daki 30 yaş altı gold üyeler hariç herkese %10 indirim.":                   {"Bursa'daki", "30 yaş altı"},
 		"Bursa'dakiler, 30 yaş altı müşteriler ve gold üyeler hariç herkese %10 indirim.": {"Bursa'dakiler", "30 yaş altı müşteriler"},
+		// Everybody is named in front, in the same sentence or before it.
+		"Herkese yazalım, Bursa'dakiler, gold üyeler hariç.":     {"Bursa'dakiler"},
+		"Herkese %10 indirim, Bursa'dakiler, gold üyeler hariç.": {"Bursa'dakiler"},
+		"Hedef kitle: herkes. Bursa'dakiler, gold üyeler hariç.": {"Bursa'dakiler"},
+		"Herkese yazalım, gold üyelere gönderilmesin.":           {"gold üyelere gönderilmesin"},
 		// The phrase that is left out is a question itself.
 		"Bursa'daki 30 yaş altı müşteriler hariç herkese %10 indirim.": {"Bursa'daki", "30 yaş altı müşteriler hariç"},
 		"Bursa'daki gold olmayanlar hariç herkese %10 indirim.":        {"Bursa'daki", "gold olmayanlar hariç"},
@@ -329,7 +335,7 @@ func TestAChannelThatSomebodyDoesNotGet(t *testing.T) {
 // who gets nothing is a question, and a time an offer leaves out is none.
 func TestTheListsOfTheMock(t *testing.T) {
 	want := map[string]audience.Outcome{}
-	for _, verb := range strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın") {
+	for _, verb := range append(strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın gönderilmesin yollanmasın iletilmesin duyurulmasın atılmasın yazılmasın bildirmeyelim gönderme"), "haber vermeyelim", "haber verilmesin") {
 		want["Gold üyelere "+verb] = audience.NeedsDecision
 	}
 	for _, time := range strings.Split("pazar,pazartesi,salı,çarşamba,perşembe,cuma,cumartesi,cumartesileri,ocak,şubat,mart,nisan,mayıs,haziran,temmuz,ağustos,eylül,ekim,kasım,aralık,"+

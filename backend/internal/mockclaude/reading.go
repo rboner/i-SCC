@@ -62,6 +62,7 @@ func (r *reading) askAboutOr() {
 		if group >= 0 && orWords.MatchString(r.brief[group:f.from]) {
 			r.all[i].conditions, r.all[i].everyone = nil, false
 			r.all[i].verdict, r.all[i].note = "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
+			continue // what goes on behind it, "ya da Bursa'daki 30 yaş üstü", stands behind the same "or"
 		}
 		group = f.to
 	}
@@ -179,10 +180,10 @@ func (r *reading) turnedAround() {
 			continue
 		}
 		// A comma lists groups only when everybody else is named: "Gold üyeler,
-		// Kayseri'dekiler hariç" are the gold ones, and with "herkese" behind it
-		// they are left out.
+		// Kayseri'dekiler hariç" are the gold ones, and with "herkese" right behind
+		// it or anywhere in front they are left out.
 		others := slices.ContainsFunc(r.all, func(f found) bool {
-			return f.everyone && last.to <= f.from && strings.TrimSpace(r.brief[last.to:f.from]) == ""
+			return f.everyone && (f.to <= last.from || last.to <= f.from && strings.TrimSpace(r.brief[last.to:f.from]) == "")
 		})
 		r.leftOut(last, others, func(f, next found) (found, found) { return f, next })
 	}
