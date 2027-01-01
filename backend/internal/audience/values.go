@@ -36,7 +36,7 @@ var (
 	// In "10.01 %20 indirim" the sign belongs to the number behind it, and the
 	// point to a day.
 	pointed = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)((?:^|[^\d.])\d+)\.(\d{1,2}(?: ?(?:tl|lira|try)| ?[₺%](?:\D|$)))`),
+		regexp.MustCompile(`(?i)(\d)\.(\d{1,2}(?: ?(?:tl|lira|try)| ?[₺%](?:\D|$)))`),
 		regexp.MustCompile(`((?:^|\D)% ?\d+)\.(\d{1,2}(?:\D|$))`),
 	}
 	anyMark = regexp.MustCompile(`[^\pL\pN\s'’]`)
