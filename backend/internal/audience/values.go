@@ -285,6 +285,14 @@ func sameWord(a, b string) bool {
 	return short(restX) && short(restY) && (n == 4 || n == 3 && (restX == "" || restY == ""))
 }
 
+// The words that say that a code is near. The first ones stand right in front of
+// it: "kod", "kodu", "kodunuz", "kuponumuz". The others mostly stand behind it,
+// as in "YAZ20 koduyla", and the next word is another one.
+var (
+	beforeACode = regexp.MustCompile(`^(?:kod|kupon)(?:u|u[mn](?:uz)?)?$`)
+	behindACode = []string{"kodla", "koduyla", "kodumuzla", "kodunuzla", "kodunu", "kodunuzu"}
+)
+
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
 // right after the word "kod". One that begins with a number needs three of them,
@@ -301,8 +309,7 @@ func codes(text string) []string {
 		}
 		written, previous := w, last
 		last = plain(w)
-		// "Koduyla" stands behind its code, and the next word is another one.
-		next := slices.Contains([]string{"kod", "kodu", "kodumuz", "kupon", "kuponu"}, previous)
+		next := beforeACode.MatchString(previous)
 		if next && strings.ContainsFunc(w, unicode.IsDigit) && !aCount.MatchString(w) {
 			w = strings.ToUpper(w)
 		}
@@ -327,10 +334,10 @@ func codes(text string) []string {
 			out = append(out, written)
 			announced = false
 		default:
-			switch plain(w) {
-			case "kod", "kodu", "kodun", "kodumuz", "kodunuz", "kodla", "koduyla", "kodumuzla", "kodunuzla", "kodunu", "kodunuzu", "kupon", "kuponu", "kuponunuz":
+			switch {
+			case beforeACode.MatchString(last), slices.Contains(behindACode, last):
 				announced = true
-			case "indirim": // "kodu ... indirim" is still about the code
+			case last == "indirim": // "kodu ... indirim" is still about the code
 			default:
 				announced = false
 			}
