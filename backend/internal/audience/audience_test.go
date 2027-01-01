@@ -307,7 +307,7 @@ func TestAWordThatBeginsWithADay(t *testing.T) {
 		"pazartesi": "pazar", "pazarlık": "pazar", "pazarlığa": "pazar", "pazarcı": "pazar", "pazaryeri": "pazar",
 		"pazarladığımız": "pazar", "pazarlama": "pazar", "pazarlanan": "pazar", "pazarlasın": "pazar",
 		"pazarlatan": "pazar", "pazarlayan": "pazar", "pazarlıyoruz": "pazar",
-		"cumartesi": "cuma", "salıncak": "salı", "ocakbaşı": "ocak", "kasımpatı": "kasım", "aralıksız": "aralık", "aralıklı": "aralık",
+		"cumartesi": "cuma", "salıncak": "salı", "ocakbaşı": "ocak", "ocaklı": "ocak", "kasımpatı": "kasım", "aralıksız": "aralık", "aralıklı": "aralık",
 	}
 	for word, day := range words {
 		if Mentioned(word+" indirimi", day) {
