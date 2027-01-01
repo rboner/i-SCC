@@ -445,6 +445,42 @@ The two reviewers found, besides the brief above: two refusals of the loader tha
 
 Broken on purpose, each once, and a test failed for that reason: each of the 25 customers taken away, and 22 changes to the briefs, the customers, the loader and the list of steps.
 
+### 2026-12-30 The audience call: the client, the prompt, the nine checks and the correction
+
+`internal/llm`, `internal/mockclaude` and `internal/audience`: the part of day 3 of the plan that reads a brief and does not touch a campaign yet. Nothing here has met the real Claude: there is no key in this session, and every answer in a test was written by hand. What the tests show is that the code does what it should with an answer, and not that the answers will be good. The eval is for that.
+
+- The official Go SDK, `github.com/anthropics/anthropic-sdk-go/v2` v2.27.0. Alternative: the HTTP call by hand, which needs no module, and then the reading of the stream is ours to keep right. The plan wants the real client under test, with a mock behind its HTTP. Checked on 2026-12-30: the module is on the Go proxy, its source is the `anthropics` organisation on GitHub, not archived, Apache-2.0, released on 2026-12-22. It brings 16 modules with it, all under MIT, BSD or Apache licences; `make audit` finds nothing the code can reach.
+- The client takes its key and its address from its arguments only, with `WithoutEnvironmentDefaults`. By default the SDK also looks for a key, a token, a profile and an address in the environment and in the home folder, so a client that was meant for the mock could find a real key and spend money.
+- The SDK repeats nothing. Its default is two repeats. The plan allows three calls for one brief and writes each into `llm_calls`; a repeat inside the SDK would be in neither. In the place of it, one call that did not bring a whole answer is made once more, whatever the reason: cut off at its limit, not in the form of the schema, no JSON, a connection that ended early, or an API with no room. It waits first when the API says how long, up to twenty seconds, since somebody is looking at the screen.
+- No `fallbacks`. The documentation suggests it for these models: another model answers when the first one declines. The plan shows a refusal to the marketer and does not repeat it, and an answer of another model would stand in the database, and in the eval, under the wrong name.
+- An answer is always streamed, and is one only after `message_stop` with a reason to stop. A connection that is closed in the middle looks like the end of the stream otherwise.
+- The catalogue's values are plain strings in the schema, and not a list to choose from. With a list the model has to put "elmas" onto a tier that exists, and check 2 would never see a value the catalogue does not have.
+- The version of the prompt is a hash of the prompt, the words around the brief and the schema. The words in which a mistake is told are not in it. A number that somebody has to raise would be forgotten one day, and an old answer would be used again for a new prompt.
+- Check 3 evens out what the plan names, and no more. It does not use the folding of the catalogue, which reads ş as s: a name may be written without its Turkish letters, a quotation may not.
+- Check 8 goes a little further than the plan. "En az" and "en fazla" include their bound, so they do not make the numbers next to theirs count; "altında" and "üzerinde" do, as "az" and "fazla" do. A year is 365 days, as in the prompt. A number above ten in two words is read, "on beş"; a hundred and more in words is not, and then there is a warning too many.
+- The plan says that a correction may change only what a mistake names. What that means is written out in `repair.go`: the named conditions and phrases, a condition for a phrase that had none, a phrase for a condition that had none. Everything else has to come back, conditions by what they say and not by their ids. A correction that settles a phrase that was open is refused, phrase by phrase, also when the mistake was about that very phrase, and so is one that turns a value the catalogue does not have into one that it has.
+- What the model writes about a person's decision is thrown away: only a person drops a phrase.
+- `claude-opus-5-6` with the effort `medium`, which is the model's own default, written out. Not measured against anything.
+- Prompt caching is asked for. Whether it takes place is not known: the fixed part has to be longer than a minimum, and only an answer of the real API says how many tokens came from the cache. The README does not claim it.
+
+The mock refuses what the documentation says the real API refuses: a temperature, a thinking that is switched off, a last word of the assistant, and a schema with a keyword that structured outputs do not take. It also refuses to send a whole answer that does not follow the schema, since the real API promises that it does.
+
+The five worked examples of the prompt go through the real client, the mock and all checks in a test, and must come out without a mistake and without a warning. Another test compares the prompt with the briefs of the eval: no four words in a row, and nothing that a brief has to mark.
+
+Broken on purpose, each once, and a test failed for that reason: 92 guards, 9 of the client, 75 of the checks, the texts, the numbers, the warnings, the calls and the correction, and 8 of the prompt and the schema. Three comparisons of a correction were not shown at first, because another one stood behind them in every case the test had; each has a case now that only it sees.
+
+The two reviewers then read it at `15d18ac` and found fifteen things that block, three of them both. The 92 breaks could not show most of them, because they were inputs that no test had thought of, and not guards that no test held:
+
+- Four ways around the comparison of a correction. A condition with a made-up value and a second mistake could come back with a real value. Two misquoted phrases could swap which of them is open, since only their number was compared. A condition without an id switched the comparison of every other condition off. And with two conditions that say the same, a correction was taken or refused by the order in which Go happened to read a map. One more was refused that is right: an open phrase that pointed to a condition nobody else asked for could not be corrected at all.
+- The values of an offer. A space that does not break, as in text pasted from a page, hid an amount; "Kod KIS20 %30" read a discount of 20%; "500₺ 31 Aralık" read 31 lira. A sign belongs to the number it touches now, and is used once. The code of an offer is compared as it stands and is not guessed.
+- "Herkese" was one of the small words, so a brief for everyone could be read as one for a city without a word about it. A dash that stands alone was reported as unused text.
+- The schema went out in the order of the alphabet, because a Go map has no other. The API writes an answer in the order of the schema, so the note, the conditions and the verdict of a phrase came before the phrase itself. The fields have their order now, and a test reads it from what arrives.
+- Five behaviours had no test: one channel, the version of the prompt, the mark for the cache, the repeat after 429 and 408, and five of the words that move a bound.
+
+While writing the test for an error in the middle of a stream, the agent found one more: such an error carries the status of the stream, 200, and was not asked for again.
+
+126 guards are broken on purpose in all now, each once, and each fails a test.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -513,6 +549,10 @@ The agent wrote the provider, which answers many requests at once, and tested it
 The agent then did it again the same night. It wrote the steps of a message, whose whole point is that two workers do not both take a row, tested them on one connection, and wrote "no test makes two transactions meet" under "not tested" in the description of the pull request. Both reviewers asked for those tests, and one wrote them. Naming a gap is not closing it: a rule that was written down an hour earlier is applied to the next piece of code, before the review and not after it.
 
 And a third time, with the approval. It locks the campaign so that a second click waits and a change cannot slip in, the agent tested it with calls that came one after the other, and wrote "no test makes two meet" into the description of the pull request, the same words as the time before and two paragraphs under this entry's own rule. Both reviewers asked for the test. The two tests are short: a transaction holds the row, the calls line up behind it, and the test waits until PostgreSQL says that they wait. From here on a lock is not written without the test in which two callers meet at it, and "not tested" in a description is for what cannot be tested in this step, not for what was left.
+
+### 2026-12-30 A branch was cut before the one under it was finished
+
+The agent began the audience call on a branch of its own while the reviewers were reading the eval cases. Their findings became two more commits on the lower branch, and the agent went on without them: `make check` ran, and the pull request was opened, on a tree that did not have the briefs as they were by then. One test compares the prompt with those briefs. Both reviewers noticed it in the diff, which showed the two commits backwards. Merged afterwards, the test passed. A branch on top of another one is brought up to date before its check runs, and `git log <branch>..<base>` has to be empty before a pull request is opened.
 
 ### 2026-12-30 Two comments promised what the code did not do
 
