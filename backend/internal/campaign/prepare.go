@@ -157,6 +157,9 @@ func (p *prepared) readTexts(ctx context.Context, tx pgx.Tx, c campaignRow) (map
 			`select coalesce(w.rule = cur.rule and w.offer = cur.offer, false), coalesce(t.subject, ''), coalesce(t.body, '')
 			 from content_versions t join segment_versions w on w.id = t.segment_version_id
 			 join segment_versions cur on cur.id = $2 where t.id = $1 and t.status = 'ready'`, *version, *c.segment).Scan(&forThisRule, &t.Subject, &t.Body)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, invalid("the %s text of the campaign is not finished", channel)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read the %s text of campaign %d: %w", channel, c.id, err)
 		}

@@ -131,6 +131,11 @@ func TestAnApprovalOfSomethingElse(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		{what: "a customer is deleted", left: []string{"4 sms"},
+			change: func(int64) { do("delete from customers where id = 4") },
+			undo: func(int64) {
+				do("insert into customers (id, first_name, last_name, birth_date, language, loyalty_tier, city, phone) values (4, 'Deniz', 'D', '1990-01-01', 'tr', 'standard', $1, '905321110004')", here)
+			}},
 		{what: "everybody has taken their consent back", left: []string{"1 Ayşe A email", "2 B email", "3 Can C email", "1 Ayşe A sms", "2 B sms", "4 Deniz D sms"},
 			change: func(int64) { do("update channel_consents set allowed = false") }},
 	} {

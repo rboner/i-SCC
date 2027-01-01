@@ -211,7 +211,8 @@ func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) err
 				continue
 			}
 			p := Person{Customer: w.Customer, Channel: w.Channel}
-			if err := tx.QueryRow(ctx, "select concat_ws(' ', first_name, last_name) from customers where id = $1", w.Customer).Scan(&p.Name); err != nil {
+			// A customer who is not there any more has left without a name.
+			if err := tx.QueryRow(ctx, "select concat_ws(' ', first_name, last_name) from customers where id = $1", w.Customer).Scan(&p.Name); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, 0, fmt.Errorf("read the name of customer %d: %w", w.Customer, err)
 			}
 			some = append(some, p)
