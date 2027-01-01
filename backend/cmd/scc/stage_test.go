@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rboner/i-SCC/backend/internal/delivery"
+	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 	"github.com/rboner/i-SCC/backend/internal/provider"
 	"github.com/rboner/i-SCC/backend/internal/store"
 	"github.com/rboner/i-SCC/backend/internal/testbroker"
@@ -56,7 +57,9 @@ func newStage(t *testing.T) *stage {
 	}
 	web := httptest.NewServer(provider.New(s.record, provider.Config{Limit: 100, RetryAfter: provider.RetryAfterSeconds}))
 	t.Cleanup(web.Close)
-	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL}
+	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
+	t.Cleanup(claude.Close)
+	s.env = map[string]string{"DATABASE_URL": database, "AMQP_URL": s.vhost, "PROVIDER_URL": web.URL, "LLM_MOCK_URL": claude.URL}
 	return s
 }
 

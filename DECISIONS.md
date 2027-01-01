@@ -481,6 +481,41 @@ While writing the test for an error in the middle of a stream, the agent found o
 
 126 guards are broken on purpose in all now, each once, and each fails a test.
 
+### 2026-12-30 A brief is read, and a person decides about what cannot be a condition
+
+`campaign.ReadBrief`, `DropPhrase` and `SetBrief`, their three routes, and the service `llm-mock`: the audience call reaches a campaign. With it the way from a brief to a sent message can be walked without a key. Choices, each open to change:
+
+- No transaction and no lock is open while the model answers. When the answer is there, the campaign is locked and looked at again. With another brief, or an audience that somebody wrote in the meantime, the answer is stored and does not become the campaign's, and the caller is told so.
+- What is open is worked out each time from the phrases and the rule, and is not stored. So a phrase whose condition a person takes out is open again without anybody having to think of it, as the plan asks.
+- "Go on without this phrase" is a version of its own, written by a person, with the decision next to the phrase. The caller names the version they looked at: a decision about a list that has changed since is refused with 409. The conditions that only this phrase asked for go with it. When nothing is left to filter by and nothing is open any more, the scope becomes everyone, and the approval asks for its own word about that.
+- **The approval refuses a campaign with an open phrase now.** The plan has that gate at the review of day 5, but the approval works today, and until then it would have sent to people the brief did not mean.
+- The approval also refuses an audience that was read from another brief, by the hash that is stored with it.
+- An edit by hand keeps the phrases, the offer and the warnings, as section 6 of the plan says. Before this step it wrote them empty, so switching a channel off would have made an open phrase disappear.
+- An answer is used again for another campaign with the same brief, by the five versions of the plan. It is copied as a version of that campaign, without the decisions a person made in the first one.
+- `LLM_MODE` says who answers, as section 5 of the plan has it: the mock by default, Claude with `real`, and no start when `real` has no key. The model is stored as "mock" for the mock. The first version chose by the key alone; see "Agent mistakes".
+- A call may take three minutes in all, with its repeat and its correction.
+- `llm_calls` gets a row for every call, also for one whose caller has gone. A row that cannot be written is a warning in the log and not an error: the table is for counting.
+- The mock's vocabulary is a list of patterns, in the README. It says "unsupported" for a group of people it does not know, when it is named like one, so that the way through a decision can be shown too.
+
+The patterns of the mock found a gap in check 8 of the step before: "31 yaş altı" was read as the number six, so a right bound of 30 was reported as assumed. "Altı" behind "yaş" moves the bound now, and so do "altındaki", "üstündeki" and "üzerindeki".
+
+A run of the whole stack without a key, with the three briefs of the README: the first two were ready at once, and their approvals wrote 123 and 246 messages. The third stopped at the podcast; the approval was refused with that phrase, and after the decision wrote 866. 20 seconds later 1,231 of the 1,235 rows were sent and 4 had failed with the errors the mock provider injects.
+
+Broken on purpose, each once, and a test failed for that reason: 45 guards, 27 of the campaign, 9 of what is dropped and carried along, 4 of the API, 3 of the command and 2 of the mock, and 2 of the numbers besides. One mistake of the mock itself was found by a test that was written for another: it read "40 yaşın altında" as at least 40.
+
+The two reviewers read it at `3762a39` and found twelve things that block, two of them both. What changed:
+
+- A condition a person writes under the id of another one gets an id of its own when it is another condition: of another type, field, event or operator. The phrase of the brief stayed "mapped" to it before, "gold üyelerimize" to an abandoned cart. With another value the condition is the same one, corrected.
+- A late answer also looks at the texts. One that somebody wrote while Claude answered would have been taken away by the new rule.
+- An offer is stored with its three fields since this step, and a draft from before had none, so its texts would have been taken for stale. A migration writes the fields.
+- Going on without a phrase that is open because a person took one of its conditions out leaves the others.
+- The mock read some of the words of its own list as their opposite: "Hariç" with a capital as "in", "yapMAYAN" as "did", "satın alma yapanlara" as "did not". And it left "podcast dinleyenlere" out without a word, so that a campaign for some would have gone to a whole city.
+- Seven behaviours had no test, among them what is done with an answer that cannot be used, the warnings, and where the key goes.
+
+70 guards are broken on purpose in all now, each once, and each fails a test.
+
+Not in this step: the two texts, the checks of a text, and the review.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -549,6 +584,12 @@ The agent wrote the provider, which answers many requests at once, and tested it
 The agent then did it again the same night. It wrote the steps of a message, whose whole point is that two workers do not both take a row, tested them on one connection, and wrote "no test makes two transactions meet" under "not tested" in the description of the pull request. Both reviewers asked for those tests, and one wrote them. Naming a gap is not closing it: a rule that was written down an hour earlier is applied to the next piece of code, before the review and not after it.
 
 And a third time, with the approval. It locks the campaign so that a second click waits and a change cannot slip in, the agent tested it with calls that came one after the other, and wrote "no test makes two meet" into the description of the pull request, the same words as the time before and two paragraphs under this entry's own rule. Both reviewers asked for the test. The two tests are short: a transaction holds the row, the calls line up behind it, and the test waits until PostgreSQL says that they wait. From here on a lock is not written without the test in which two callers meet at it, and "not tested" in a description is for what cannot be tested in this step, not for what was left.
+
+### 2026-12-30 The agent decided something that the plan had decided
+
+Section 5 of the plan has `LLM_MODE`, with the mock as the default, an error for `real` without a key, and no switching by itself. The agent let the key alone decide, and wrote into `DECISIONS.md` that a setting for the mode was "the alternative", with a reason against it. It had read the sections about the Claude calls, 6 to 9 and 14, and not the one about the structure, where the mode stands. With the first version, a key exported for another program would have made `docker compose up` spend money. Both reviewers found it.
+
+Before a step is written, the plan is searched for the names of what the step touches, in every section, and not only read where the step seems to belong. An entry that names an alternative says whether the plan chose it.
 
 ### 2026-12-30 A branch was cut before the one under it was finished
 

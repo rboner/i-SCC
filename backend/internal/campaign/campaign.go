@@ -7,7 +7,8 @@
 // that an approval is bound to come later, and add to this without changing
 // what an approval writes.
 //
-// rule.go sets the audience and content.go a text, approve.go sends, with
+// audience.go has a brief read and rule.go takes a rule from a person, both as
+// a version of version.go. content.go sets a text, approve.go sends, with
 // recipients.go for who gets a message, and status.go reads a campaign.
 package campaign
 
@@ -75,12 +76,9 @@ type DB interface {
 
 // Create makes a campaign from a brief. It is a draft until it is approved.
 func Create(ctx context.Context, db DB, brief string) (id int64, err error) {
-	brief = strings.TrimSpace(brief)
-	if brief == "" {
-		return 0, invalid("a campaign needs a brief")
-	}
-	if !storable(brief) {
-		return 0, invalid("the brief holds a character that cannot be stored")
+	brief, err = checkBrief(brief)
+	if err != nil {
+		return 0, err
 	}
 	err = within(ctx, db, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "insert into campaigns (brief) values ($1) returning id", brief).Scan(&id)

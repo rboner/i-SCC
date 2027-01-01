@@ -159,7 +159,9 @@ func unused(brief string, phrases []string) []string {
 }
 
 // word is a word of a text, from one letter to before another one. It is free
-// when no phrase takes a letter of it.
+// unless the phrases take all of it. What follows an apostrophe is an ending and
+// need not be taken: "İstanbul" is enough of "İstanbul'daki". "Yap" is not enough
+// of "yapmayanlara": what is left can turn it into its opposite.
 type word struct {
 	from, to int
 	free     bool
@@ -173,12 +175,13 @@ func (text spelled) words(taken []bool) []word {
 			i++
 			continue
 		}
-		w, says := word{from: i, free: true}, false
+		w, says, ending := word{from: i}, false, false
 		for i < len(text.letters) && partOfWord(text.letters[i]) {
-			if taken[i] {
-				w.free = false
+			if text.inWord(i, false) {
+				w.free = w.free || !taken[i] && !ending
+				says = true
 			}
-			says = says || unicode.IsLetter(text.letters[i]) || unicode.IsDigit(text.letters[i])
+			ending = ending || says && text.letters[i] == '\''
 			i++
 		}
 		w.to = i

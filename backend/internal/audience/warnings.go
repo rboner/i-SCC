@@ -53,14 +53,8 @@ func aboutText(r Reading, brief string) []Warning {
 // offered.
 func aboutOffer(r Reading, brief string) []Warning {
 	var out []Warning
-	var audience []string
-	for _, p := range r.Phrases {
-		if p.Role == RoleAudience {
-			audience = append(audience, p.Text)
-		}
-	}
 	offered := offerValues(r.Offer)
-	said := outside(brief, audience)
+	said := aboutNobody(r, brief)
 	for _, value := range offers(said) {
 		if !holds(offered, value) {
 			out = append(out, Warning{Kind: OfferMissing, Value: value, Text: fmt.Sprintf("Brief'te geçiyor ama teklifte yok: %s", value)})
@@ -70,11 +64,9 @@ func aboutOffer(r Reading, brief string) []Warning {
 	// have no value to compare. They are copied from the brief, so they
 	// stand in it.
 	inBrief := offers(said)
-	invented := func(value string) {
-		out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
-	}
-	if words := added(r.Offer.Discount, said); words != "" && len(offers(r.Offer.Discount)) > 0 {
-		invented(words)
+	invented := func(value string) { out = append(out, madeUp(value)) }
+	if words := added(r.Offer.Discount, said); len(words) > 0 && len(offers(r.Offer.Discount)) > 0 {
+		invented(strings.Join(words, " "))
 	}
 	for _, value := range offered {
 		// What a code looks like is only guessed in a brief, so it is looked for.
@@ -90,6 +82,21 @@ func aboutOffer(r Reading, brief string) []Warning {
 		invented(discount)
 	}
 	return out
+}
+
+func madeUp(value string) Warning {
+	return Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)}
+}
+
+// aboutNobody is a brief without its phrases about the audience.
+func aboutNobody(r Reading, brief string) string {
+	var audience []string
+	for _, p := range r.Phrases {
+		if p.Role == RoleAudience {
+			audience = append(audience, p.Text)
+		}
+	}
+	return outside(brief, audience)
 }
 
 // aboutNumbers is check 8: the numbers of a condition stand in one of its
@@ -190,7 +197,7 @@ func standsIn(brief, value string, ending bool) bool {
 // inWord says whether a place of a text is part of a word or of a number. A dash
 // is part of a code, "KIS-20", and stands between two days, "20-31 Aralık".
 func (s spelled) inWord(i int, dash bool) bool {
-	return i >= 0 && i < len(s.letters) && (unicode.IsLetter(s.letters[i]) || unicode.IsDigit(s.letters[i]) || dash && s.letters[i] == '-')
+	return i >= 0 && i < len(s.letters) && (unicode.IsLetter(s.letters[i]) || unicode.IsDigit(s.letters[i]) || dash && (s.letters[i] == '-' || s.letters[i] == '_'))
 }
 
 // anotherWord says whether what follows a value makes another day or another

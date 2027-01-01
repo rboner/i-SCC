@@ -2,13 +2,13 @@ package campaign
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
 	"github.com/rboner/i-SCC/backend/internal/segment"
@@ -46,11 +46,11 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 		case c.segmentVersion == nil:
 			return invalid("the campaign has no audience yet")
 		}
-		audience, channels, err := storedRule(ctx, tx, id, *c.segmentVersion)
+		people, channels, err := c.audience(ctx, tx)
 		if err != nil {
 			return err
 		}
-		if audience.Scope == segment.Everyone && !everyone {
+		if people.Scope == segment.Everyone && !everyone {
 			return ErrEveryone
 		}
 		// In the order of the channels, so that a campaign without its texts
@@ -62,7 +62,7 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 			}
 		}
 
-		ids, err := segment.Audience(ctx, tx, audience, now)
+		ids, err := segment.Audience(ctx, tx, people, now)
 		if err != nil {
 			return fmt.Errorf("work out the audience of campaign %d: %w", id, err)
 		}
@@ -86,6 +86,7 @@ func Approve(ctx context.Context, db DB, id int64, everyone bool, now time.Time)
 // approvable is a campaign as an approval finds it, locked.
 type approvable struct {
 	id             int64
+	brief          string
 	approved       bool
 	segmentVersion *int64
 	content        map[string]*int64 // the current text of each channel
@@ -96,8 +97,8 @@ func lockForApproval(ctx context.Context, tx pgx.Tx, id int64) (approvable, erro
 	var status string
 	var sms, email *int64
 	err := tx.QueryRow(ctx,
-		`select status, current_segment_version_id, current_sms_content_version_id, current_email_content_version_id
-		 from campaigns where id = $1 for update`, id).Scan(&status, &c.segmentVersion, &sms, &email)
+		`select brief, status, current_segment_version_id, current_sms_content_version_id, current_email_content_version_id
+		 from campaigns where id = $1 for update`, id).Scan(&c.brief, &status, &c.segmentVersion, &sms, &email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -109,25 +110,34 @@ func lockForApproval(ctx context.Context, tx pgx.Tx, id int64) (approvable, erro
 	return c, nil
 }
 
-// storedRule reads a version of the rule. It is checked again: what runs is
-// never a rule that only the past accepted.
-func storedRule(ctx context.Context, tx pgx.Tx, id, version int64) (audience segment.Segment, channels []string, err error) {
-	var rule []byte
-	if err := tx.QueryRow(ctx, "select rule, channels from segment_versions where id = $1", version).Scan(&rule, &channels); err != nil {
-		return audience, nil, fmt.Errorf("read the rule of campaign %d: %w", id, err)
+// audience returns whom the campaign is for, and on which channels.
+func (c approvable) audience(ctx context.Context, tx pgx.Tx) (people segment.Segment, channels []string, err error) {
+	reading, version, err := currentReading(ctx, tx, c.id, c.brief)
+	if err != nil {
+		return people, nil, err
 	}
-	if rule == nil {
-		return audience, nil, invalid("the campaign has no audience yet")
+	if version == 0 {
+		return people, nil, invalid("the audience was written for another brief")
 	}
-	var stored segment.Segment
-	if err := json.Unmarshal(rule, &stored); err != nil {
-		return audience, nil, fmt.Errorf("the stored rule of campaign %d cannot be read: %w", id, err)
+	// A phrase that nobody decided about stops the campaign, also when
+	// the rest of the brief makes a rule: it would go to people the
+	// brief did not mean.
+	if open := audience.Open(reading.Phrases, reading.Segment); len(open) > 0 {
+		waiting := &Invalid{}
+		for _, p := range open {
+			waiting.Problems = append(waiting.Problems, fmt.Sprintf("the phrase %q of the brief waits for a decision", p.Text))
+		}
+		return people, nil, waiting
 	}
-	audience, problems := segment.Check(stored)
+	if reading.Segment.Scope == segment.Filtered && reading.Segment.Rule == nil {
+		return people, nil, invalid("the campaign has no audience yet")
+	}
+	// Checked again: what runs is never a rule that only the past accepted.
+	people, problems := segment.Check(reading.Segment)
 	if len(problems) > 0 {
-		return audience, nil, invalid("the rule of the campaign is no longer one the rule language accepts: %s", problems[0])
+		return people, nil, invalid("the rule of the campaign is no longer one the rule language accepts: %s", problems[0])
 	}
-	return audience, channels, nil
+	return people, reading.Channels, nil
 }
 
 type text struct{ subject, body string }

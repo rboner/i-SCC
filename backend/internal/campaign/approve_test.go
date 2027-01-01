@@ -109,7 +109,7 @@ func TestAnApprovalRunsTheRuleAsOfItsMoment(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Written a week before the approval.
-	if _, _, err := campaign.SetSegment(ctx, conn, id, visited, []string{broker.SMS}, then.AddDate(0, 0, -7)); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, visited, []string{broker.SMS}, nil, then.AddDate(0, 0, -7)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "hello"); err != nil {
@@ -176,7 +176,7 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, quiet, in(elsewhere), both, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, quiet, in(elsewhere), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := campaign.SetContent(ctx, conn, quiet, broker.SMS, "", "hello"); err != nil {
@@ -270,7 +270,7 @@ func TestAChangeDuringAnApprovalIsRefused(t *testing.T) {
 	newRule, newText := make(chan error, 1), make(chan error, 1)
 	second, third := testdb.Connect(t, database), testdb.Connect(t, database)
 	go func() {
-		_, _, err := campaign.SetSegment(ctx, second, id, in(elsewhere), both, now)
+		_, _, err := campaign.SetSegment(ctx, second, id, in(elsewhere), both, nil, now)
 		newRule <- err
 	}()
 	go func() {
@@ -312,7 +312,7 @@ func TestAnApprovalNeedsAnAudienceAndTexts(t *testing.T) {
 	if _, err := campaign.Approve(ctx, conn, bare, false, now); !wrong(err) {
 		t.Errorf("a campaign without an audience: %v", err)
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, bare, in(here), both, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, bare, in(here), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	// Without either text it is told the same thing every time: the first
@@ -343,7 +343,7 @@ func TestAnApprovalRefusesTheTextsOfAnotherAudience(t *testing.T) {
 	if err := conn.QueryRow(ctx, "select current_sms_content_version_id, current_email_content_version_id from campaigns where id = $1", stale).Scan(&oldSMS, &oldMail); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, stale, in(elsewhere), both, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, stale, in(elsewhere), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is null and current_email_content_version_id is null", stale); n != 1 {
@@ -375,7 +375,7 @@ func TestAnApprovalRefusesATextThatDoesNotFit(t *testing.T) {
 		id := ready(t, conn)
 		// A version of its own for the audience, with the same rule: the texts
 		// stay, and belong to the one before.
-		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, now); err != nil {
+		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := conn.Exec(ctx, change, id); err != nil {
@@ -427,7 +427,7 @@ func TestAnApprovalOfEveryCustomerHasToSaySo(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	all := ready(t, conn)
-	if _, _, err := campaign.SetSegment(ctx, conn, all, segment.Segment{Scope: segment.Everyone}, []string{broker.SMS}, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, all, segment.Segment{Scope: segment.Everyone}, []string{broker.SMS}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := campaign.SetContent(ctx, conn, all, broker.SMS, "", "hello"); err != nil {

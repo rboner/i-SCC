@@ -85,7 +85,7 @@ func ready(t *testing.T, conn *pgx.Conn) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "Merhaba {{first_name}}, indirim başladı."); err != nil {

@@ -26,8 +26,8 @@ func TestFromTheAPIToTheProvider(t *testing.T) {
 	s.work()
 
 	for _, step := range []struct{ method, path, body string }{
-		{"POST", "/api/campaigns", `{"brief": "everybody, by both channels"}`},
-		{"PUT", "/api/campaigns/1/segment", `{"scope": "everyone", "channels": ["sms", "email"]}`},
+		{"POST", "/api/campaigns", `{"brief": "Bütün müşterilerimize %20 indirim, kod BAHAR20."}`},
+		{"POST", "/api/campaigns/1/audience", `{}`},
 		{"PUT", "/api/campaigns/1/content/sms", `{"body": "Merhaba {{first_name}}"}`},
 		{"PUT", "/api/campaigns/1/content/email", `{"subject": "Size özel", "body": "Merhaba {{first_name}}"}`},
 		{"POST", "/api/campaigns/1/approve", `{"everyone": true}`},
@@ -162,6 +162,8 @@ func TestAnAPIThatCannotStart(t *testing.T) {
 	}{
 		"no database":                    {with("DATABASE_URL", ""), "DATABASE_URL is not set"},
 		"no broker":                      {with("AMQP_URL", ""), "AMQP_URL is not set"},
+		"nobody to read a brief":         {with("LLM_MOCK_URL", ""), "LLM_MOCK_URL is not set"},
+		"a real mode without a key":      {with("LLM_MODE", "real"), "ANTHROPIC_API_KEY is not set"},
 		"a database without the schema":  {with("DATABASE_URL", testdb.New(t)), "the database: "},
 		"a broker that is not there":     {with("AMQP_URL", "amqp://guest:guest@127.0.0.1:1/"), "the broker: connect"},
 		"an address it cannot listen on": {with("API_ADDR", "256.0.0.1:0"), "listen on"},

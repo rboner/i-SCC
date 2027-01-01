@@ -44,11 +44,11 @@ func TestWhatIsNoAudience(t *testing.T) {
 			{ID: "c\x00", Type: "attribute", Field: catalog.City, Operator: segment.In, Values: []string{here}},
 		}}}, both},
 	} {
-		if _, _, err := campaign.SetSegment(ctx, conn, id, c.rule, c.channels, now); !wrong(err) {
+		if _, _, err := campaign.SetSegment(ctx, conn, id, c.rule, c.channels, nil, now); !wrong(err) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, 999, in(here), both, now); !errors.Is(err, campaign.ErrNotFound) {
+	if _, _, err := campaign.SetSegment(ctx, conn, 999, in(here), both, nil, now); !errors.Is(err, campaign.ErrNotFound) {
 		t.Errorf("a rule for a campaign that does not exist: %v", err)
 	}
 	if _, err := campaign.Read(ctx, conn, 999, now); !errors.Is(err, campaign.ErrNotFound) {
@@ -63,7 +63,7 @@ func TestTheAudienceOfADraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	version, sentence, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.Email, broker.Email}, now)
+	version, sentence, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.Email, broker.Email}, nil, now)
 	if err != nil || version == 0 || !strings.Contains(sentence, here) {
 		t.Fatalf("a rule: version %d, %q, %v", version, sentence, err)
 	}
@@ -71,7 +71,7 @@ func TestTheAudienceOfADraft(t *testing.T) {
 	// text, and no NUL.
 	literal := in(here)
 	literal.Rule.Conditions[0].ID = `c\u0000`
-	if _, _, err := campaign.SetSegment(ctx, conn, id, literal, []string{broker.Email}, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, literal, []string{broker.Email}, nil, now); err != nil {
 		t.Errorf("a condition whose id is a backslash and five more characters: %v", err)
 	}
 	// A channel that was named twice is one channel.
@@ -90,7 +90,7 @@ func TestWhatIsNoText(t *testing.T) {
 	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "hello"); !wrong(err) {
 		t.Errorf("a text before there is an audience: %v", err)
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.Email}, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.Email}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	for what, c := range map[string]struct{ channel, subject, body string }{
@@ -105,7 +105,7 @@ func TestWhatIsNoText(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "Offer", "hello"); !wrong(err) {
@@ -122,10 +122,10 @@ func TestSwitchingAChannelKeepsTheTexts(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := ready(t, conn)
-	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.SMS}, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), both, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, conn, "select count(*) from segment_versions where campaign_id = $1", id); n != 3 {
@@ -141,7 +141,7 @@ func TestSwitchingAChannelKeepsTheTexts(t *testing.T) {
 
 	// A channel that is off gets nothing, although its text is still there.
 	off := ready(t, conn)
-	if _, _, err := campaign.SetSegment(ctx, conn, off, in(here), []string{broker.Email}, now); err != nil {
+	if _, _, err := campaign.SetSegment(ctx, conn, off, in(here), []string{broker.Email}, nil, now); err != nil {
 		t.Fatal(err)
 	}
 	approval, err = campaign.Approve(ctx, conn, off, false, now)
@@ -161,7 +161,7 @@ func TestAnApprovedCampaignCannotBeChanged(t *testing.T) {
 	if _, err := campaign.Approve(ctx, conn, id, false, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := campaign.SetSegment(ctx, conn, id, in(elsewhere), both, now); !errors.Is(err, campaign.ErrApproved) {
+	if _, _, err := campaign.SetSegment(ctx, conn, id, in(elsewhere), both, nil, now); !errors.Is(err, campaign.ErrApproved) {
 		t.Errorf("a new rule for an approved campaign: %v", err)
 	}
 	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "another text"); !errors.Is(err, campaign.ErrApproved) {

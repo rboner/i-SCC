@@ -44,7 +44,7 @@ func TestWhatBeginsInABrief(t *testing.T) {
 }
 
 func TestADashBelongsToACode(t *testing.T) {
-	if standsAlone("kod KIS-20", "20") || standsAlone("kod KIS-20", "KIS") || !standsAlone("kod KIS-20", "KIS-20") {
+	if standsAlone("kod KIS_20", "KIS") || standsAlone("kod KIS-20", "20") || standsAlone("kod KIS-20", "KIS") || !standsAlone("kod KIS-20", "KIS-20") {
 		t.Error("\"KIS-20\" is one word")
 	}
 }

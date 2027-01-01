@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,7 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rboner/i-SCC/backend/internal/api"
+	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/campaign"
+	"github.com/rboner/i-SCC/backend/internal/llm"
+	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 	"github.com/rboner/i-SCC/backend/internal/store"
 )
 
@@ -31,6 +36,10 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 		return err
 	}
 	amqpURL, err := setting(getenv, "AMQP_URL")
+	if err != nil {
+		return err
+	}
+	ask, err := asker(getenv, log)
 	if err != nil {
 		return err
 	}
@@ -70,7 +79,71 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	if names := getenv("API_HOSTS"); names != "" {
 		hosts = strings.Split(names, ",")
 	}
-	return serve(ctx, out, "api", addr, api.New(pool, ready, log, hosts...))
+	return serve(ctx, out, "api", addr, api.New(pool, ask, api.Mode{LLM: ask.Mode(), KeySet: getenv("ANTHROPIC_API_KEY") != ""}, ready, log, hosts...))
+}
+
+// The two modes of LLM_MODE.
+const (
+	mockMode = "mock"
+	realMode = "real"
+)
+
+// llmSettings says who answers the questions for Claude: with which key, at
+// which address, and under which name the answers are stored. An empty
+// address is the real API, and an empty name is that of the model.
+//
+// The mode is said and never guessed. A key alone does not make the calls
+// real: it may have been set for another program, and each call costs money.
+// And a real mode without a key does not become the mock: its answers would
+// be taken for those of Claude.
+func llmSettings(getenv func(string) string) (key, address, as string, err error) {
+	switch mode := getenv("LLM_MODE"); mode {
+	case "", mockMode:
+		if address = getenv("LLM_MOCK_URL"); address == "" {
+			return "", "", "", errors.New("LLM_MODE is mock, and LLM_MOCK_URL is not set")
+		}
+		return "the-mock-needs-no-key", address, mockMode, nil
+	case realMode:
+		if key = getenv("ANTHROPIC_API_KEY"); key == "" {
+			return "", "", "", errors.New("LLM_MODE is real, and ANTHROPIC_API_KEY is not set")
+		}
+		return key, "", "", nil
+	default:
+		return "", "", "", fmt.Errorf("LLM_MODE is %q, want mock or real", mode)
+	}
+}
+
+// asker returns the model that reads a brief.
+func asker(getenv func(string) string, log *slog.Logger) (campaign.Asker, error) {
+	ask := campaign.Asker{Config: audience.DefaultConfig(), Log: log}
+	if model := getenv("CLAUDE_AUDIENCE_MODEL"); model != "" {
+		ask.Config.Model = model
+	}
+	if effort := getenv("CLAUDE_AUDIENCE_EFFORT"); effort != "" {
+		ask.Config.Effort = effort
+	}
+	key, address, as, err := llmSettings(getenv)
+	if err != nil {
+		return ask, err
+	}
+	if ask.As = as; as == "" {
+		ask.As = ask.Config.Model
+	}
+	claude, err := llm.New(key, address)
+	if err != nil {
+		return ask, err
+	}
+	ask.Model = claude
+	return ask, nil
+}
+
+// serveLLMMock runs the stand-in for the Claude API until ctx ends.
+func serveLLMMock(ctx context.Context, getenv func(string) string, out io.Writer) error {
+	addr := getenv("LLM_MOCK_ADDR")
+	if addr == "" {
+		addr = ":8090"
+	}
+	return serve(ctx, out, "llm-mock", addr, mockclaude.Handler(mockclaude.Marketing))
 }
 
 // declareQueues declares the exchanges and queues on a connection of its
