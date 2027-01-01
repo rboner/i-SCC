@@ -131,6 +131,7 @@ func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 		"Toplam en az 5.000 TL harcamayan müşterilere",
 		"Toplam en az 5.000 TL harcamamış müşterilere",
 		"Son 30 günde en az 3 kez alışveriş yapmayan müşterilere",
+		"Son 30 günde en az 1 kez alışveriş yapmayan müşterilere",
 		"Son 30 günde siteye en az 3 kez girmeyen müşterilere",
 	} {
 		result, _, err := read(t, brief)

@@ -275,6 +275,36 @@ func TestTheWarningsGoAlong(t *testing.T) {
 	}
 }
 
+// A last day that nobody asked for stays told when a channel is switched off, and
+// goes when somebody takes the day out.
+func TestAMadeUpLastDayStaysTold(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief)
+	r := halfKnown(t)
+	r.answer.Text = strings.Replace(r.answer.Text, `"ends":null`, `"ends":"31 Aralık"`, 1)
+	readBrief(t, conn, r, id)
+	told := func(offer *audience.Offer, channels ...string) bool {
+		t.Helper()
+		if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), channels, offer, now); err != nil {
+			t.Fatal(err)
+		}
+		status, err := campaign.Read(ctx, conn, id, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(status.Audience.Warnings, func(w audience.Warning) bool {
+			return w.Kind == audience.OfferInvented && w.Value == "31 Aralık"
+		})
+	}
+	if !told(nil, broker.SMS) {
+		t.Error("a channel was switched off, and the made-up last day is not told any more")
+	}
+	if told(&audience.Offer{Discount: "%10"}, broker.SMS) {
+		t.Error("the last day was taken out, and is still told")
+	}
+}
+
 // A draft from before has an offer without fields. The migration writes them,
 // so the same offer is the same one afterwards.
 func TestAnOfferFromBeforeIsTheSameOffer(t *testing.T) {

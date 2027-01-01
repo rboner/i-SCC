@@ -89,6 +89,7 @@ func TestCarry(t *testing.T) {
 		{Kind: OfferMissing, Value: "%20"}, {Kind: OfferInvented, Value: "KIS20"}, {Kind: CartPair},
 	}
 	offer := Offer{Code: "KIS20"}
+	before := Reading{Warnings: all, Segment: cart("c1", "c2"), Offer: offer}
 	for what, c := range map[string]struct {
 		after segment.Segment
 		offer Offer
@@ -100,37 +101,41 @@ func TestCarry(t *testing.T) {
 		"the offer has what lacked": {cart("c1", "c2"), Offer{Discount: "%20", Code: "KIS20"}, []string{AssumedNumber, AssumedWindow, UnusedText, OfferInvented, CartPair}},
 		"the invented code is gone": {cart("c1", "c2"), Offer{}, []string{AssumedNumber, AssumedWindow, UnusedText, OfferMissing, CartPair}},
 	} {
-		if got := kinds(Carry(all, cart("c1", "c2"), c.after, c.offer)); !slices.Equal(got, c.want) {
+		if got := kinds(Carry(before, Reading{Segment: c.after, Offer: c.offer})); !slices.Equal(got, c.want) {
 			t.Errorf("%s changed: %v, want %v", what, got, c.want)
 		}
 	}
 }
 
-// What the model made up stays told while it is in the offer, whatever else a
-// person changes: a code, the last day, a discount without a number, and words
-// or a number next to one that is right.
+// What the model made up stays told while it is in the part of the offer it came
+// from, whatever else a person changes.
 func TestCarryKeepsWhatWasMadeUp(t *testing.T) {
-	both := Offer{Discount: "%20 indirim ve ücretsiz kargo", Ends: "31 Aralık"}
+	day := func(ends string) Offer { return Offer{Discount: "%20 Aralık indirimi", Ends: ends} }
+	discount := func(words string) Offer { return Offer{Discount: words, Ends: "31 Aralık"} }
 	for what, c := range map[string]struct {
-		value string
-		offer Offer
-		stays bool
+		value         string
+		before, after Offer
+		stays         bool
 	}{
-		"the last day, and nothing changed":     {"31 Aralık", both, true},
-		"the last day is another one":           {"31 Aralık", Offer{Discount: both.Discount, Ends: "30 Aralık"}, false},
-		"the last day is gone":                  {"31 Aralık", Offer{Discount: both.Discount}, false},
-		"words, and nothing changed":            {"ücretsiz kargo", both, true},
-		"words, and another percentage":         {"ücretsiz kargo", Offer{Discount: "%25 indirim ve ücretsiz kargo"}, true},
-		"one of the words is left":              {"ücretsiz kargo", Offer{Discount: "%20 indirim ve hızlı kargo"}, true},
-		"the words are gone":                    {"ücretsiz kargo", Offer{Discount: "%20 indirim"}, false},
-		"the whole discount, a day was changed": {"kargo bedava", Offer{Discount: "kargo bedava", Ends: "31 Aralık"}, true},
-		"the whole discount is another one":     {"kargo bedava", Offer{Discount: "%20 indirim"}, false},
-		"a number, and nothing changed":         {"12", Offer{Discount: "%20 indirim ve 12 taksit"}, true},
-		"a number is another one":               {"12", Offer{Discount: "%20 indirim ve 3 taksit"}, false},
-		"a percentage is another one":           {"%30", Offer{Discount: "%20 indirim"}, false},
-		"a code that looks like none":           {"yaz", Offer{Code: "yaz"}, true},
+		"the last day, another discount":   {"31 Aralık", day("31 Aralık"), discount("%30"), true},
+		"the last day with an ending":      {"31 Aralık", day("31 Aralık"), day("31 ARALIK'a kadar"), true},
+		"another last day":                 {"31 Aralık", day("31 Aralık"), day("30 Aralık"), false},
+		"no last day":                      {"31 Aralık", day("31 Aralık"), day(""), false},
+		"words, another last day":          {"ücretsiz kargo", discount("%20 ve ücretsiz kargo"), Offer{Discount: "%20 ve ücretsiz kargo"}, true},
+		"words apart, another last day":    {"ücretsiz montaj", discount("%20, ücretsiz kargo ve montaj"), Offer{Discount: "%20, ücretsiz kargo ve montaj"}, true},
+		"words, another percentage":        {"ücretsiz kargo", discount("%20 ve ücretsiz kargo"), discount("%25 ve ücretsiz kargo"), true},
+		"no words":                         {"ücretsiz kargo", discount("%20 ve ücretsiz kargo"), discount("%20"), false},
+		"all of the discount":              {"kargo bedava", discount("kargo bedava"), Offer{Discount: "kargo bedava"}, true},
+		"a discount of a small word":       {"kampanya", discount("kampanya"), Offer{Discount: "kampanya"}, true},
+		"corrected to what the brief says": {"hediye kartı", discount("hediye kartı"), discount("hediye çeki"), false},
+		"a number":                         {"12", discount("%20 ve 12 taksit"), discount("%25 ve 12 taksit"), true},
+		"another number":                   {"12", discount("%20 ve 12 taksit"), discount("%20 ve 3 taksit"), false},
+		"a percentage in other words":      {"%30", discount("%30 indirim"), discount("yüzde 30"), true},
+		"another percentage":               {"%30", discount("%30 indirim"), discount("%20 indirim"), false},
+		"a code that looks like none":      {"yaz", Offer{Discount: "%20 yaz indirimi", Code: "yaz"}, Offer{Discount: "%20 yaz indirimi", Code: "yaz", Ends: "pazar"}, true},
+		"no code, its word in the rest":    {"yaz", Offer{Discount: "%20 yaz indirimi", Code: "yaz"}, Offer{Discount: "%20 yaz indirimi"}, false},
 	} {
-		got := Carry([]Warning{{Kind: OfferInvented, Value: c.value}}, rule("c1"), rule("c1"), c.offer)
+		got := Carry(Reading{Warnings: []Warning{{Kind: OfferInvented, Value: c.value}}, Offer: c.before}, Reading{Offer: c.after})
 		if (len(got) == 1) != c.stays {
 			t.Errorf("%s: %v, want the warning to stay: %v", what, got, c.stays)
 		}

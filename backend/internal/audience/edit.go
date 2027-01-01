@@ -108,15 +108,15 @@ func Drop(r Reading, index int) (Reading, bool) {
 		// Nothing is left to filter by, and nobody is asked any more.
 		after.Segment = segment.Segment{Scope: segment.Everyone}
 	}
-	after.Warnings = Carry(r.Warnings, r.Segment, after.Segment, r.Offer)
+	after.Warnings = Carry(r, after)
 	return after, true
 }
 
-// Carry returns the warnings that are still true after a person has changed
-// the rule or the offer. A warning about a condition goes when the condition
-// is gone or says something else now: whoever changed it has seen it. The
-// others stay, since nobody has answered them.
-func Carry(warnings []Warning, before, after segment.Segment, offer Offer) []Warning {
+// Carry returns the warnings of a reading that are still true after a person has
+// changed its rule or its offer. A warning about a condition goes when the
+// condition is gone or says something else now: whoever changed it has seen it.
+// The others stay, since nobody has answered them.
+func Carry(before, after Reading) []Warning {
 	says := func(s segment.Segment, id string) string {
 		for _, c := range contents(s.Rule) {
 			if c.id == id {
@@ -125,22 +125,31 @@ func Carry(warnings []Warning, before, after segment.Segment, offer Offer) []War
 		}
 		return ""
 	}
-	offered := offerValues(offer)
-	// What a model made up stands in the offer as long as its value does, or the
-	// last day, or any of its words.
-	stands := func(value string) bool {
-		return holds(offered, value) || value == offer.Ends || added(value, offer.Discount) != added(value, "")
-	}
+	offered := offerValues(after.Offer)
 	out := []Warning{}
-	for _, w := range warnings {
+	for _, w := range before.Warnings {
 		switch {
-		case w.ConditionID != "" && (says(after, w.ConditionID) == "" || says(after, w.ConditionID) != says(before, w.ConditionID)):
+		case w.ConditionID != "" && (says(after.Segment, w.ConditionID) == "" || says(after.Segment, w.ConditionID) != says(before.Segment, w.ConditionID)):
 		case w.Kind == OfferMissing && holds(offered, w.Value):
-		case w.Kind == OfferInvented && !stands(w.Value):
-		case w.Kind == CartPair && !segment.HasCartPair(after.Rule):
+		case w.Kind == OfferInvented && !stillOffered(w.Value, before.Offer, after.Offer):
+		case w.Kind == CartPair && !segment.HasCartPair(after.Segment.Rule):
 		default:
 			out = append(out, w)
 		}
 	}
 	return out
+}
+
+// stillOffered says whether what was made up in an offer is in the new one too. It
+// is looked for in the part it came from: the "Aralık" of a discount is not the
+// last day "31 Aralık".
+func stillOffered(value string, before, after Offer) bool {
+	switch {
+	case holds(offerValues(before), value): // a percentage, an amount or the code
+		return holds(offerValues(after), value)
+	case value == before.Ends:
+		return beginsIn(after.Ends, value)
+	}
+	// Words of the discount, which need not stand side by side in it, or all of it.
+	return after.Discount == before.Discount || beginsIn(after.Discount, value)
 }
