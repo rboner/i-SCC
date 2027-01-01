@@ -69,7 +69,11 @@ func (r *reading) add(pattern *regexp.Regexp, meaning meaning) {
 		if taken || !whole(r.brief, at[0], at[1]) {
 			continue
 		}
-		if f, ok := meaning(m); ok {
+		f, ok := meaning(m)
+		if ok && len(f.conditions) > 0 && f.conditions[0].Type != segment.Attribute && excludes.MatchString(m[0]) {
+			f, ok = unclear("Mock “hariç”i yalnızca şehir ve seviye ile okuyabiliyor.")
+		}
+		if ok {
 			f.from, f.to = at[0], at[1]
 			if f.verdict == "" {
 				f.verdict = "mapped"
@@ -199,6 +203,7 @@ func (r *reading) unknown() {
 	}
 	r.add(peopleWords, unsupported)
 	r.add(doingWords, unsupported)
+	r.add(noWords, unsupported)
 }
 
 // phrase is a phrase as the schema of the audience call has it.

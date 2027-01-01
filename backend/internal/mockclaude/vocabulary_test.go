@@ -99,6 +99,8 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		"İzmir'deki podcast dinleyenlere %10 indirim":         audience.NeedsDecision,
 		"Podcast dinleyen gold üyelere":                       audience.NeedsDecision,
 		"Podcast dinleyen bütün müşterilere":                  audience.NeedsDecision,
+		"Gold olmayanlara %10 indirim":                        audience.NeedsDecision,
+		"Bursa'da yaşamayanlara %10 indirim":                  audience.NeedsDecision,
 		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere": audience.NeedsDecision,
 		"Son 14 günde sepetinde ayakkabı bırakan müşterilere": audience.NeedsDecision,
 		"Bütün müşterilerimize %20 indirim.":                  audience.Ready,
@@ -119,8 +121,9 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 }
 
-// A verb in a form that the mock does not know may say the opposite, and "not
-// three times" is not "never". It asks, and makes no condition of either.
+// A verb in a form that the mock does not know may say the opposite, "not three
+// times" is not "never", and only a city or a tier can be left out. It asks, and
+// makes no condition of any of them.
 func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 	for _, brief := range []string{
 		"Son 30 günde alışveriş yapmadıysanız %10 indirim",
@@ -133,6 +136,11 @@ func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 		"Son 30 günde en az 3 kez alışveriş yapmayan müşterilere",
 		"Son 30 günde en az 1 kez alışveriş yapmayan müşterilere",
 		"Son 30 günde siteye en az 3 kez girmeyen müşterilere",
+		"Son 30 günde alışveriş yapanlar hariç herkese",
+		"Son 10 günde siteye giren müşteriler HARİÇ herkese",
+		"Son 14 günde sepetini doldurup almayanlar dışındaki herkese",
+		"30 yaş üstü hariç herkese",
+		"Toplam en az 5.000 TL harcayanlar hariç herkese",
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != audience.NeedsDecision || result.Reading.Segment.Rule != nil {
