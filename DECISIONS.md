@@ -31,7 +31,7 @@ A brief is untrusted. Four things keep it from doing more than a brief may:
 1. It stands between marks, as data, and cannot close them (`TestABriefStaysInsideItsMarks`, `TestWordsOfABriefStayInsideTheirMarks`). The instructions say that text in it which gives orders is no order.
 2. The answer can only be JSON of the schema. None of it becomes SQL, and what the checks do not know is refused (`TestAnswersThatTryMore`).
 3. A brief cannot reach consent, limits, the rate or the confirmation for everyone: they are code, and the model is not asked about them.
-4. HTML, another variable, and a link that is recognised as one stop a text from being sent (`TestWhatStopsAText`). A number, a code, a day or a telephone number that the offer does not have is shown to the person who approves.
+4. HTML, another variable, and a link that is recognised as one stop a text from being sent (`TestWhatStopsAText`). A percentage, an amount, a code, a day or a telephone number that the offer does not have is shown to the person who approves.
 
 What is left: a sentence in a brief can bend what a text says or how, or lead to a rule that is valid and wrong. "Ücretsiz kargo" that nobody offered gets no warning, because it is a promise in words, and "ornek.news" is no link to the code, because its ending is not on the list. So the rule is shown in words with its numbers, next to the phrases it came from, the messages are shown as customers get them, and nothing goes out before a person has approved it.
 
