@@ -181,6 +181,9 @@ func listed(field string, name *regexp.Regexp) meaning {
 		if excludes.MatchString(m[0]) {
 			c.Operator = segment.NotIn
 		}
+		if twiceNo.MatchString(m[0]) {
+			return unclear("Mock iki olumsuz ifadeyi birlikte okuyamıyor.") // "gold olmayanlar hariç" are the gold ones
+		}
 		for _, n := range name.FindAllString(m[0], -1) {
 			if value, ok := catalog.Resolve(field, n); ok && !slices.Contains(c.Values, value) {
 				c.Values = append(c.Values, value)
