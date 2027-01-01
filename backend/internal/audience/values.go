@@ -39,8 +39,7 @@ var (
 func tidy(text string) string { return string(spell(text).letters) }
 
 // take calls found for every place of the forms in a text and returns the
-// text with marks in those places: what stood on the two sides of a value does not
-// stand together without it. Nothing else moves.
+// text with a # at each of those places. Nothing else moves.
 func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimals string)) string {
 	for _, form := range forms {
 		for _, m := range form.FindAllStringSubmatchIndex(text, -1) {
@@ -52,7 +51,7 @@ func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimal
 				decimals = text[m[4]:m[5]]
 			}
 			found(m[0], text[m[2]:m[3]], decimals)
-			text = text[:m[0]] + strings.Repeat(".", m[1]-m[0]) + text[m[1]:]
+			text = text[:m[0]] + "#" + strings.Repeat(" ", m[1]-m[0]-1) + text[m[1]:]
 		}
 	}
 	return text
