@@ -285,12 +285,12 @@ func sameWord(a, b string) bool {
 	return short(restX) && short(restY) && (n == 4 || n == 3 && (restX == "" || restY == ""))
 }
 
-// The words that say that a code is near. The first ones stand right in front of
-// it: "kod", "kodu", "kodunuz", "kuponumuz". The others mostly stand behind it,
-// as in "YAZ20 koduyla", and the next word is another one.
+// The words that say that a code is near. The first ones can stand right in front
+// of it: "kod", "kodunuz", "kuponumuz", "kodunu". The others stand behind it, as in
+// "YAZ20 koduyla", or in front of one in capitals.
 var (
-	beforeACode = regexp.MustCompile(`^(?:kod|kupon)(?:u|u[mn](?:uz)?)?$`)
-	behindACode = []string{"kodla", "koduyla", "kodumuzla", "kodunuzla", "kodunu", "kodunuzu"}
+	beforeACode = regexp.MustCompile(`^(?:kod|kupon)(?:u[mn](?:uz)?)?u?$`)
+	behindACode = []string{"kodla", "koduyla", "kodumuzla", "kodunuzla"}
 )
 
 // codes returns the words of a text that look like the code of an offer:
@@ -302,6 +302,8 @@ func codes(text string) []string {
 	var out []string
 	announced := false
 	last := ""
+	// Whether the last word was taken as a code, and the one in front of it.
+	lastIsCode, inFront := false, false
 	text = strings.ReplaceAll(text, "\u0307", "") // the dot of "i̇", as in spell
 	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' }) {
 		if w = strings.Trim(w, "-_"); w == "" {
@@ -309,7 +311,9 @@ func codes(text string) []string {
 		}
 		written, previous := w, last
 		last = plain(w)
-		next := beforeACode.MatchString(previous)
+		// In "KIS20 kodunuz iphone15 modellerinde" the code has been said.
+		next := beforeACode.MatchString(previous) && !inFront
+		lastIsCode, inFront = false, lastIsCode
 		if next && strings.ContainsFunc(w, unicode.IsDigit) && !aCount.MatchString(w) {
 			w = strings.ToUpper(w)
 		}
@@ -332,7 +336,7 @@ func codes(text string) []string {
 		switch {
 		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3 || next && strings.HasPrefix(previous, "kod") && first == 1 && digits >= 2) && !noCode.MatchString(w):
 			out = append(out, written)
-			announced = false
+			announced, lastIsCode = false, true
 		default:
 			switch {
 			case beforeACode.MatchString(last), slices.Contains(behindACode, last):
