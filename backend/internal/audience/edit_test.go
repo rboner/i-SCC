@@ -111,6 +111,14 @@ func TestCarry(t *testing.T) {
 			t.Errorf("%s changed: %v, want %v", what, got, c.want)
 		}
 	}
+	// A last day and a discount without a number were made up as well, and
+	// stay so until the offer is another one.
+	invented := []Warning{{Kind: OfferInvented, Value: "31 Aralık"}, {Kind: OfferInvented, Value: "ücretsiz kargo"}}
+	for want, o := range map[int]Offer{2: {Discount: "ücretsiz kargo", Ends: "31 Aralık"}, 1: {Ends: "31 Aralık"}, 0: {Discount: "%20"}} {
+		if got := Carry(Reading{Warnings: invented, Offer: Offer{Discount: "ücretsiz kargo", Ends: "31 Aralık"}}, Reading{Offer: o}, "Konya'daki müşterilere"); len(got) != want {
+			t.Errorf("with the offer %+v: %+v, want %d of the warnings", o, got, want)
+		}
+	}
 }
 
 // What the model made up stays told while it is in the offer, whatever else a
@@ -142,6 +150,9 @@ func TestCarryKeepsWhatWasMadeUp(t *testing.T) {
 		"a discount of a small word":       {offer("kampanya", "", ""), []Offer{offer("kampanya", "YAZ20", "")}, []string{"kampanya"}},
 		"corrected to what the brief says": {offer("hediye kartı", "", ""), []Offer{offer("hediye çeki", "", "")}, nil},
 		"a number":                         {offer("%20 ve 12 taksit", "", ""), []Offer{offer("%25 ve 12 taksit", "", "")}, []string{"12 taksit"}},
+		"two numbers, and a word is added": {offer("%20, on hediye ve beş çeki", "", ""), []Offer{offer("%20, on hediye, beş çeki ve montaj", "", "")}, []string{"on, beş"}},
+		"one of two numbers is left":       {offer("%20, on hediye ve beş çeki", "", ""), []Offer{offer("%20, on hediye", "", "")}, []string{"on"}},
+		"a number, and then a part of it":  {offer("%20 ve on beş hediye", "", ""), []Offer{offer("%20 ve on hediye", "", "")}, nil},
 		"a percentage in other words":      {offer("%30 indirim", "", ""), []Offer{offer("yüzde 30", "", "")}, []string{"%30"}},
 		"another percentage":               {offer("%30 indirim", "", ""), []Offer{offer("%25 indirim", "", "")}, nil},
 		"a code that looks like none":      {offer(right, "yaz", ""), []Offer{offer(right, "yaz", "pazar")}, []string{"yaz"}},

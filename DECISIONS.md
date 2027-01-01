@@ -606,6 +606,47 @@ Of what was only advised: what is wrong with a call is printed before the usage,
 
 Not in this step: the numbers that show a lost message or a full dead letter queue, `make reconcile`, and the tests with two workers and with a broker that is started again.
 
+### 2026-12-30 What the AI review found in the steps below
+
+The review job runs at every push, on each pull request by itself. Its last comments on the pull requests from the mock provider to the eval were read together and are answered in one change on top of the stack, not in each branch: seven branches would each have been merged into the next one. Behaviour that was wrong:
+
+- A phrase whose condition was gone counted as mapped again when a person later gave its old id to any other condition, and the approval no longer stopped for it. An id that a phrase names is never given to another condition now. The two reviewers of that step had found the first half of this, an edit that replaces the condition; the same edit sent twice went past the fix.
+- A correction of the model was refused in three cases in which it was right: it says that a phrase is unsupported because its condition cannot be written; one of two phrases for everyone goes; an open phrase of one word was misquoted. The brief then had to be written anew.
+- A last day or an offer without a number that the brief does not have was not told.
+- The mock read "Kayseri'dekiler HARİÇ" as the people of Kayseri: `(?i)` knows the capitals of ASCII only.
+- The report of the eval did not show marks next to the right one.
+
+And six tests that were missing: the provider started twice, on a database that does not exist yet; controls with a wrong channel or a time below zero; a message that goes stale between the look and the claim; a caller who leaves while a repeat waits; and a filter in the tests of the relay that could take away a confirmation the broker had sent, when the broker confirms two messages at once.
+
+The two reviewers of this change found that it had let more through than it should, and the AI review of the eval one more fault of a fix before it:
+
+- A misquoted open phrase was looked for among all phrases of the correction, by its letters. The endings of Turkish are alike, so it found another open phrase, and an open phrase was settled without a word. One phrase stands for one phrase now.
+- When a phrase was given up, its condition still left room for a new one that no phrase asked for; and of two phrases for everyone one could become a third that had not been there.
+- An edit under an id that a phrase names got another id every time it was sent, so the rule was another one and the texts were gone. The condition keeps the id it got.
+- A last day with one more ending than in the offer counted as made up.
+- A run of the eval that reached its limit with the last call of a brief said that it was whole.
+
+Broken on purpose, each once, and a test failed for that reason: 34 guards, three of them only after a test was added. The filter was tried with a broker that confirms two messages at once: the old one fails, the new one passes.
+
+The AI review of the fixes found four more places where they let too much through, and named a fifth that it could not check. Each was a test that failed first:
+
+- A misquoted open phrase of one word was the same as any word that has half of its letters in a row. "VIB'lere" and "üyelere" do, by their ending. Now it may differ by one letter, or one in four.
+- An edit under an id that no phrase names, sent again, got the old id back, so the rule was another one again.
+- "Pazar" stood in "pazartesi" and "cuma" in "cumartesi", so a wrong last day was not told. The same held for "ocak 3" in "ocak 31".
+- Of two phrases for everyone one could still be exchanged for another phrase. One that was quoted right now has to come back with its words, or go.
+- A condition that the rule language refuses and that no phrase asked for: a correction that answered both mistakes was thrown away, and the brief counted as one without an answer.
+
+One run of `make check` failed on the way, in a test of the relay that waited one second for a message the broker had held back, while an image was being built on the same machine. Eight runs of that test on a busy machine did not show it again, so the cause is likely and not proven. It waits ten seconds now; that the message does not come too early is another check, and is as it was.
+
+Twelve guards of these were broken on purpose, and a test failed for each. Not changed in that round: an offer that has a number from the brief and other words that are not in it, such as "%20 indirim ve ücretsiz kargo", got no warning, because a model may say "indirim" for "indirimli fiyat". Since then the words are compared one by one, and that offer is told.
+
+On 1 January the pull requests below this one went into `main` one by one, each with its own findings fixed in it. Most of what is listed here came with them: the ids and the capitals with #20, the corrections with #19, the last day and the offer with #19 and #20, the limit of a run between two briefs with #22, and the tests of the provider with #13. The description of this pull request says what is left in it.
+
+Two choices of that day:
+
+- A correction that turns a group without its condition into other text is accepted, and the person is told its words. To refuse it would refuse the same for a word that says nothing about the audience, and the code cannot tell the two apart.
+- Two numbers of an offer are compared as numbers and never by their letters, and a number of several words is read where the words of a text are, not by each caller. The first version, which stood further up the stack already, joined the words for one comparison and compared letters in the other, so "yirmi beş" passed for "yirmi". The two reviewers of this pull request found it. Four agents then wrote 160 pairs of a brief and an offer without seeing the code: 103 were judged as they expected on `main`, 118 are now, and none that was right before is wrong. What is left is in the README, as a limit. Most of it tells a person too much; with "bin", or an ending on a number in words, a wrong number can pass. The same reviewers found two more places where numbers that stood apart were read as one, and those are fixed: in a warning that is compared again after an edit ("on" and "beş" were kept as "on beş"), and where an amount was taken out between them ("yirmi 500 TL altı" was 26).
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

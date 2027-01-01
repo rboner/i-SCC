@@ -112,16 +112,6 @@ func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
 }
 
-// excluded is how a list of names says that it means everybody else. "(?i)"
-// knows the capitals of ASCII only, and İ and ı are none.
-const excluded = `(?: har[iıİI][çc]\p{L}*| d[iıİI]ş[iıİI]nda\p{L}*)`
-
-var (
-	excludes            = regexp.MustCompile(`(?i)` + excluded + `$`)
-	cityWords, cityName = names(catalog.City)
-	tierWords, tierName = names(catalog.LoyaltyTier)
-)
-
 // writeText writes a text out of the offer it is given and nothing else.
 // "mock:uzun" makes it too long at first, and "mock:hepuzun" also when it is
 // asked to correct that. The pieces come slowly enough to be seen.
@@ -157,3 +147,13 @@ func writeText(r Request) Reply {
 	}
 	return Reply{Text: string(encoded), Pause: 20 * time.Millisecond}
 }
+
+// excluded is how a list of names says that it means everybody else. "(?i)"
+// knows the capitals of ASCII only, and İ and ı are none.
+const excluded = `(?: har[iıİI][çc]\p{L}*| d[iıİI]ş[iıİI]nda\p{L}*)`
+
+var (
+	excludes            = regexp.MustCompile(`(?i)` + excluded + `$`)
+	cityWords, cityName = names(catalog.City)
+	tierWords, tierName = names(catalog.LoyaltyTier)
+)

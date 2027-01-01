@@ -66,7 +66,7 @@ func aboutOffer(r Reading, brief string) []Warning {
 	inBrief := offers(said)
 	invented := func(value string) { out = append(out, madeUp(value)) }
 	if words := added(r.Offer.Discount, said); len(words) > 0 && len(offers(r.Offer.Discount)) > 0 {
-		invented(strings.Join(words, " "))
+		invented(inLine(words))
 	}
 	for _, value := range offered {
 		// What a code looks like is only guessed in a brief, so it is looked for.
