@@ -55,12 +55,17 @@ func TestTheMockAsksAboutAnOr(t *testing.T) {
 		"Konya'daki müşterilere veya 1.500 TL üzeri alışveriş yapan müşterilere %10 indirim.":  {"alışveriş yapan müşterilere"},
 		"Gold üyelere ya da Kasım'da alışveriş yapan müşterilere teşekkür edelim.":             {"alışveriş yapan müşterilere"},
 		"Platin ya da en azından gold üyelere haber verelim.":                                  {"gold üyelere"},
+		"Gold üyelere ya da bütün müşterilere yazalım.":                                        {"bütün müşterilere"},
+		"Gold üyelere veya herkese yazalım.":                                                   {"herkese"},
 		"Bütün müşterilere ya da sadece gold üyelere yazalım.":                                 {"gold üyelere"},
 	} {
 		result, _, err := read(t, brief)
 		var open []string
 		for _, p := range audience.Open(result.Reading.Phrases, result.Reading.Segment) {
 			open = append(open, p.Text)
+			if p.Role != audience.RoleAudience {
+				t.Errorf("%q: %q has the role %s, and is about the audience", brief, p.Text, p.Role)
+			}
 		}
 		if err != nil || result.Outcome != audience.NeedsDecision || !slices.Equal(open, want) {
 			t.Errorf("%q: %s, open: %q, %v; want %q", brief, result.Outcome, open, err, want)
@@ -228,6 +233,14 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		// The "no" is further away, in front, or about more than its phrase.
 		"Bütün müşterilere %10 indirim, gold üyeler dahil değil.":                audience.NeedsDecision,
 		"Bursa'dakiler ve gold üyeler hariç herkese %10 indirim.":                audience.NeedsDecision,
+		"30 yaş altı gold üyeler hariç herkese %10 indirim.":                     audience.NeedsDecision,
+		"30 yaş ve üzeri gold üyeler hariç herkese %10 indirim.":                 audience.NeedsDecision,
+		"Bursalı gold üyeler hariç herkese %10 indirim.":                         audience.NeedsDecision,
+		"Bursa'ya gold üyeler hariç, kargo bedava":                               audience.Ready,
+		"Ankara gold üyeler hariç herkese %10 indirim.":                          audience.NeedsDecision,
+		"Bursalılara gold üyeler hariç %10 indirim":                              audience.Ready,
+		"30 yaş üstüne gold üyeler hariç %10 indirim":                            audience.Ready,
+		"Gold üyelerimize Bursa'dakiler hariç %10 indirim":                       audience.Ready,
 		"Bursa'dakiler ile gold üyeler hariç herkese %10 indirim.":               audience.NeedsDecision,
 		"Bursa'dakiler, gold üyeler hariç herkese %10 indirim.":                  audience.NeedsDecision,
 		"Son 30 günde sepetine ürün ekleyip hiçbir alışveriş yapmayan üyelere":   audience.NeedsDecision,

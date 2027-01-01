@@ -56,12 +56,14 @@ func readBrief(brief string) string {
 func (r *reading) askAboutOr() {
 	group := -1 // where the last group ends
 	for i, f := range r.all {
-		if len(f.conditions) > 0 && group >= 0 && orWords.MatchString(r.brief[group:f.from]) {
-			r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
+		if len(f.conditions) == 0 && !f.everyone {
+			continue
 		}
-		if len(f.conditions) > 0 || f.everyone {
-			group = f.to
+		if group >= 0 && orWords.MatchString(r.brief[group:f.from]) {
+			r.all[i].conditions, r.all[i].everyone = nil, false
+			r.all[i].verdict, r.all[i].note = "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
 		}
+		group = f.to
 	}
 }
 
@@ -165,7 +167,7 @@ func (r *reading) exceptsBoth(f, g found) bool {
 			return e.everyone && g.to <= e.from && strings.TrimSpace(r.brief[g.to:e.from]) == ""
 		})
 	}
-	return joins.MatchString(between) || strings.TrimSpace(between) == "" && goesOn.MatchString(r.brief[f.from:f.to])
+	return joins.MatchString(between) || strings.TrimSpace(between) == "" && !toWhom.MatchString(r.brief[f.from:f.to])
 }
 
 func condition(c segment.Condition) (found, bool) {

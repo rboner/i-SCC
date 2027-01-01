@@ -113,10 +113,11 @@ var (
 		`(?:gönder|yolla|yaz|at|git|ilet|duyur)m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)`)
 	onlyPeople = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
 	label      = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
-	// What joins a phrase with the one behind it, and how a phrase ends that only
-	// says more about that one: "Bursa'daki", "alışveriş yapan".
+	// What joins a phrase with the one behind it, and how a phrase ends that says to
+	// whom: "müşterilere", "30 yaş üstüne". Any other one right in front of a group
+	// says more about that: "Bursa'daki", "30 yaş altı", "alışveriş yapan".
 	joins         = turkish(`^,? (?:ve|ile|` + or + `) $`)
-	goesOn        = turkish(`(?:k(?:ı|i)|[ae]n)$`)
+	toWhom        = turkish(`(?:l[ae]r|(?:ı|i|u|ü)(?:n|z)|['’]y?)[ae]$`)
 	categoryWords = turkish(strings.Join(everyName(catalog.Category), "|"))
 	// Of an offer, and no people: what it is not for, and when it does not hold.
 	goods = turkish(`^(?:` + moments + ` |bun|\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|` + strings.Join(everyName(catalog.Category), "|") + `)`)

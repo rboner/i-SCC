@@ -1256,6 +1256,6 @@ Four lines could be taken out without a test that failed: what the page is told 
 
 "How often Claude leaves such a word out is not known before the eval has run with a key", says the entry about the words next to a phrase. It has run. In its 42 answers a word was left out seven times, "var" six times and "hatırlatma" once. Neither says who is meant. No brief of the eval was written to provoke it, so the question is not closed.
 
-The two reviewers of `review-change` then found nine more faults in what the readers had left, five of them made by these patches. The point of "99.90 TL" had taken the day out of "son gün 10.01 %20 indirim", and a code in front of a full stop had hidden the next one: "KIS-20. Kodunuz: BAHAR". All are fixed and have tests.
+The two reviewers of `review-change` then found nine more faults in what the readers had left, five of them made by these patches. The point of "99.90 TL" had taken the day out of "son gün 10.01 %20 indirim", and a code in front of a full stop had hidden the next one: "KIS-20. Kodunuz: BAHAR". All are fixed and have tests. The AI review of the pull request found two more of the kind, "30 yaş altı gold üyeler hariç herkese" and "gold üyelere ya da bütün müşterilere". For the first, the list of endings that go on with the next phrase became a list of those that do not: once more the side that asks is the one without a list.
 
 Rule: a pattern that lets something pass without a question is tried on sentences by somebody who did not write it, before the reviews and not by them.
