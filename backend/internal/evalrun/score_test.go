@@ -196,6 +196,11 @@ func TestATextIsJudged(t *testing.T) {
 	if got := judge(free, "sms", text("Sepetiniz sizi bekliyor."), 1); got.ToFind != "kargo bedava" || got.Offer != nil {
 		t.Errorf("an offer without a value: %+v", got)
 	}
+	// Somebody writes the case by hand, and a space slips in behind the offer.
+	free.Offer.Discount = "kargo bedava "
+	if got := judge(free, "sms", text("Sepetiniz sizi bekliyor."), 1); got.ToFind != "kargo bedava" || got.Offer != nil {
+		t.Errorf("an offer without a value, and a space: %+v", got)
+	}
 	if got := judge(b, "sms", text("%20 indirim, kod KIS20, 31 Aralık'a kadar."), 1); got.ToFind != "" {
 		t.Errorf("an offer with one: %+v", got)
 	}

@@ -254,7 +254,7 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 	// An offer without a value can be said in many words, so a person looks
 	// for it and not the code.
 	if b.Offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: b.Offer.Discount})) == 0 {
-		t.ToFind = b.Offer.Discount
+		t.ToFind = strings.TrimSpace(b.Offer.Discount) // as the comparison does
 	}
 	says := map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say ", content.PhoneInIt: "has the telephone number "}
 	for _, o := range content.Compare(w.Text, audience.Offer(b.Offer)) {
