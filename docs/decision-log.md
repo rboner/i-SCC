@@ -1283,3 +1283,10 @@ The newest AI review of #22 had found what #24 fixes: when the last call of a br
 - **A stop is no fault.** An eval that was stopped while a rule ran on the database wrote no report.
 
 **Agent mistake.** `49ea3c2` in #40 has a test that fails; the next commit corrects it. The test had said so, and the commit stood behind a `;`, for the second time in two days. The agent commits through a script now that runs the tests and the breaks and stops when one of them says no.
+
+### 2027-01-02 What the reviews of #24 and #25 left for the top
+
+- **Two made-up numbers in one warning have a comma between them, also when one has several words**: "on, beş yüz". The review of the last state of #24 found that "on beş yüz" was told, which reads as 15 and 100 after an edit, and the warning was lost. #24 was merged before the fix was there, so it is in #30 and, with the same words, here. Only here it would have conflicted: this branch has its own copy of the first version.
+- **Three findings of 30 December about #25 are closed in #25 itself**: the seventh check of `make reconcile`, the test that the progress counts one campaign only, and the help text of the oldest due message. They had been closed in #30 and #33 on the same day, to touch each branch once. The developer merges from the bottom and wants a pull request to hold the answers to its own reviews. The code went down with the same words, so nothing above had to be merged again. The table of the numbers in the README still had the old sentence; that was not closed anywhere before.
+
+**Agent mistake.** The description of #24 was written anew after its last push and not before. The review job starts with the push, so it read the old description and reported what was no longer true. The description comes first now.
