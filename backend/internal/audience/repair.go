@@ -139,8 +139,8 @@ func (c *correction) thePhrases() string {
 			return fmt.Sprintf("the phrase %q is gone", p.Text)
 		case q.open() && (c.named[i] || refused || p.open()):
 			continue
-		case p.Role == RoleAudience && found && q.Role != RoleAudience && q.Role != RoleOther:
-			return fmt.Sprintf("the phrase %q was about the audience, and is about the %s", p.Text, q.Role)
+		case found && q.Role != p.Role && q.Role != RoleAudience && (p.Role != RoleAudience || q.Role != RoleOther):
+			return fmt.Sprintf("the phrase %q had the role %s, and has the role %s", p.Text, p.Role, q.Role)
 		case !c.named[i] && (p.Role != q.Role || p.Verdict != q.Verdict):
 			return fmt.Sprintf("the phrase %q was judged anew", p.Text)
 		}
@@ -256,10 +256,11 @@ func (c *correction) told(b content) bool {
 }
 
 // still says whether a condition is the one it is given: it says the same, or it is
-// new and has other numbers than one that the rule language refuses.
+// new and has other numbers than one that the rule language refuses. How many times
+// at least stays when it was right, because no warning would say that it is gone.
 func (c *correction) still(b content) func(a content) bool {
 	return func(a content) bool {
-		return a.says == b.says || c.refused[b.id] && a.about == b.about &&
+		return a.says == b.says || c.refused[b.id] && a.about == b.about && (b.times == 0 || a.times == b.times) &&
 			!slices.ContainsFunc(c.before, func(other content) bool { return other.says == a.says })
 	}
 }
@@ -319,9 +320,11 @@ func inCommon(a, b string) int {
 }
 
 // content is one condition: its id, what it says without its numbers, all that it
-// says without the id, and the words in it that a brief can have.
+// says without the id, how many times at least when that is right, and the words in
+// it that a brief can have.
 type content struct {
 	id, about, says string
+	times           int
 	words           []string
 }
 
@@ -341,8 +344,12 @@ func contents(r *segment.Rule) []content {
 		c.ID = ""
 		c.Values = slices.Sorted(slices.Values(c.Values))
 		says := encoded(c)
+		times := 0
+		if c.Operator == "happened" && c.MinCount != nil {
+			times = max(0, *c.MinCount)
+		}
 		c.Value, c.WithinDays, c.MinCount = nil, nil, nil
-		out[i] = content{id, encoded(c), says, wordsOf(c)}
+		out[i] = content{id, encoded(c), says, times, wordsOf(c)}
 	}
 	return out
 }

@@ -70,8 +70,9 @@ var (
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
 	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)? altı\p{L}*` + who)
 	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*(?: olan\p{L}*)?` + who)
-	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca\p{L}+` + who)
-	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how a verb says that it happened
+	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca(\p{L}+)` + who)
+	spent         = regexp.MustCompile(`(?i)^(?:yan|m[ıi]ş)`)         // how "harca" says that it happened
+	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how another verb says so
 	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
 	// nothing was bought at all, or nothing was put into the cart.
