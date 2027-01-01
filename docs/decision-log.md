@@ -638,7 +638,14 @@ The AI review of the fixes found four more places where they let too much throug
 
 One run of `make check` failed on the way, in a test of the relay that waited one second for a message the broker had held back, while an image was being built on the same machine. Eight runs of that test on a busy machine did not show it again, so the cause is likely and not proven. It waits ten seconds now; that the message does not come too early is another check, and is as it was.
 
-Twelve guards of these were broken on purpose, and a test failed for each. Not changed: an offer that has a number from the brief and other words that are not in it, such as "%20 indirim ve ücretsiz kargo", gets no warning. The words of a discount are not compared, because a model may say "indirim" for "indirimli fiyat"; the README names it.
+Twelve guards of these were broken on purpose, and a test failed for each. Not changed in that round: an offer that has a number from the brief and other words that are not in it, such as "%20 indirim ve ücretsiz kargo", got no warning, because a model may say "indirim" for "indirimli fiyat". Since then the words are compared one by one, and that offer is told.
+
+On 1 January the pull requests below this one went into `main` one by one, each with its own findings fixed in it. Most of what is listed here came with them: the ids and the capitals with #20, the corrections with #19, the last day and the offer with #19 and #20, the limit of a run between two briefs with #22, and the tests of the provider with #13. The description of this pull request says what is left in it.
+
+Two choices of that day:
+
+- A correction that turns a group without its condition into other text is accepted, and the person is told its words. To refuse it would refuse the same for a word that says nothing about the audience, and the code cannot tell the two apart.
+- Two numbers of an offer are compared as numbers and never by their letters, and a number of several words is read where the words of a text are, not by each caller. The first version, which stood further up the stack already, joined the words for one comparison and compared letters in the other, so "yirmi beş" passed for "yirmi". The two reviewers of this pull request found it. Four agents then wrote 160 pairs of a brief and an offer without seeing the code: 103 were judged as they expected on `main`, 118 are now, and none that was right before is wrong. What is left is in the README, as a limit. Most of it tells a person too much; with "bin", or an ending on a number in words, a wrong number can pass. The same reviewers found two more places where numbers that stood apart were read as one, and those are fixed: in a warning that is compared again after an edit ("on" and "beş" were kept as "on beş"), and where an amount was taken out between them ("yirmi 500 TL altı" was 26).
 
 ### 2026-12-30 Numbers: the progress of a campaign, metrics and reconcile
 

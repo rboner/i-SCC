@@ -382,6 +382,23 @@ func TestAnApprovalChecksTheStoredRuleAgain(t *testing.T) {
 	nothingWritten(t, conn)
 }
 
+// The rule stops being accepted while a review is open, and nobody has edited the
+// campaign. The approval gives the reason, and does not say that somebody did.
+func TestTheStoredRuleIsGoneAtTheApproval(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	r := review(t, conn, id)
+	if _, err := conn.Exec(ctx, `update segment_versions set rule = replace(rule::text, $2, 'Atlantis')::jsonb where campaign_id = $1`, id, here); err != nil {
+		t.Fatal(err)
+	}
+	var changed *campaign.Changed
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); !wrong(err) || errors.As(err, &changed) || !strings.Contains(err.Error(), "no longer") {
+		t.Errorf("%v, want the reason", err)
+	}
+	nothingWritten(t, conn)
+}
+
 // Everybody is an audience only when the approval says that this is meant. Then
 // every customer who can be written to gets the SMS.
 func TestAnApprovalOfEveryCustomerHasToSaySo(t *testing.T) {
