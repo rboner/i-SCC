@@ -106,6 +106,37 @@ func TestCarry(t *testing.T) {
 	}
 }
 
+// What the model made up stays told while it is in the offer, whatever else a
+// person changes: a code, the last day, a discount without a number, and words
+// or a number next to one that is right.
+func TestCarryKeepsWhatWasMadeUp(t *testing.T) {
+	both := Offer{Discount: "%20 indirim ve ücretsiz kargo", Ends: "31 Aralık"}
+	for what, c := range map[string]struct {
+		value string
+		offer Offer
+		stays bool
+	}{
+		"the last day, and nothing changed":     {"31 Aralık", both, true},
+		"the last day is another one":           {"31 Aralık", Offer{Discount: both.Discount, Ends: "30 Aralık"}, false},
+		"the last day is gone":                  {"31 Aralık", Offer{Discount: both.Discount}, false},
+		"words, and nothing changed":            {"ücretsiz kargo", both, true},
+		"words, and another percentage":         {"ücretsiz kargo", Offer{Discount: "%25 indirim ve ücretsiz kargo"}, true},
+		"one of the words is left":              {"ücretsiz kargo", Offer{Discount: "%20 indirim ve hızlı kargo"}, true},
+		"the words are gone":                    {"ücretsiz kargo", Offer{Discount: "%20 indirim"}, false},
+		"the whole discount, a day was changed": {"kargo bedava", Offer{Discount: "kargo bedava", Ends: "31 Aralık"}, true},
+		"the whole discount is another one":     {"kargo bedava", Offer{Discount: "%20 indirim"}, false},
+		"a number, and nothing changed":         {"12", Offer{Discount: "%20 indirim ve 12 taksit"}, true},
+		"a number is another one":               {"12", Offer{Discount: "%20 indirim ve 3 taksit"}, false},
+		"a percentage is another one":           {"%30", Offer{Discount: "%20 indirim"}, false},
+		"a code that looks like none":           {"yaz", Offer{Code: "yaz"}, true},
+	} {
+		got := Carry([]Warning{{Kind: OfferInvented, Value: c.value}}, rule("c1"), rule("c1"), c.offer)
+		if (len(got) == 1) != c.stays {
+			t.Errorf("%s: %v, want the warning to stay: %v", what, got, c.stays)
+		}
+	}
+}
+
 // A condition that a person wrote under the id of another one is not the one
 // the phrase of the brief asked for. With another value it is.
 func TestEdited(t *testing.T) {
@@ -114,7 +145,7 @@ func TestEdited(t *testing.T) {
 	after := rule("c1", "c2", "c4")
 	after.Rule.Conditions[0].Values = []string{"another"}
 	after.Rule.Conditions[1] = segment.Condition{ID: "c2", Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &number}
-	if got := ids(Edited(before, after)); !slices.Equal(got, []string{"c1", "c2'", "c4"}) {
+	if got := ids(Edited(before, after, nil)); !slices.Equal(got, []string{"c1", "c2'", "c4"}) {
 		t.Errorf("the ids: %q, want a new one for the condition that is another", got)
 	}
 	if after.Rule.Conditions[1].ID != "c2" {
@@ -122,12 +153,12 @@ func TestEdited(t *testing.T) {
 	}
 	turned := rule("c1")
 	turned.Rule.Conditions[0].Operator = segment.NotIn
-	if got := ids(Edited(rule("c1"), turned)); !slices.Equal(got, []string{"c1'"}) {
+	if got := ids(Edited(rule("c1"), turned, nil)); !slices.Equal(got, []string{"c1'"}) {
 		t.Errorf("a condition that was turned around: %q", got)
 	}
 	language := rule("c1")
 	language.Rule.Conditions[0].Field = "language"
-	if got := ids(Edited(rule("c1"), language)); !slices.Equal(got, []string{"c1'"}) {
+	if got := ids(Edited(rule("c1"), language, nil)); !slices.Equal(got, []string{"c1'"}) {
 		t.Errorf("another field: %q", got)
 	}
 	event := func(e string) segment.Segment {
@@ -135,14 +166,88 @@ func TestEdited(t *testing.T) {
 		s.Rule.Conditions[0] = segment.Condition{ID: "c1", Type: segment.Event, Event: e, Operator: segment.Happened}
 		return s
 	}
-	if got := ids(Edited(event(segment.Visit), event(segment.Purchase))); !slices.Equal(got, []string{"c1'"}) {
+	if got := ids(Edited(event(segment.Visit), event(segment.Purchase), nil)); !slices.Equal(got, []string{"c1'"}) {
 		t.Errorf("another event: %q", got)
 	}
-	if got := ids(Edited(rule("c1", "c1'"), turned)); !slices.Equal(got, []string{"c1''"}) {
+	if got := ids(Edited(rule("c1", "c1'"), turned, nil)); !slices.Equal(got, []string{"c1''"}) {
 		t.Errorf("an id that is taken: %q", got)
 	}
-	if got := Edited(segment.Segment{Scope: segment.Everyone}, after); !slices.Equal(ids(got), ids(after)) {
+	if got := Edited(segment.Segment{Scope: segment.Everyone}, after, nil); !slices.Equal(ids(got), ids(after)) {
 		t.Errorf("a rule in the place of none: %q", ids(got))
+	}
+
+	// The condition of a phrase is gone. What a person writes under its id
+	// is not what the phrase asked for, whatever they write.
+	phrases := []Phrase{{Text: "Oradaki", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1"}}}
+	for what, before := range map[string]segment.Segment{"it was taken out": rule("c2"), "it was replaced before": rule("c1'"), "the scope was everyone": {Scope: segment.Everyone}} {
+		if got := ids(Edited(before, rule("c1"), phrases)); slices.Contains(got, "c1") {
+			t.Errorf("%s: a new condition has the id %q", what, got)
+		}
+	}
+	if got := ids(Edited(rule("c1"), rule("c1", "c5"), phrases)); !slices.Equal(got, []string{"c1", "c5"}) {
+		t.Errorf("one more condition: %q", got)
+	}
+	// Sent again, the condition keeps the id it got.
+	first := Edited(rule("c1"), language, phrases)
+	if again := Edited(first, language, phrases); !slices.Equal(ids(again), ids(first)) || slices.Contains(ids(again), "c1") {
+		t.Errorf("the same edit twice: %q and then %q", ids(first), ids(again))
+	}
+	// Also when no phrase names it: a person can have added it.
+	first = Edited(rule("c1"), language, nil)
+	if again := Edited(first, language, nil); !slices.Equal(ids(again), ids(first)) {
+		t.Errorf("the same edit twice, without a phrase: %q and then %q", ids(first), ids(again))
+	}
+	// Another id is another condition, however alike the two are.
+	if got := ids(Edited(rule("c1'"), rule("c2"), nil)); !slices.Equal(got, []string{"c2"}) {
+		t.Errorf("a new condition in the place of one like it: %q", got)
+	}
+	// Of two conditions one is gone, and the other says now what that one said.
+	// No phrase names either, and the same edit gives the same ids each time.
+	pair := rule("c1", "c2")
+	pair.Rule.Conditions[1].Field = "language"
+	once := Edited(pair, language, nil)
+	if twice := Edited(once, language, nil); !slices.Equal(ids(once), ids(twice)) {
+		t.Errorf("the same edit gave %q and then %q", ids(once), ids(twice))
+	}
+	// Also when the id has a mark already.
+	again := rule("c1'")
+	again.Rule.Conditions[0].Field = "language"
+	once = Edited(rule("c1'"), again, nil)
+	if twice := Edited(once, again, nil); !slices.Equal(ids(once), ids(twice)) {
+		t.Errorf("the same edit of a marked id gave %q and then %q", ids(once), ids(twice))
+	}
+	// Not an id that another condition of the new rule has, or a phrase.
+	two := rule("c1", "c1'")
+	two.Rule.Conditions[0].Field, two.Rule.Conditions[1].Field = "language", "language"
+	if got := ids(Edited(first, two, phrases)); !slices.Equal(got, []string{"c1''", "c1'"}) {
+		t.Errorf("two conditions alike: %q", got)
+	}
+	if got := ids(Edited(first, language, append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
+		t.Errorf("an id of another phrase: %q", got)
+	}
+	if got := ids(Edited(rule("c1"), two, nil)); !slices.Equal(got, []string{"c1''", "c1'"}) {
+		t.Errorf("an id that the new rule gives to another condition: %q", got)
+	}
+	// Both are others than before. Each gets an id of its own, and the same one
+	// when the edit comes again.
+	firstTwo := Edited(rule("c1", "c1'"), two, phrases)
+	if got := ids(firstTwo); !slices.Equal(got, []string{"c1''", "c1'''"}) {
+		t.Errorf("two conditions that took over an id: %q", got)
+	}
+	if got := ids(Edited(firstTwo, two, phrases)); !slices.Equal(got, ids(firstTwo)) {
+		t.Errorf("the two sent again: %q and then %q", ids(firstTwo), got)
+	}
+	// The rule has this condition already, under an id that no phrase names. It
+	// is the same rule then, and keeps its texts.
+	known := language
+	known.Rule = &segment.Rule{Match: segment.All, Conditions: slices.Clone(language.Rule.Conditions)}
+	known.Rule.Conditions[0].ID = "c5"
+	if got := ids(Edited(known, language, phrases)); !slices.Equal(got, []string{"c5"}) {
+		t.Errorf("a condition that the rule has under another id: %q", got)
+	}
+	// The new id is not one that another phrase has lost.
+	if got := ids(Edited(segment.Segment{Scope: segment.Everyone}, rule("c1"), append(phrases, Phrase{Text: "podcast", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1'"}}))); !slices.Equal(got, []string{"c1''"}) {
+		t.Errorf("two phrases without their conditions: %q", got)
 	}
 }
 

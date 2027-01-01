@@ -188,6 +188,52 @@ func TestAnEditKeepsWhatTheBriefSaid(t *testing.T) {
 	}
 }
 
+// A person sends the same edit twice, the second time with one channel less. The
+// condition took the place of the one that a phrase asked for, so the phrase waits
+// for a decision both times, and the texts of the rule are still its texts.
+func TestTheSameEditAgain(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := draftWith(t, conn, brief)
+	readBrief(t, conn, halfKnown(t), id)
+	age := int64(30)
+	older := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+		{ID: "c1", Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age},
+	}}}
+	edit := func(s segment.Segment, channels ...string) (open []string) {
+		t.Helper()
+		if _, _, err := campaign.SetSegment(ctx, conn, id, s, channels, nil, now); err != nil {
+			t.Fatal(err)
+		}
+		status, err := campaign.Read(ctx, conn, id, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range status.Audience.Phrases {
+			if p.Open {
+				open = append(open, p.Text)
+			}
+		}
+		return open
+	}
+	want := []string{"Oradaki", "podcast dinleyen müşterilere"}
+	if got := edit(older, both...); !slices.Equal(got, want) {
+		t.Fatalf("after the edit: open %q, want %q", got, want)
+	}
+	texts(t, conn, id)
+	if got := edit(older, broker.SMS); !slices.Equal(got, want) {
+		t.Errorf("after the same edit again: open %q, want %q", got, want)
+	}
+	if count(t, conn, "select count(*) from campaigns where id = $1 and current_sms_content_version_id is not null", id) != 1 {
+		t.Error("the same rule came again, and its text is gone")
+	}
+	// Everybody in between: the phrase still names a condition that is gone.
+	edit(segment.Segment{Scope: segment.Everyone}, both...)
+	if got := edit(older, both...); !slices.Equal(got, want) {
+		t.Errorf("after everybody and the same edit: open %q, want %q", got, want)
+	}
+}
+
 // The warnings of a reading are stored with it, and an edit by hand takes the
 // ones along that are still true.
 func TestTheWarningsGoAlong(t *testing.T) {
