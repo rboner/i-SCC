@@ -293,6 +293,11 @@ var (
 	behindACode = []string{"kodla", "koduyla", "kodumuzla", "kodunuzla"}
 )
 
+var (
+	wordOrMark = regexp.MustCompile(`[\pL\p{Nd}_-]+|[.,:;!?\n]`)
+	aMark      = regexp.MustCompile(`^[.,:;!?\n]$`)
+)
+
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
 // right after the word "kod". One that begins with a number needs three of them,
@@ -301,20 +306,23 @@ var (
 func codes(text string) []string {
 	var out []string
 	announced := false
-	last := ""
-	// Whether the last word was taken as a code, and the one in front of it.
-	lastIsCode, inFront := false, false
+	last, lastIsCode, colon := "", false, false
 	text = strings.ReplaceAll(text, "\u0307", "") // the dot of "i̇", as in spell
-	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' }) {
+	for _, w := range wordOrMark.FindAllString(text, -1) {
+		if aMark.MatchString(w) {
+			// What was said in front of a mark is over, and "kodunuz:" names a code.
+			lastIsCode, colon = false, w == ":"
+			announced = announced || colon && beforeACode.MatchString(last)
+			continue
+		}
 		if w = strings.Trim(w, "-_"); w == "" {
 			continue
 		}
 		written, previous := w, last
 		last = plain(w)
-		// In "KIS20 kodunuz iphone15 modellerinde" the code has been said.
-		next := beforeACode.MatchString(previous) && !inFront
-		lastIsCode, inFront = false, lastIsCode
-		if next && strings.ContainsFunc(w, unicode.IsDigit) && !aCount.MatchString(w) {
+		next, inFront, named := announced && beforeACode.MatchString(previous), lastIsCode, colon
+		lastIsCode, colon = false, false
+		if next && strings.ContainsFunc(w, unicode.IsDigit) && !anAmount.MatchString(w) && (named || !aCount.MatchString(w)) {
 			w = strings.ToUpper(w)
 		}
 		capitals, digits, other := 0, 0, 0
@@ -334,13 +342,14 @@ func codes(text string) []string {
 			}
 		}
 		switch {
-		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3 || next && strings.HasPrefix(previous, "kod") && first == 1 && digits >= 2) && !noCode.MatchString(w):
+		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3 || next && strings.HasPrefix(previous, "kod") && first == 1 && digits >= 2) && !noCode.MatchString(w) && (named || !oneCount.MatchString(w)):
 			out = append(out, written)
 			announced, lastIsCode = false, true
 		default:
 			switch {
 			case beforeACode.MatchString(last), slices.Contains(behindACode, last):
-				announced, lastIsCode = true, inFront // "KIS20 kupon kodunuz" has said it too
+				// In "KIS20 kupon kodunuz iphone15 modellerinde" the code has been said.
+				announced, lastIsCode = !inFront, inFront
 			case last == "indirim": // "kodu ... indirim" is still about the code
 				lastIsCode = inFront
 			default:
@@ -356,9 +365,14 @@ var (
 	units = map[string]int64{"bir": 1, "iki": 2, "üç": 3, "dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9}
 	tens  = map[string]int64{"on": 10, "yirmi": 20, "otuz": 30, "kırk": 40, "elli": 50, "altmış": 60, "yetmiş": 70, "seksen": 80, "doksan": 90, "yüz": 100}
 	spans = map[string]int64{"hafta": 7, "ay": 30, "yıl": 365, "sene": 365}
-	// An amount, a percentage or a length of time without a space: "100liralık",
-	// "20lik", "3gün".
-	aCount = regexp.MustCompile(`(?i)^\d+(?:tl|try|l[ıi]ra|gün|hafta|ay|y[ıi]l|sene|l[ıiuü]k)\pL*$`)
+	// An amount or a percentage without a space, "100liralık" and "20lik", and a
+	// length of time or a count, "3gün" and "3kez".
+	anAmount = regexp.MustCompile(`(?i)^\d+(?:tl|try|l[ıi]ra|l[ıiuü]k)\pL*$`)
+	aCount   = regexp.MustCompile(`(?i)^\d+(?:gün|hafta|ay|y[ıi]l|sene|saat|dak[ıi]ka|kez|defa|k[ıi]ş[ıi]|adet)\pL*$`)
+	// oneCount is a length of time or a count in capitals: "3GÜN" in "kodu 3GÜN
+	// geçerli". "20AYRICALIK" only begins like one, and behind a colon, "kod: 20YIL",
+	// it is a code all the same.
+	oneCount = regexp.MustCompile(`^\d+(?:G[ÜU]N|HAFTA|AY|Y[Iİ]L|SENE|SAAT|DAK[İI]KA|KEZ|DEFA|K[İI][ŞS][İI]|ADET)(?:L[IİUÜ]K)?(?:Y?[AEIİUÜ]|[DT][AE]N?|N?[IİUÜ]N)?$`)
 	// "Ki" makes "the last month's" of a month: "geçen ayki", "son 3 aydakilere". What
 	// follows it is an ending of its own, so that "aykırı" is no month.
 	withKi = regexp.MustCompile(`^(.+?)ki(?:(?:ler|n).*)?$`)

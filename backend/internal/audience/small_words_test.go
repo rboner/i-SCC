@@ -2,7 +2,9 @@ package audience
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 // "Son 3 aydaki" and "geçen haftaki" name a length of time as "son 3 ayda" does.
@@ -56,6 +58,29 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"indirim kuponu 50liralık":                        {"50 TL"},
 		"kupon %20lik indirim":                            {"%20"},
 		"KIS20 koduyla iPhone15 modellerinde %20 indirim": {"%20", "KIS20"},
+		"Kodu 3GÜN geçerli":                               nil,
+		"Kod 30GÜN geçerli":                               nil,
+		"KODU 3GUN GEÇERLİ":                               nil,
+		"Kodu 2HAFTA geçerli":                             nil,
+		"KODU 5KİŞİYE GÖNDERELİM":                         nil,
+		"KODU 3GÜNDE BİTİYOR":                             nil,
+		"Kodu 24SAATTEN önce kullanın":                    nil,
+		"Kodu 30GÜNLÜK":                                   nil,
+		"kodu 24saat geçerli":                             nil,
+		"Kodu 24SAAT geçerli":                             nil,
+		"kodu 3kez kullanılabilir":                        nil,
+		"kodu 5kişiye gönderelim":                         nil,
+		"kod: 20YIL":                                      {"20YIL"}, // the colon says that it is the code
+		"kodunuz: 24SAAT":                                 {"24SAAT"},
+		"kod : 7gun":                                      {"7gun"},
+		"kod: 7gün":                                       {"7gün"},
+		"Not: kodu 3GÜN geçerli":                          nil,
+		"kod:KIS20, saat 10:30":                           {"KIS20"},
+		"kodu: SMS ile":                                   nil,
+		"SEPET10 KODU İLE %10 İNDİRİM":                    {"%10", "SEPET10"},
+		"KIS20 koduyla TÜM ürünlerde":                     {"KIS20"},
+		"kod 20AYRICALIK":                                 {"20AYRICALIK"}, // begins like "20 ay"
+		"kod 3GÜNEŞ":                                      {"3GÜNEŞ"},
 		"indirim kodunuz yaz20":                           {"yaz20"},
 		"kodun yaz20":                                     {"yaz20"},
 		"kodum: yaz20":                                    {"yaz20"},
@@ -72,6 +97,13 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"KIS20 kodunu iphone15 alanlara gönderelim":           {"KIS20"},
 		"KIS20 kodunuz iphone15 modellerinde geçerli":         {"KIS20"},
 		"KIS20 indirim kodunuz iphone15 modellerinde geçerli": {"KIS20"},
+		"KIS20 geçerli. Kodunuz yaz20":                        {"KIS20", "yaz20"},
+		"KIS20. Kodunuz YAZLIK":                               {"KIS20", "YAZLIK"},
+		"KIS20 kodunuz: YAZLIK":                               {"KIS20", "YAZLIK"},
+		"Kupon: %20lik indirim":                               {"%20"},
+		"İndirim kuponu: 50liralık":                           {"50 TL"},
+		"Not: YAZLIK ürünlerde %20":                           {"%20"},
+		"kod: 20lik":                                          nil,
 		"KIS20 kupon kodunuz iphone15 modellerinde geçerli":   {"KIS20"},
 		"KIS20 geldi, indirim kodunuz yaz20":                  {"KIS20", "yaz20"},
 		"KIS20 kodu A50 modellerinde geçerli":                 {"KIS20"},
@@ -162,5 +194,20 @@ func TestWordsOfTheAudienceAreNoOffer(t *testing.T) {
 	a.Offer = Offer{Discount: "%20 indirim ve ücretsiz kargo"}
 	if r, faults := check(a, who+" müşterilere %20 indirim"); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
 		t.Errorf("%v, %v; want the free shipping told as made up", faults, r.Warnings)
+	}
+}
+
+// A count right behind "kod" is no code, in small letters and in capitals, and is
+// one behind a colon.
+func TestACountIsNoCode(t *testing.T) {
+	for _, count := range strings.Fields("3gün 3hafta 3ay 3yıl 3sene 3saat 3dakika 3kez 3defa 3kişi 3adet") {
+		for _, c := range []string{count, strings.ToUpperSpecial(unicode.TurkishCase, count)} {
+			if got := offers("kodu " + c + " geçerli"); len(got) != 0 {
+				t.Errorf("kodu %s: %q, want no code", c, got)
+			}
+			if got := offers("kod: " + c); !slices.Equal(got, []string{c}) && len(c) > len("3ay") {
+				t.Errorf("kod: %s: %q, want it", c, got)
+			}
+		}
 	}
 }
