@@ -92,7 +92,7 @@ One function decides about a text of the model, one of a person and one that is 
 - `{{first_name}}` is the one variable. "Değerli müşterimiz" stands in its place for a customer without a first name, and for an address that several customers have.
 - No link, no HTML, no line break in a subject.
 - The system ends every SMS with "SMS iptal: RET yaz 0000" and every e-mail with the link of the shop. The number and the shop are made up.
-- A percentage, an amount or a code that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text.
+- A percentage, an amount or a code that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text. So is the last day of the offer, or an offer without a number such as free shipping, when the text does not have its words. Next to a number only "ücretsiz", "bedava" and "hediye" are looked for. "31.12." for "31 Aralık" is told too.
 
 ### Who reads the brief and writes the texts
 
