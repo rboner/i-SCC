@@ -35,6 +35,8 @@ var (
 	which = regexp.MustCompile(`..[dt][ae]ki$|[lnpry][ae]n$|^(?:sadik|yeni|eski|aktif|kadin|erkek|gen[cç]|emekli|[oö][gğ]renci|vip)$`)
 	// "Bursa'daki", "alışveriş yapan", "30 yaş üstü", "30 yaşından büyük".
 	waits = regexp.MustCompile(`(?:[dt][ae]ki|[ae]n|[uü]st[uü]|[uü]zeri|alti|b[uü]y[uü]k|k[uü][cç][uü]k)$`)
+	// "Konya'dakilerden", "yapanlardan": the people are named already.
+	fromThem = regexp.MustCompile(`l[ae]rd[ae]n$`)
 )
 
 // fold makes small letters of a text, with one letter for the four ways to
@@ -84,7 +86,7 @@ func (r *reading) beside() {
 		for next < len(words) && !words[next].apart && little.MatchString(words[next].is) {
 			next++
 		}
-		if next < len(words) && !words[next].apart && waits.MatchString(last) && !folk.MatchString(last) && !folk.MatchString(words[next].is) {
+		if next < len(words) && !words[next].apart && waits.MatchString(last) && !fromThem.MatchString(last) && !folk.MatchString(last) && !folk.MatchString(words[next].is) {
 			r.take(words[next])
 		}
 	}

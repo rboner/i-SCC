@@ -387,6 +387,8 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Son 30 günde siteye giren fakat alışveriş yapmayan müşterilere %10 indirim.",
 		"Son 30 günde siteye giren ancak alışveriş yapmayan müşterilere %10 indirim.",
 		"Bu haziran gold üyelere %10 indirim.",
+		"Konya'dakilerden özür dileyelim.",
+		"Son 30 günde alışveriş yapanlardan yorum isteyelim.",
 		"Son 14 günde sepetini doldurup almayan müşterilere hatırlatma yapalım.",
 	} {
 		if result, _, err := read(t, brief); err != nil || result.Outcome != audience.Ready {
