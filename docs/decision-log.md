@@ -1226,3 +1226,14 @@ One commit of #20, `66fda19`, has a test that fails; the next one corrects it. T
 When the rules of `Edited` were broken one by one in #20, four of them failed no test, and they had stood higher up like that. They have cases now.
 
 Rule: an answer to a review goes through every sentence of it, the advisory ones too, and says for each what was done. "Closed higher up" is no answer on a pull request that is merged before the one it names.
+
+### 2027-01-01 What the last review of #20 left for the top
+
+The last AI review of #20 had two findings. Both are fixed here, above the stack, so that #20 could be merged as it was checked.
+
+- **"İndirim kodunuz yaz20" names a code again.** In #20 the agent had made the rule look at the word right before a code in small letters, and had written down five forms of that word. The forms the rule had known before, "kodun", "kodunuz" and "kuponunuz", were lost with that, and nothing failed, because no test had one of them. An offer that left such a code out was not told. One pattern has the possessive endings of "kod" and "kupon" now, and a second list the forms that mostly stand behind their code. "Kodunu" is in the second: in "KIS20 kodunu iphone15 alanlara gönderelim" the code has been said, and the next word is a phone. The cost: "kodunu yaz20 olarak duyuralım" stays unseen, as since #20. In capitals the code is seen.
+- **`docker compose up api` starts `llm-mock` too.** Without it the API came up and answered every new brief with 502. With `LLM_MODE=real` the mock runs as well and is not asked, as with `docker compose up`.
+
+On a machine that was busy with other work, a test that waits for two workers failed once, and the tests of `cmd/scc` once reached the limit of 3 minutes. Another session measured both. The agent proposed a limit of 10 minutes and to run `internal/system` after the other packages. The developer decided to leave both as they are. On such a machine `make test` can fail without a fault in the code.
+
+Rule: when a list takes the place of a wider condition, every form that the wider one took gets a test first.
