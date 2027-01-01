@@ -1272,3 +1272,11 @@ An offer field that holds only spaces was told as missing in every text. It is n
 **Agent mistake.** With #21 merged, a test of the eval failed from #22 to #26, and no branch conflicted. The eval counted a missing last day itself, and since #21 the comparison does so too, so it was counted twice. #27 had joined the two long before, so the top of the stack passed. The agent had tested six steps of the stack and only the packages it had in mind, not the eval, and had said that the stack passes. The session that wrote the plan found it by testing every step. It is fixed in #22 and carried up.
 
 Rule: when a pull request further down changes what the code does, every step above it is tested, with every package that uses it, and not only the steps where git sees a conflict.
+
+### 2027-01-01 An eval that is not whole says so, in #22
+
+The newest AI review of #22 had found what #24 fixes: when the last call of a brief reached the limit in dollars, the next briefs were not read and the report did not say it. The agent proposed to leave it to #24, two pull requests further up, and the developer wanted it in #22. The fix and its test came down unchanged, so nothing above had to be touched.
+
+- **A lost answer is told although the limit ended the run first.** With that fix the limit is noted earlier, and a reviewer showed that it can hide the error of an answer that was paid for and could not be written. An error of the program takes the place of any other reason now.
+- **The folder of a run has seconds in its name.** Two runs of the mock within a minute wanted the same one. The folder of the first run with Claude keeps its name and still comes first.
+- Not changed: `make eval` does not pass `CLAUDE_AUDIENCE_MODEL` and `CLAUDE_TEXT_MODEL` on. The README says that they are for a process started by hand, and the report names the model that was measured. Whoever sets one of them in the shell is not told that it was ignored.
