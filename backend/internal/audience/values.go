@@ -208,16 +208,16 @@ func sameWord(a, b string) bool {
 
 // codes returns the words of a text that look like the code of an offer:
 // capital letters followed by a number, or any word in capitals that comes
-// right after the word "kod". One that begins with a number needs three of them:
-// "2XL" is a size. "Kodu SMS ile gönderelim" has none. With a number in it, a word
+// right after the word "kod". One that begins with a number needs three of them,
+// and one with a single letter two digits: "2XL" is a size, and "A4" a sheet. "Kodu SMS ile gönderelim" has none. With a number in it, a word
 // right after "kod" is one in small letters too: "kod: yaz20".
 func codes(text string) []string {
 	var out []string
 	announced := false
 	last := ""
 	text = strings.ReplaceAll(text, "\u0307", "") // the dot of "i̇", as in spell
-	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' }) {
-		if w = strings.Trim(w, "-"); w == "" {
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' }) {
+		if w = strings.Trim(w, "-_"); w == "" {
 			continue
 		}
 		written, previous := w, last
@@ -235,7 +235,7 @@ func codes(text string) []string {
 				if digits == 0 {
 					first++
 				}
-			case r == '-':
+			case r == '-', r == '_':
 			case unicode.IsDigit(r):
 				digits++
 			default:
@@ -243,7 +243,7 @@ func codes(text string) []string {
 			}
 		}
 		switch {
-		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3) && !noCode.MatchString(w):
+		case other == 0 && first >= 2 && digits > 0, other == 0 && announced && (first >= 2 || capitals >= 3 || first == 1 && digits >= 2) && !noCode.MatchString(w):
 			out = append(out, written)
 			announced = false
 		default:
