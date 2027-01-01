@@ -250,6 +250,7 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		// A point in front of the kuruş.
 		{"%12.5 indirim", audience.Offer{Discount: "%12,5 indirim"}, nil},
 		{"99.90 TL", audience.Offer{Discount: "99,90 TL"}, nil},
+		{"Sadece 29.10 TL", audience.Offer{Discount: "29,10 TL"}, nil}, // no 29th of October
 		{"1.500.50 TL", audience.Offer{Discount: "1.500,50 TL"}, nil},
 		{"Son gün 31.12 %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " 31 Aralık"}},
 		{"%20 indirim, KIS-20. Kodunuz: BAHAR", audience.Offer{Discount: "%20 indirim", Code: "KIS-20"}, []string{NotOffered + " BAHAR"}},

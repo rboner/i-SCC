@@ -126,55 +126,84 @@ func (r *reading) audience() {
 	r.add(everyoneWords, func([]string) (found, bool) { return found{role: "audience", everyone: true}, true })
 }
 
+// places returns where a pattern stands, and takes none of it.
+func (r *reading) places(pattern *regexp.Regexp) []found {
+	known := len(r.all)
+	r.add(pattern, func([]string) (found, bool) { return unclear("") })
+	out := slices.Clone(r.all[known:])
+	r.all = r.all[:known]
+	return out
+}
+
+// ask makes a question of a phrase about the audience.
+func (r *reading) ask(i int, note string) {
+	r.all[i].conditions, r.all[i].everyone, r.all[i].verdict, r.all[i].note = nil, false, "unclear", note
+}
+
 // turnedAround looks for a "no" that the phrase it belongs to was read without,
 // and that makes the opposite of it: "30 yaş üstü hariç", "Bursa'da yaşamayanlara",
-// "hariç: gold üyeler". The phrase is a question then and no condition. "Herkese
-// değil" says so only when nobody else is named.
+// "hariç: gold üyeler", "gold üyelere SMS göndermeyelim". The phrase is a question
+// then and no condition, and so is what leads up to it. "Herkese değil" says so
+// only when nobody else is named.
 func (r *reading) turnedAround() {
-	known := len(r.all)
-	r.add(noWords, func([]string) (found, bool) { return unclear("Mock bu olumsuz ifadeyi okuyamıyor.") })
-	no := slices.Clone(r.all[known:])
-	r.all = r.all[:known]
 	named := slices.ContainsFunc(r.all, func(f found) bool { return len(f.conditions) > 0 })
-	for i, f := range r.all {
-		if len(f.conditions) == 0 && (!f.everyone || named) {
-			continue
-		}
-		for _, n := range no {
-			if f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from]) || n.to <= f.from && label.MatchString(r.brief[n.to:f.from]) {
-				r.all[i], r.all[i].from, r.all[i].to = n, min(f.from, n.from), max(f.to, n.to)
+	for _, n := range r.places(noWords) {
+		for i, f := range r.all {
+			switch {
+			case len(f.conditions) == 0 && (!f.everyone || named):
+			case f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from]):
+				r.ask(i, "Mock bu olumsuz ifadeyi okuyamıyor.")
+				r.all[i].to = n.to
+			case n.to <= f.from && label.MatchString(r.brief[n.to:f.from]):
+				r.ask(i, "Mock bu olumsuz ifadeyi okuyamıyor.")
+				r.all[i].from = n.from
+				r.leftOut(r.all[i], true, func(f, next found) (found, found) { return next, f })
 			}
 		}
 	}
-	r.exceptions()
-}
-
-// exceptions asks about the phrases that a "hariç" is about besides the one it
-// stands behind: "Bursa'daki 30 yaş altı gold üyeler hariç", "Bursa'dakiler ve gold
-// üyeler hariç". They were read as conditions of their own, for the people who
-// are to be left out.
-func (r *reading) exceptions() {
+	for _, n := range r.places(unsentWords) {
+		// Of two groups in front of the verb it is about the nearer one.
+		nearest := -1
+		for i, f := range r.all {
+			if f.to <= n.from && samePart.MatchString(r.brief[f.to:n.from]) && (nearest < 0 || f.to > r.all[nearest].to) {
+				nearest = i
+			}
+		}
+		if nearest >= 0 {
+			r.ask(nearest, "Mock bu olumsuz ifadeyi okuyamıyor.")
+			r.all[nearest].to = n.to
+		}
+	}
 	for _, last := range slices.Clone(r.all) {
-		if len(last.conditions) == 0 || !excepts.MatchString(r.brief[last.from:last.to]) {
+		if !leavesOut.MatchString(r.brief[last.from:last.to]) {
 			continue
 		}
-		// A comma lists them only when everybody else is named: "Gold üyeler,
+		// A comma lists groups only when everybody else is named: "Gold üyeler,
 		// Kayseri'dekiler hariç" are the gold ones, and with "herkese" behind it
 		// they are left out.
 		others := slices.ContainsFunc(r.all, func(f found) bool {
 			return f.everyone && last.to <= f.from && strings.TrimSpace(r.brief[last.to:f.from]) == ""
 		})
-		first := last
-		for {
-			i := slices.IndexFunc(r.all, func(f found) bool {
-				return len(f.conditions) > 0 && f.to <= first.from && r.leadsTo(f, first, others)
-			})
-			if i < 0 {
-				break
-			}
-			first = r.all[i]
-			r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock bu “hariç”in neyi kapsadığını bilemiyor."
+		r.leftOut(last, others, func(f, next found) (found, found) { return f, next })
+	}
+}
+
+// leftOut asks about the phrases that belong to one that says who is left out:
+// "Bursa'daki 30 yaş altı gold üyeler hariç". They were read as conditions of their
+// own, for these very people. order puts a phrase and the one that was reached
+// before it into the order of the brief, which is the other way round behind
+// "Hariç:".
+func (r *reading) leftOut(reached found, commas bool, order func(f, reached found) (first, second found)) {
+	for {
+		i := slices.IndexFunc(r.all, func(f found) bool {
+			first, second := order(f, reached)
+			return len(f.conditions) > 0 && first.to <= second.from && r.leadsTo(first, second, commas)
+		})
+		if i < 0 {
+			return
 		}
+		reached = r.all[i]
+		r.ask(i, "Mock bu “hariç”in neyi kapsadığını bilemiyor.")
 	}
 }
 

@@ -286,9 +286,23 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 // A "hariç" is about every phrase that leads up to it, and about no other one.
 func TestWhatAnExceptionIsAbout(t *testing.T) {
 	for brief, want := range map[string][]string{
-		"Konya'daki müşterilere %10 indirim verelim, 30 yaş altı ve gold üyeler hariç.":                 {"30 yaş altı"},
-		"Bursa'daki 30 yaş altı gold üyeler hariç herkese %10 indirim.":                                 {"Bursa'daki", "30 yaş altı"},
-		"Bursa'dakiler, 30 yaş altı müşteriler ve gold üyeler hariç herkese %10 indirim.":               {"Bursa'dakiler", "30 yaş altı müşteriler"},
+		"Konya'daki müşterilere %10 indirim verelim, 30 yaş altı ve gold üyeler hariç.":   {"30 yaş altı"},
+		"Bursa'daki 30 yaş altı gold üyeler hariç herkese %10 indirim.":                   {"Bursa'daki", "30 yaş altı"},
+		"Bursa'dakiler, 30 yaş altı müşteriler ve gold üyeler hariç herkese %10 indirim.": {"Bursa'dakiler", "30 yaş altı müşteriler"},
+		// The phrase that is left out is a question itself.
+		"Bursa'daki 30 yaş altı müşteriler hariç herkese %10 indirim.": {"Bursa'daki", "30 yaş altı müşteriler hariç"},
+		"Bursa'daki gold olmayanlar hariç herkese %10 indirim.":        {"Bursa'daki", "gold olmayanlar hariç"},
+		"Herkese yazalım, Bursa'daki gold üyeler dahil değil.":         {"Bursa'daki", "gold üyeler dahil değil"},
+		"Hariç: Bursa'daki gold üyeler\nHerkese %10 indirim":           {"Hariç: Bursa'daki", "gold üyeler"},
+		"Herkese yazalım. Hariç: gold üyeler, Bursa'dakiler.":          {"Hariç: gold üyeler", "Bursa'dakiler"},
+		// It is the nearest group that gets nothing, and what leads up to it.
+		"Herkese yazalım, gold üyelere SMS göndermeyelim.":                                              {"gold üyelere SMS göndermeyelim"},
+		"Gold üyelere mesaj göndermeyelim, herkese %10 indirim.":                                        {"Gold üyelere mesaj göndermeyelim"},
+		"Gold üyelere bu %10 indirimi duyurmayalım, herkese yazalım":                                    {"Gold üyelere bu %10 indirimi duyurmayalım"},
+		"Konya'daki müşterilere yazalım ama gold üyelere göndermeyelim":                                 {"gold üyelere göndermeyelim"},
+		"Bursa'daki gold üyelere SMS atmayalım, herkese yazalım":                                        {"Bursa'daki", "gold üyelere SMS atmayalım"},
+		"Gold üyelere yazalım. Hafta sonu göndermeyelim.":                                               nil,
+		"Gold üyelere yazalım, gece SMS atmayalım.":                                                     nil,
 		"Son 30 günde siteye giren Bursa'daki 30 yaş altı gold üyeler hariç herkese kargo bedava olsun": {"Son 30 günde siteye giren", "Bursa'daki", "30 yaş altı"},
 	} {
 		result, _, err := read(t, brief)
@@ -299,6 +313,14 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		if err != nil || !slices.Equal(open, want) {
 			t.Errorf("%q: open %q, %v; want %q", brief, open, err, want)
 		}
+	}
+}
+
+// "No SMS for the gold ones" does not choose the channel for everybody else.
+func TestAChannelThatSomebodyDoesNotGet(t *testing.T) {
+	result, _, err := read(t, "Herkese yazalım, gold üyelere SMS göndermeyelim.")
+	if err != nil || !slices.Equal(result.Reading.Channels, []string{"sms", "email"}) {
+		t.Errorf("channels %q, %v; want both", result.Reading.Channels, err)
 	}
 }
 

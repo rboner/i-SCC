@@ -109,10 +109,13 @@ var (
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
 	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                                // "Samsun'dakilere"
 	exceptWords    = turkish(`(?:hafta içi|\p{L}+(?:['’]\p{L}+)?) (?:haricinde|hariç|dışında)`) // "çalışanlarımız hariç"
-	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*|` +
-		`(?:gönder|yolla|yaz|at|git|ilet|duyur)m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)`)
-	onlyPeople = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
-	label      = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
+	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
+	// "Göndermeyelim", "yollamayın", "gitmesin", and what can stand between it and
+	// the people: anything in the same part of a sentence.
+	unsentWords = turkish(unsent)
+	samePart    = turkish(`^(?:[^,.;:!?\n]|\d[.,]\d)*$`)
+	onlyPeople  = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
+	label       = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
 	// What joins a phrase with the one behind it, and how a phrase ends that says to
 	// whom: "müşterilere", "30 yaş üstüne". Any other one right in front of a group
 	// says more about that: "Bursa'daki", "30 yaş altı", "alışveriş yapan".
@@ -216,9 +219,13 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 // excluded is how a list of names says that it means everybody else.
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
+// unsent is a verb that says that somebody gets nothing.
+const unsent = `(?:gönder|yolla|yaz|at|git|ilet|duyur)m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)`
+
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
 	excepts             = turkish(excluded + `$`)
+	leavesOut           = turkish(`(?:` + excluded + `| dahil değil\p{L}*| ` + unsent + `)$`)
 	cityWords, cityName = names(catalog.City, townEnding)
 	tierWords, tierName = names(catalog.LoyaltyTier, ending)
 )
