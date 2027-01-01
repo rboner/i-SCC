@@ -51,6 +51,12 @@ func start(t *testing.T) *bench {
 // startAs is start for an API that has names of its own.
 func startAs(t *testing.T, hosts ...string) *bench {
 	t.Helper()
+	return startWith(t, mockclaude.Marketing, hosts...)
+}
+
+// startWith is startAs with another model behind it.
+func startWith(t *testing.T, model func(mockclaude.Request) mockclaude.Reply, hosts ...string) *bench {
+	t.Helper()
 	ctx := context.Background()
 	database := testdb.New(t)
 	if err := store.Migrate(ctx, testdb.Connect(t, database)); err != nil {
@@ -85,13 +91,13 @@ func startAs(t *testing.T, hosts ...string) *bench {
 		}
 		return nil
 	}
-	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Marketing))
+	claude := httptest.NewServer(mockclaude.Handler(model))
 	t.Cleanup(claude.Close)
-	model, err := llm.New("test-key", claude.URL)
+	client, err := llm.New("test-key", claude.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	by := api.Models{Reader: campaign.Asker{Model: model, Config: audience.DefaultConfig(), As: "mock"}, Author: campaign.Author{Model: model, Config: writer.DefaultConfig(), As: "mock"}, Mode: api.Mode{LLM: "mock", KeySet: true}}
+	by := api.Models{Reader: campaign.Asker{Model: client, Config: audience.DefaultConfig(), As: "mock"}, Author: campaign.Author{Model: client, Config: writer.DefaultConfig(), As: "mock"}, Mode: api.Mode{LLM: "mock", KeySet: true}}
 	b.handler = api.New(pool, by, ready, slog.New(slog.NewTextHandler(b.log, nil)), hosts...)
 	web := httptest.NewServer(b.handler)
 	t.Cleanup(web.Close)

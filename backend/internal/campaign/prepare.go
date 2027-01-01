@@ -210,8 +210,10 @@ func (p *prepared) address(ctx context.Context, tx pgx.Tx, c campaignRow, ids []
 		// name may have come to the audience since the text was written.
 		// The people are gathered all the same: an approval says who has
 		// changed, and not only that a text does not fit any more.
-		if err := asInvalid(content.Check(texts[channel], greetings(chosen))); err != nil && unfit == nil {
-			unfit = err
+		// A text that nobody gets fits everybody: without names it would be
+		// measured with the neutral one.
+		if len(chosen) > 0 && unfit == nil {
+			unfit = asInvalid(content.Check(texts[channel], greetings(chosen)))
 		}
 		for _, one := range chosen {
 			subject, body := content.Render(texts[channel], one.name)

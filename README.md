@@ -152,7 +152,7 @@ One function decides about a text of the model, one of a person and one that is 
 
 ### Who reads the brief and writes the texts
 
-`LLM_MODE` says it. By default it is `mock`, and the service `llm-mock` answers in the place of Claude, without a key and without cost. With `LLM_MODE=real` and `ANTHROPIC_API_KEY`, in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` for the audience and `claude-sonnet-5-6` for each text, both with the effort `medium`. `CLAUDE_AUDIENCE_MODEL`, `CLAUDE_AUDIENCE_EFFORT`, `CLAUDE_TEXT_MODEL` and `CLAUDE_TEXT_EFFORT` change that for a process started by hand. A key alone changes nothing, and `real` without a key does not start. `GET /api/mode` says which one it is, and whether there is a key.
+`LLM_MODE` says it. By default it is `mock`, and the service `llm-mock` answers in the place of Claude, without a key and without cost. With `LLM_MODE=real` and `ANTHROPIC_API_KEY`, in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` for the audience and `claude-sonnet-5-6` for each text, both with the effort `medium`. `CLAUDE_AUDIENCE_MODEL`, `CLAUDE_AUDIENCE_EFFORT`, `CLAUDE_TEXT_MODEL` and `CLAUDE_TEXT_EFFORT` change that, for the API and for `make eval`. A key alone changes nothing, and `real` without a key does not start. `GET /api/mode` says which one it is, and whether there is a key.
 
 The mock speaks the same HTTP, so the real client and all the checks run, and it understands nothing. It finds these words:
 
@@ -163,7 +163,7 @@ The mock speaks the same HTTP, so the real client and all the checks run, and it
 - "bütün müşteriler", "herkes"
 - "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille", "samimi ama kısa olsun"
 
-A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used. A verb in another form ("alışveriş yapmaya"), and a cart with "hiç" or a second "-mayan" before the last verb, it asks about.
+A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used. A verb in another form ("alışveriş yapmaya", "harcamayan"), "en az N kez" in front of a verb that says no, a phrase with a "hariç", "değil" or "-mayan" behind it ("30 yaş üstü hariç", "Gold değil"), and a cart with "hiç" or a second "-mayan" before the last verb, it asks about.
 
 `mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul`, `mock:anahtar` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, refuse the key, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
 
@@ -336,7 +336,7 @@ The API counts in the database when it is asked, so its numbers are right after 
 
 ## Known limits
 
-- A warning tells when the offer has a number, a code or a last day that the brief does not have. Other words next to a number that is right are not compared: when the brief says "%20 indirim" and the model reads "%20 indirim ve ücretsiz kargo", nothing says so but the offer itself, which stands on the page and in the review.
+- The words and the numbers of an offer are compared with the brief one by one, and another ending makes no other word. A new meaning that is made of words the brief has is not told, and neither is a word that only looks like one of them: "erkek" for "erken".
 - The image holds the binary, the certificates of the authorities and nothing else: no time zone data. The rule language needs none: it counts days in Turkey with a fixed offset of three hours.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - Two people who approve at the same moment are not told apart from one who clicks twice: the second is told that it was done, also when they had an older review open and what went out is not what they saw.
@@ -345,6 +345,7 @@ The API counts in the database when it is asked, so its numbers are right after 
 - An amount in a rule is a whole number of lira. "10.000 TL'den fazla" becomes at least 10,001, so a customer with 10,000.50 is left out.
 - Two conditions of the mock are joined with "all". For two with "ya da" between them it asks.
 - Outside of the phrases, these words of a brief are not reported as unused: ve, veya, ya da, ile, ama, ayrıca, de, da, ki, bu, bir, için, olarak, lütfen, the forms of gönder, yolla, at, ilet, duyur, bildir, haber ver, yap, yaz and tanıt that ask for the campaign, olsun, olan, olanlar, istiyoruz, istiyorum, kampanya, mesaj, and müşteri, kullanıcı and üye in the forms that address them. `smallWords` in `internal/audience` is the list.
+- The line about the words of an offer has an exception: a word of three or four letters with a longer ending counts as another word there, and is told although it is the same, as "karta" for "kartına" or "3 günlük" for "3 gün". Numbers in words are read up to 999, without an ending, and not in a percentage or an amount of lira. So "yüzde beş" for "%5" is told although it is right. And a wrong number can pass when the brief has "bin" or an ending: "beş yüz puan" for "bin beş yüz puan", or "iki taksit" for "on ikiye varan taksit". "Yüz" and "altı" count as 100 and 6 also where they mean a face or "under".
 - The API checks nobody: whoever reaches its port can approve a campaign. Compose binds the port to this machine only. That keeps out other machines and not the pages a browser on this machine shows, so a request that changes something is refused when the browser says that it comes from another site, or from another port of this machine. A page that is to use the API therefore has to come from the API's own address, as the page here does, or be named in `internal/api` as a trusted origin. A browser from before 2023 that sends neither `Sec-Fetch-Site` nor `Origin` is taken for a program. A page whose own name is pointed at this machine after it was loaded is kept out by the names the API answers under, and by nothing else.
 - A readiness check that meets a broker which takes the connection and then says nothing gives up after five seconds, but its connection stays until the client's own limit for the handshake, thirty seconds, is over. The healthcheck asks every five seconds, so a handful of such connections can be open at once.
 - A message that the broker lost is not asked for again by itself. Its row stays open and its campaign is not completed until somebody runs `make republish-overdue`. No rule does it, because a row that waits in a long queue looks the same as one whose message is gone.
@@ -363,6 +364,7 @@ The API counts in the database when it is asked, so its numbers are right after 
 - What keeps the application out of the provider's record is a second PostgreSQL server and a password that no application service is given. That password is a development default in `compose.yaml`, like the others.
 - The mock provider checks nobody: whoever reaches it can send a message or switch on an outage. It publishes no port, so that is the other containers of the stack. It keeps the last second of its limit in memory, so right after a restart it can accept more than 100 in one second. The rates of its faults are the agent's numbers, not measured ones.
 - The credentials in `compose.yaml` are development defaults. PostgreSQL publishes no port, and RabbitMQ only its management UI on 127.0.0.1.
+- The percentages, the amounts and the code of an offer are compared with the brief in both directions. Its last day and its other words, such as free shipping, are compared in one: what the brief does not have is told, and what the offer leaves out is not. The plan leaves the last day to whoever reads the offer.
 
 ## How it is built
 
