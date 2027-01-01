@@ -22,6 +22,14 @@ if [ -n "${APART:-}" ]; then
     echo "eval: FAIL: APART is $APART, and that is no folder." >&2
     exit 1
   fi
+  # In here an agent that works on the prompt would read them, and so could
+  # a commit.
+  case "$apart/" in
+    "$top"/*)
+      echo "eval: FAIL: APART is $APART, and that is inside the repository. The briefs are kept out of it: see docs/eval.md." >&2
+      exit 1
+      ;;
+  esac
   set -- --volume "$apart:/apart:ro" --env EVAL_APART=/apart
 fi
 

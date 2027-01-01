@@ -48,11 +48,6 @@ func databases(t *testing.T, address string) int {
 // left as it was, and the one for the cases is gone.
 func TestEval(t *testing.T) {
 	settings := forEval(t)
-	apart := t.TempDir()
-	if err := os.WriteFile(filepath.Join(apart, "held-out.json"), []byte(heldOut), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	settings["EVAL_APART"] = apart
 	before := databases(t, settings["DATABASE_URL"])
 	var out strings.Builder
 	if err := run(context.Background(), []string{"eval"}, env(settings), &out); err != nil {
@@ -78,7 +73,7 @@ func TestEval(t *testing.T) {
 		return string(content)
 	}
 	report := read("report.md")
-	for _, want := range []string{"**The mock answered.**", "| held-out | 3 |", " of 5 briefs.**", " of 4 pairs.**", "rules are one step away"} {
+	for _, want := range []string{"**The mock answered.**", " of 5 briefs.**", " of 4 pairs.**", "rules are one step away"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report does not say %q", want)
 		}
@@ -87,7 +82,7 @@ func TestEval(t *testing.T) {
 		t.Error("the sheet for a person is not one")
 	}
 	var whole evalrun.Report
-	if err := json.Unmarshal([]byte(read("report.json")), &whole); err != nil || len(whole.Cases) != 15 || whole.Neighbours <= 136 {
+	if err := json.Unmarshal([]byte(read("report.json")), &whole); err != nil || len(whole.Cases) != 14 || whole.Neighbours != 136 {
 		t.Errorf("the report for the next run: %d cases, %d neighbours, %v", len(whole.Cases), whole.Neighbours, err)
 	}
 	lines := 0
@@ -97,8 +92,12 @@ func TestEval(t *testing.T) {
 			t.Errorf("a kept answer: %v, %v", raw, err)
 		}
 	}
-	if lines != whole.Calls || lines < 45 {
-		t.Errorf("%d answers were kept of %d calls, want at least three for each of 15 briefs", lines, whole.Calls)
+	if lines != whole.Calls || lines < 42 {
+		t.Errorf("%d answers were kept of %d calls, want at least three for each of 14 briefs", lines, whole.Calls)
+	}
+	// Said before the first call. The mock misses some, so it makes fewer.
+	if !strings.Contains(out.String(), "eval: mock answers, 59 calls when none is corrected") || !strings.Contains(out.String(), "10.00 USD") {
+		t.Errorf("what is said before: %s", out.String())
 	}
 	// The next run looks at this one.
 	if last, err := lastReport(settings["EVAL_OUT"], "mock"); err != nil || last == nil || last.Calls != whole.Calls {
@@ -138,17 +137,18 @@ func TestEvalThatDoesNotStart(t *testing.T) {
 		change map[string]string
 		says   string
 	}{
-		"no database":              {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is not set"},
-		"an address that is none":  {map[string]string{"DATABASE_URL": "postgres://a:secret@b:port/"}, "DATABASE_URL is not a URL"},
-		"an empty folder":          {map[string]string{"EVAL_APART": folder("", "")}, "there is no brief in"},
-		"a brief that is not JSON": {map[string]string{"EVAL_APART": folder("a.json", "{")}, "the briefs in"},
-		"a wrong brief":            {map[string]string{"EVAL_APART": folder("held-out.json", strings.Replace(heldOut, "[2, 4]", "[1, 4]", 1))}, "1 things are wrong with the cases"},
-		"a name that is taken":     {map[string]string{"EVAL_APART": folder("plain-cities.json", strings.Replace(heldOut, "held-out", "plain-cities", 1))}, "1 things are wrong with the cases"},
-		"real without a key":       {map[string]string{"LLM_MODE": "real"}, "ANTHROPIC_API_KEY is not set"},
-		"a limit that is none":     {map[string]string{"EVAL_MAX_USD": "ten"}, "EVAL_MAX_USD"},
-		"a limit of nothing":       {map[string]string{"EVAL_MAX_USD": "0"}, "EVAL_MAX_USD"},
-		"no folder for results":    {map[string]string{"EVAL_OUT": ""}, "EVAL_OUT is not set"},
-		"a folder that is missing": {map[string]string{"EVAL_OUT": filepath.Join(t.TempDir(), "not there")}, "a folder for the results"},
+		"no database":                              {map[string]string{"DATABASE_URL": ""}, "DATABASE_URL is not set"},
+		"an address that is none":                  {map[string]string{"DATABASE_URL": "postgres://a:secret@b:port/"}, "DATABASE_URL is not a URL"},
+		"an empty folder":                          {map[string]string{"EVAL_APART": folder("", "")}, "there is no brief in"},
+		"a brief that is not JSON":                 {map[string]string{"EVAL_APART": folder("a.json", "{")}, "the briefs in"},
+		"briefs that are kept apart, for the mock": {map[string]string{"EVAL_APART": folder("held-out.json", heldOut)}, "are measured with Claude only"},
+		"a wrong brief":                            {map[string]string{"EVAL_APART": folder("held-out.json", strings.Replace(heldOut, "[2, 4]", "[1, 4]", 1))}, "1 things are wrong with the cases"},
+		"a name that is taken":                     {map[string]string{"EVAL_APART": folder("plain-cities.json", strings.Replace(heldOut, "held-out", "plain-cities", 1))}, "1 things are wrong with the cases"},
+		"real without a key":                       {map[string]string{"LLM_MODE": "real"}, "ANTHROPIC_API_KEY is not set"},
+		"a limit that is none":                     {map[string]string{"EVAL_MAX_USD": "ten"}, "EVAL_MAX_USD"},
+		"a limit of nothing":                       {map[string]string{"EVAL_MAX_USD": "0"}, "EVAL_MAX_USD"},
+		"no folder for results":                    {map[string]string{"EVAL_OUT": ""}, "EVAL_OUT is not set"},
+		"a folder that is missing":                 {map[string]string{"EVAL_OUT": filepath.Join(t.TempDir(), "not there")}, "a folder for the results"},
 	} {
 		settings := forEval(t)
 		settings["LLM_MOCK_URL"] = claude.URL

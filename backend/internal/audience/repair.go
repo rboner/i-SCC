@@ -278,12 +278,12 @@ func (p Phrase) sameWords(q Phrase) bool {
 	return slices.Equal(spell(p.Text).letters, spell(q.Text).letters)
 }
 
-// undecided says whether a phrase is about the audience and for a person to
-// decide about: it is open, or it points to a value the catalogue does not
-// have.
+// undecided says whether a phrase is for a person to decide about: it is
+// open, or it is about the audience and points to a value the catalogue does
+// not have.
 func undecided(a answer, p Phrase) bool {
 	if p.Role != RoleAudience {
-		return false
+		return notMapped(p)
 	}
 	return p.Verdict != Mapped || a.Rule != nil && slices.ContainsFunc(p.ConditionIDs, func(id string) bool { return len(values(a.Rule, id)) > 0 })
 }

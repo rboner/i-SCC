@@ -87,4 +87,7 @@ type Report struct {
 	USD          float64   `json:"usd"`
 	// Unfinished says why not everything was measured.
 	Unfinished string `json:"unfinished,omitempty"`
+	// Incomplete has the briefs that were not read as often as the others.
+	// They are in no sum, and what was seen of them is not hidden.
+	Incomplete []Case `json:"incomplete,omitempty"`
 }

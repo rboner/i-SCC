@@ -30,6 +30,23 @@ func read(t *testing.T, brief string) (audience.Result, int, error) {
 	return result, calls, err
 }
 
+// Two groups with "ya da" between them are more people than the two together
+// are. The mock joins with "all" only, so it asks.
+func TestTheMockAsksAboutAnOr(t *testing.T) {
+	for brief, want := range map[string]int{
+		"Konya'daki ya da gold üyelere yazalım.": 1, "Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere": 1,
+		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": 2,
+		"Konya'daki müşterilere, ya da gold üyelere yazalım.":                 1,
+		"Konya'da olan ya da gold üyelere yazalım.":                           1,
+		"Konya'daki müşterilere %10 indirim, ya da gold üyelere":              1,
+	} {
+		result, _, err := read(t, brief)
+		if open := audience.Open(result.Reading.Phrases, result.Reading.Segment); err != nil || result.Outcome != audience.NeedsDecision || len(open) != want {
+			t.Errorf("%q: %s, %+v, %v; want %d open", brief, result.Outcome, result.Reading.Phrases, err, want)
+		}
+	}
+}
+
 // What the mock knows, each through the real client and all the checks. The
 // README lists these words.
 func TestTheVocabulary(t *testing.T) {
@@ -44,30 +61,37 @@ func TestTheVocabulary(t *testing.T) {
 			{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}},
 			{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: []string{"silver", "platinum"}}},
 		"Son 14 günde sepetini doldurup almayan müşterilere": {{Type: segment.CartAbandoned, WithinDays: day(14)}},
-		"Son 2 haftada en az 3 kez alışveriş yapanlara":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(14), MinCount: day(3)}},
-		"Son 3 ayda hiç alışveriş yapmayan müşterilere":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
-		"Son 10 günde siteye girenlere":                      {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10)}},
-		"31 yaşın altındaki müşterilere":                     {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
-		"31 yaş altı üyelere":                                {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
-		"Son 10 günde en az 3 kez siteye girenlere":          {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
-		"Son 10 günde siteye en az 3 kez girenlere":          {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
-		"Son 60 günde hiç siteye girmeyen müşterilere":       {{Type: segment.Event, Event: segment.Visit, Operator: segment.NotHappened, WithinDays: day(60)}},
-		"Bursa haricinde":                                    {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Bursa"}}},
-		"Kayseri'dekiler hariçtir":                           {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
-		"Kayseri'dekiler HARİÇ":                              {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
-		"Kayseri DIŞINDAKİ müşterilere":                      {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
-		"Kayseri dışındaki müşterilere":                      {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
-		"Kayseri'dekiler Hariç":                              {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
-		"Son 30 günde alışveriş yapMAYAN müşterilere":        {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
-		"Son 30 günde satın alma yapanlara":                  {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},
-		"Son 30 günde satın almamış müşterilere":             {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
-		"istanbul'daki müşterilere":                          {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"İstanbul"}}},
-		"30 yaş üstü müşterilere":                            {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
-		"En fazla 30 yaşında olan müşterilere":               {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
-		"Toplam en az 5.000 TL harcamış müşterilere":         {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
-		"Toplam en az 5.000 TL harcaYANLARA":                 {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
-		"Son 30 günde alışveriş yapmış müşterilere":          {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},
-		"Toplam en az 5.000 TL harcayan müşterilere":         {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
+		"Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun.": {
+			{Type: segment.CartAbandoned, WithinDays: day(30)},
+			{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"İstanbul"}}},
+		"Son 7 günde sepete ekleyip satın almayan üyelere": {{Type: segment.CartAbandoned, WithinDays: day(7)}},
+		"Son 2 haftada en az 3 kez alışveriş yapanlara":    {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(14), MinCount: day(3)}},
+		"Son 3 ayda hiç alışveriş yapmayan müşterilere":    {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(90)}},
+		"Son 10 günde siteye girenlere":                    {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10)}},
+		"31 yaşın altındaki müşterilere":                   {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"31 yaş altı üyelere":                              {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"Son 10 günde en az 3 kez siteye girenlere":        {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
+		"Son 10 günde siteye en az 3 kez girenlere":        {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
+		"Son 60 günde hiç siteye girmeyen müşterilere":     {{Type: segment.Event, Event: segment.Visit, Operator: segment.NotHappened, WithinDays: day(60)}},
+		"Bursa haricinde":                                  {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Bursa"}}},
+		"Kayseri'dekiler hariçtir":                         {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Gold olmayanlara":                                 {{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.NotIn, Values: []string{"gold"}}},
+		"Kayseri'dekiler HARİÇ":                            {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Kayseri DIŞINDAKİ müşterilere":                    {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Kayseri dışındaki müşterilere":                    {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Gold olmayan üyelere":                             {{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.NotIn, Values: []string{"gold"}}},
+		"Konya'da olmayan müşterilere":                     {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Konya"}}},
+		"Kayseri'dekiler Hariç":                            {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Son 30 günde alışveriş yapMAYAN müşterilere":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
+		"Son 30 günde satın alma yapanlara":                {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},
+		"Son 30 günde satın almamış müşterilere":           {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
+		"istanbul'daki müşterilere":                        {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"İstanbul"}}},
+		"30 yaş üstü müşterilere":                          {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
+		"En fazla 30 yaşında olan müşterilere":             {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
+		"Toplam en az 5.000 TL harcamış müşterilere":       {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
+		"Toplam en az 5.000 TL harcaYANLARA":               {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
+		"Son 30 günde alışveriş yapmış müşterilere":        {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},
+		"Toplam en az 5.000 TL harcayan müşterilere":       {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.AtLeast, Value: &spend}},
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != audience.Ready || result.Reading.Segment.Rule == nil {
@@ -97,19 +121,31 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 	// "Hiç" without a window, everyone, and nobody.
 	for brief, want := range map[string]audience.Outcome{
-		"Hiç alışveriş yapmayan müşterilere":                  audience.NeedsDecision,
-		"İzmir'deki podcast dinleyenlere %10 indirim":         audience.NeedsDecision,
-		"Podcast dinleyen gold üyelere":                       audience.NeedsDecision,
-		"Podcast dinleyen bütün müşterilere":                  audience.NeedsDecision,
-		"Gold olmayanlara %10 indirim":                        audience.NeedsDecision,
-		"Gold üyelere KDV hariç 500 TL indirim":               audience.Ready,
-		"Bu kez bütün müşteriler değil, gold üyelere":         audience.Ready,
-		"Gold üyelere %20 indirim, indirimli ürünler hariç":   audience.Ready,
-		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere": audience.NeedsDecision,
-		"Son 14 günde sepetinde ayakkabı bırakan müşterilere": audience.NeedsDecision,
-		"Bütün müşterilerimize %20 indirim.":                  audience.Ready,
-		"Yeni sezon geldi, samimi bir dille anlatalım":        audience.NoAudience,
-		"Altınordu'daki müşterilere":                          audience.NeedsDecision,
+		"Hiç alışveriş yapmayan müşterilere":                            audience.NeedsDecision,
+		"İzmir'deki podcast dinleyenlere %10 indirim":                   audience.NeedsDecision,
+		"Podcast dinleyen gold üyelere":                                 audience.NeedsDecision,
+		"Podcast dinleyen bütün müşterilere":                            audience.NeedsDecision,
+		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere":           audience.NeedsDecision,
+		"Gold üyelere KDV hariç 500 TL indirim":                         audience.Ready,
+		"Bu kez bütün müşteriler değil, gold üyelere":                   audience.Ready,
+		"Gold üyelere %20 indirim, indirimli ürünler hariç":             audience.Ready,
+		"Son 14 günde sepetinde ayakkabı bırakan müşterilere":           audience.NeedsDecision,
+		"Bütün müşterilerimize %20 indirim.":                            audience.Ready,
+		"Son 30 günde sepetine ürün ekleyip yorum yapmayan müşterilere": audience.NeedsDecision,
+		"Yeni sezon geldi, samimi bir dille anlatalım":                  audience.NoAudience,
+		"Altınordu'daki müşterilere":                                    audience.NeedsDecision,
+		// Neither of these is a cart that was left: the first asks for people
+		// who bought nothing at all, the others for people without a cart.
+		"Son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayan müşterilere":  audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbir ürün almayan müşterilere":            audience.NeedsDecision,
+		"Son 30 günde sepetine ürün ekleyip hiçbir alışveriş yapmayan üyelere":   audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbirşey almayan üyelere":                  audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbir şey almayan üyelere":                 audience.NeedsDecision,
+		"Sepetine eklediği hiçbir ürünü almayan müşterilere hatırlatma yapalım.": audience.Ready,
+		"Son 30 günde sepetine ürün eklemeyen ve alışveriş yapmayan üyelere":     audience.NeedsDecision,
+		"Son 30 günde sepetinde ürün olmayan ve satın almayan üyelere":           audience.NeedsDecision,
+		"Müşterileri yeniden alışveriş yapmaya çağıralım":                        audience.NeedsDecision,
+		"Son 30 günde alışveriş yapmadığını bildiğimiz üyelere":                  audience.NeedsDecision,
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != want {
@@ -148,6 +184,10 @@ func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 		"30 yaş üstü olmayanlara %10 indirim",
 		"Bursa'da yaşamayanlara %10 indirim",
 		"Gold olanlar hariç herkese",
+		"Gold olmayanlar hariç müşterilere yazalım.",
+		"Gold olmayan üyeler hariç %10 indirim",
+		"Konya'da olmayanlar hariç herkese %10 indirim",
+		"Konya'da olmayan müşteriler dışındaki herkese",
 		"Gold değil herkese",
 		"Gold üye değilseniz %10 indirim",
 		"Son 30 günde alışveriş yapmış olanlar hariç herkese",

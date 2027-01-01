@@ -100,6 +100,9 @@ type Asker struct {
 	// real model, or "mock", so that an answer of the mock is never taken
 	// for one of Claude.
 	As string
+	// Free says that an answer costs nothing. It is then asked for every
+	// time: what the stand-in understands changes with its code.
+	Free bool
 }
 
 // SetBrief gives a draft another brief. What was worked out from the old one
@@ -169,7 +172,10 @@ func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, no
 	out := Reading{Outcome: result.Outcome, Stored: stored, View: view(result.Reading, now), Refused: result.Refused, Problems: result.Problems}
 	switch result.Outcome {
 	case audience.Refused, audience.Unusable, audience.Failed:
-		return out, nil // there is nothing the campaign could use
+		// There is nothing the campaign could use, and nothing that came too
+		// late for it either.
+		out.Current = true
+		return out, nil
 	}
 
 	err = within(ctx, db, func(tx pgx.Tx) error {

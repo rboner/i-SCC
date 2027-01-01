@@ -22,9 +22,8 @@ func warnings(r Reading, brief string) []Warning {
 		out = append(out, aboutNumbers(r, c)...)
 	}
 	// 9. Two events that look like an abandoned cart and are not one.
-	if segment.HasCartPair(r.Segment.Rule) {
-		out = append(out, Warning{Kind: CartPair, Text: "“Sepete ekledi” ile “satın almadı” birlikte: sepeti terk edenlerden farklı kişileri seçer. " +
-			"Daha önce alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok."})
+	if days := segment.CartPairDays(r.Segment.Rule); days > 0 {
+		out = append(out, cartPair(days))
 	}
 	return out
 }
@@ -119,8 +118,12 @@ func aboutNumbers(r Reading, c segment.Condition) []Warning {
 	}
 	switch {
 	case c.WindowAssumed:
+		why := "Brief süre belirtmiyor"
+		if slices.ContainsFunc(r.Phrases, func(p Phrase) bool { return slices.Contains(p.ConditionIDs, c.ID) && namesAPeriod(p.Text) }) {
+			why = "Brief'teki süre kurala geçmedi"
+		}
 		out = append(out, Warning{Kind: AssumedWindow, ConditionID: c.ID, Value: fmt.Sprint(*c.WithinDays),
-			Text: fmt.Sprintf("Brief süre belirtmiyor, sistem %d gün varsaydı", *c.WithinDays)})
+			Text: fmt.Sprintf("%s, sistem %d gün varsaydı", why, *c.WithinDays)})
 	case c.WithinDays != nil:
 		assumed("gün sayısı", int64(*c.WithinDays))
 	}
@@ -233,6 +236,12 @@ func anotherWord(value, after []rune) bool {
 var longerWords = [][2]string{
 	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
 	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pa"}, {"aralık", "sız"}, {"aralık", "lı"},
+	{"ocak", "lı"}, // "4 ocaklı"
+}
+
+func cartPair(days int) Warning {
+	return Warning{Kind: CartPair, Text: "“Sepete ekledi” ile “satın almadı” birlikte: sepeti terk edenlerden farklı kişileri seçer. " +
+		fmt.Sprintf("Son %d günde alışveriş yapıp sonra sepetini yeniden dolduran müşteri bu kuralda yok.", days)}
 }
 
 // Mentioned says whether words stand in a text, where they may have one more

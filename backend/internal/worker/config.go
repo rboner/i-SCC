@@ -14,8 +14,8 @@ import (
 type Config struct {
 	// Calls a second, for the queue of first attempts and for the queue of
 	// repeats of one channel. Together they stay under what the provider
-	// takes in a second, with room for calls that come out together after
-	// the database held them up.
+	// takes in a second, with room for calls that take longer on their way
+	// than those behind them.
 	SendRate, RetryRate float64
 	// How many messages of one queue are in work at the same time. The
 	// broker hands out no more than this before one is acknowledged.

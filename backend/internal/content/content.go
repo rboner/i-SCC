@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -66,7 +67,7 @@ func Tidy(t Text) Text {
 // Render returns the subject and the body as one customer gets them. name is
 // the first name to use, or empty for the neutral one.
 func Render(t Text, name string) (subject, body string) {
-	if name = strings.TrimSpace(norm.NFC.String(name)); name == "" {
+	if name = called(name); name == "" {
 		name = Neutral
 	}
 	subject, body = strings.ReplaceAll(t.Subject, FirstName, name), strings.ReplaceAll(t.Body, FirstName, name)
@@ -74,6 +75,13 @@ func Render(t Text, name string) (subject, body string) {
 		return "", body + OptOut
 	}
 	return subject, body + Store
+}
+
+// called is a first name as it stands in a message. It comes from the data of
+// a customer and not from a text that was checked, so nothing of it may break
+// a line: in the subject of an e-mail that would begin another header.
+func called(name string) string {
+	return strings.Join(strings.FieldsFunc(norm.NFC.String(name), func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }
 
 // Budget is how many letters a writer has for the body of an SMS, or for the
@@ -91,7 +99,7 @@ func Budget(channel string) int {
 func Longest(names []string) int {
 	longest := utf8.RuneCountInString(Neutral)
 	for _, name := range names {
-		longest = max(longest, utf8.RuneCountInString(strings.TrimSpace(norm.NFC.String(name))))
+		longest = max(longest, utf8.RuneCountInString(called(name)))
 	}
 	return longest
 }
@@ -266,15 +274,79 @@ type Warning struct {
 const (
 	NotOffered = "not_in_offer"
 	OfferLeft  = "offer_not_in_text"
+	PhoneInIt  = "phone_number"
 )
 
-// Compare holds a text against the offer: a percentage, an amount or a code
-// that stands in one of them only, and a last day or an offer without a number
-// that the text does not mention.
+// wordOrCode is a word, also one that ends in digits as a code does.
+var wordOrCode = regexp.MustCompile(`\p{L}[\p{L}\p{N}-]*`)
+
+// phone is a number that somebody could call: ten digits or more, in groups
+// or in one piece, or the seven of a company's number that begins with 444. An
+// amount and a code are shorter. " - " joins groups only behind a bracket:
+// between two amounts it is a range. And ". " ends a sentence.
+var phone = regexp.MustCompile(`\+?\(?\d(?:(?:[ ()/-]?[ ()./-]?|\) - )\d){9,}|\b444(?:[ .-]?\d){4}\b`)
+
+// isRow says whether what looks like a number to call is a row of sizes or ages,
+// "36 38 40 42 44" or "104-110-116-122": each of up to three digits, and none
+// smaller than the one before. The groups of a number to call get shorter.
+func isRow(number string) bool {
+	last := 0
+	for _, group := range strings.FieldsFunc(number, func(r rune) bool { return !unicode.IsDigit(r) }) {
+		n, err := strconv.Atoi(group)
+		if err != nil || len(group) > 3 || n < last {
+			return false
+		}
+		last = n
+	}
+	return !strings.HasPrefix(number, "+")
+}
+
+// twoAmounts is "12.500-15.000", which has the ten digits of a number to call.
+var twoAmounts = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+ ?- ?\d{1,3}(?:\.\d{3})+$`)
+
+// A time of day: "18:00" and "9.30", or "saat 18" without minutes.
+var (
+	clock  = regexp.MustCompile(`\b([01]?\d|2[0-3])[:.]([0-5]\d)\b`)
+	oClock = regexp.MustCompile(`(?i)\bsaat[\s\p{Zs}]+([01]?\d|2[0-3])(?:[^\d:.\p{L}]|[:.]?$|[:.]\D)`)
+)
+
+// hours returns the times of day in a text, in one form.
+func hours(text string) []string {
+	var out []string
+	add := func(hour, minutes string) {
+		if n, err := strconv.Atoi(hour); err == nil {
+			out = append(out, fmt.Sprintf("%d:%s", n, minutes))
+		}
+	}
+	rest := audience.WithoutDays(text)
+	for _, m := range clock.FindAllStringSubmatch(rest, -1) {
+		add(m[1], m[2])
+	}
+	for _, m := range oClock.FindAllStringSubmatch(rest, -1) {
+		add(m[1], "00")
+	}
+	return out
+}
+
+// Compare holds a text against the offer: a percentage, an amount, a code or a day
+// that stands in one of them only, another year or another hour of the last day,
+// and an offer without a number that the text does not mention. A telephone number
+// belongs to no offer. A text may have one, and a person has to have seen it: a
+// brief can ask for one that is not the shop's.
 func Compare(t Text, offer audience.Offer) []Warning {
 	out := []Warning{}
 	offer.Discount, offer.Ends = strings.TrimSpace(offer.Discount), strings.TrimSpace(offer.Ends)
 	text := norm.NFC.String(t.Subject + " . " + t.Body)
+	// Before the numbers to call are taken out: one can stand right behind them.
+	saidYears, saidHours := audience.Years(text), hours(text)
+	// Neither a day with its hour nor the digits of a code are a number to call.
+	for _, number := range phone.FindAllString(wordOrCode.ReplaceAllString(audience.WithoutDays(text), "#"), -1) {
+		if isRow(number) || twoAmounts.MatchString(number) {
+			continue
+		}
+		out = append(out, Warning{PhoneInIt, number, fmt.Sprintf("Metinde telefon numarası var: %s", number)})
+		text = strings.ReplaceAll(text, number, "#")
+	}
 	said, offered := audience.OfferValues(audience.Offer{Discount: text}), audience.OfferValues(offer)
 	for _, v := range said {
 		if !audience.Holds(offered, v) {
@@ -288,8 +360,33 @@ func Compare(t Text, offer audience.Offer) []Warning {
 			out = append(out, left(v))
 		}
 	}
+	saidDays, offeredDays := audience.Days(text), audience.Days(offer.Discount+" . "+offer.Ends)
+	for _, day := range saidDays {
+		if !slices.Contains(offeredDays, day) {
+			out = append(out, Warning{NotOffered, audience.Day(day), fmt.Sprintf("Metinde var ama teklifte yok: %s", audience.Day(day))})
+		}
+	}
+	for _, day := range offeredDays {
+		if !slices.Contains(saidDays, day) {
+			out = append(out, left(audience.Day(day)))
+		}
+	}
+	// A year or an hour that only the text has stays without a word. One of the
+	// offer has to be the same, and an hour has to be there.
+	offeredYears := audience.Years(offer.Ends)
+	for _, day := range audience.Days(offer.Ends) {
+		said, offered := saidYears[day], offeredYears[day]
+		if len(said) > 0 && len(offered) > 0 && !slices.Contains(said, offered[0]) {
+			out = append(out, left(audience.Day(day)+" "+offered[0]))
+		}
+	}
+	for _, hour := range hours(offer.Ends) {
+		if !slices.Contains(saidHours, hour) {
+			out = append(out, left(hour))
+		}
+	}
 	// What has no value to compare is looked for by its words.
-	if offer.Ends != "" && !audience.Mentioned(text, offer.Ends) {
+	if offer.Ends != "" && len(audience.Days(offer.Ends)) == 0 && !audience.Mentioned(text, offer.Ends) {
 		out = append(out, left(offer.Ends))
 	}
 	if offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: offer.Discount})) == 0 {
@@ -330,6 +427,21 @@ func isAmount(value string) bool {
 
 func left(value string) Warning {
 	return Warning{OfferLeft, value, fmt.Sprintf("Teklifte var ama metinde yok: %s", value)}
+}
+
+// MostParts returns how many messages the longest SMS of a text is charged
+// as, for the people it goes to: names has the name of each, empty for the
+// neutral one. Without anybody it is the neutral one that is counted.
+func MostParts(t Text, names []string) int {
+	if len(names) == 0 {
+		names = []string{""}
+	}
+	most := 0
+	for _, name := range names {
+		_, body := Render(t, name)
+		most = max(most, Parts(body))
+	}
+	return most
 }
 
 // Parts returns how many messages an SMS is charged as. A text that fits the

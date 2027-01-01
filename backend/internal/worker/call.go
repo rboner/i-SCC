@@ -14,6 +14,10 @@ import (
 func (c *consumer) call(ctx context.Context, m delivery.Message, claim delivery.Claim) {
 	w := c.w
 	ctx = context.WithoutCancel(ctx)
+	// When all the handlers stand here at once, the last one waits for one
+	// interval for each before it: a third of a second for first attempts, half
+	// a second for repeats. A 429 that comes in that time does not stop them.
+	_ = c.gate.wait(ctx)
 	if left := claim.LeaseUntil.Sub(w.now()); left < w.cfg.MinLease {
 		// Too little of the lease for a call and its result: another worker
 		// could be given the row while this one still waits for the answer.

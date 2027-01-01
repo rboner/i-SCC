@@ -2,7 +2,7 @@
 
 A marketer writes a campaign request in plain language. The system is meant to turn it into an audience and into SMS and e-mail texts with Claude, wait for a person to approve them, send the messages through a queue to a mock provider, and show the state of every message.
 
-**State on 2026-12-30: three steps.** What exists is the two services, the database schema for customers, consent, campaigns and reviews, a seed of 5,000 made-up customers, the queues in the broker, and tests against a real PostgreSQL and a real RabbitMQ. There is no API, no worker, no mock provider and no frontend yet.
+**State on 2026-12-30.** The way from a brief to the last message works with the HTTP API: Claude, or a small stand-in for it, reads the brief and writes the texts; a person reviews and approves; two workers send through RabbitMQ to a mock provider; numbers and a comparison with the provider's own record say what became of it. The page for it is the next step. The model has been measured with the stand-in only, which says nothing about Claude.
 
 ## Run
 
@@ -12,7 +12,7 @@ Needs Docker with Compose, GNU Make and git. No `.env` file is needed. It was ru
 docker compose up
 ```
 
-Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Three more commands keep running: `api`, the HTTP API at http://localhost:8080 (`API_PORT=8081 docker compose up` when that port is taken); `provider`, the mock of the SMS and e-mail provider; and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. A campaign is started through the API, see "A campaign by hand" below.
+Starts PostgreSQL 18.7 and RabbitMQ 4.4.2, builds the image of the backend (on every start, from cached layers), and runs two of its commands once: `migrate` creates the schema, and `seed` fills an empty database with 5,000 made-up customers. On a later start `seed` finds the customers and adds nothing. Four more commands keep running: `api`, the HTTP API at http://localhost:8080 (`API_PORT=8081 docker compose up` when that port is taken); `llm-mock`, which answers the API in the place of Claude, see "Who reads the brief and writes the texts"; `provider`, the mock of the SMS and e-mail provider; and `worker`, twice. A worker publishes the messages that wait in the database and sends what the queues hold to the provider. RabbitMQ's management UI is at http://localhost:15672, user `guest`, password `guest`. It shows the six queues, each `send` and `retry` queue with two consumers of which one is active. A campaign is started through the API, see "A campaign by hand" below.
 
 ```bash
 make hooks
@@ -30,6 +30,8 @@ make check
 
 ## A campaign by hand
 
+The commands follow one another, on a stack without campaigns: each names a campaign by its number.
+
 There is no page yet. A campaign is a brief, the audience that is read from it, a text for each channel, and an approval:
 
 ```bash
@@ -43,10 +45,22 @@ curl -X POST localhost:8080/api/campaigns/1/audience -d '{}'
 The answer has the rule in words, every phrase of the brief with what it became, the offer, and warnings: what no phrase used, a number the brief does not say. Its `outcome` is `ready`, or `needs_decision` when a phrase about the audience cannot be a condition. Such a phrase stops the campaign until somebody writes the brief anew (`PUT /api/campaigns/1/brief`) or goes on without the phrase, which is named by its place in `criteria`, counted from 0, and by the `version` that was looked at:
 
 ```bash
+curl -X POST localhost:8080/api/campaigns -d '{"brief": "İzmir'"'"'deki podcast dinleyen müşterilere %10 indirim, kod SES10."}'
+```
+
+```bash
+curl -X POST localhost:8080/api/campaigns/2/audience -d '{}'
+```
+
+```bash
 curl -X POST localhost:8080/api/campaigns/2/phrases/1/drop -d '{"version": 2}'
 ```
 
 The rule can also be written or changed by hand, with the phrases, the offer and the warnings going along. A phrase whose condition is gone, or is another one now, waits for a decision again. In a campaign of its own:
+
+```bash
+curl -X POST localhost:8080/api/campaigns -d '{"brief": "İstanbul için, kuralı elle yazılan bir kampanya"}'
+```
 
 ```bash
 curl -X PUT localhost:8080/api/campaigns/3/segment -d '{"scope": "filtered", "rule": {"match": "all", "conditions": [{"id": "c1", "type": "attribute", "field": "city", "operator": "in", "values": ["İstanbul"]}]}, "channels": ["sms", "email"]}'
@@ -80,7 +94,7 @@ The approval has two steps. The first works out what would be sent at this momen
 curl -X POST localhost:8080/api/campaigns/1/review -d '{}'
 ```
 
-Its answer has the rule with its dates, the phrases of the brief, how many people of each channel have no address, no consent or an address that another of them has too, a message of middle length and the longest one, and `to_accept`: everything a person has to have seen, such as a part of the brief that nothing used, a number that nobody said, a text that was written for another rule, or an offer that the text leaves out. A review can be approved for 30 minutes, and only the newest one of a campaign. `{"everyone": true}` is needed when the rule is `{"scope": "everyone"}`.
+Its answer has the rule with its dates, the phrases of the brief, how many people of each channel have no address, no consent or an address that another of them has too, a message of middle length and the longest one, and `to_accept`: everything a person has to have seen, such as a part of the brief that nothing used, a number that nobody said, a text that was written for another rule, or an offer that the text leaves out. A review can be approved for 30 minutes, and only the newest one of a campaign. `{"everyone": true}` is needed when the audience is every customer there is: by the scope `everyone`, or by a rule that leaves nobody out, such as "language is tr or en". `everyone` in the answer of `reach` says so beforehand. While a text is being written there is no review.
 
 The second step approves that review and accepts its list:
 
@@ -88,7 +102,7 @@ The second step approves that review and accepts its list:
 curl -X POST localhost:8080/api/campaigns/1/approve -d '{"review": 1, "accepted": true}'
 ```
 
-It works everything out once more, for the moment of the review and with the consent, the names and the addresses of now. When anything is different nothing is sent, and the answer is a 409 that says who has left, who has come, by name, and how many people would get another text. To see it, open a review, take one consent back with `make withdraw-consent ADDRESS=...`, and approve. What customers do after the review was opened is not looked at. Consent is read once more right before each message is sent.
+It works everything out once more, for the moment of the review and with the consent, the names and the addresses of now. When anything is different nothing is sent, and the answer is a 409 that says who has left, who has come, by name, how many people would get another text, and whether the audience has become every customer. To see it, open a review, take one consent back with `make withdraw-consent ADDRESS=...`, and approve. What customers do after the review was opened is not looked at. Consent is read once more right before each message is sent.
 
 ```bash
 curl localhost:8080/api/campaigns/1
@@ -110,7 +124,7 @@ One function decides about a text of the model, one of a person and one that is 
 - `{{first_name}}` is the one variable. "Değerli müşterimiz" stands in its place for a customer without a first name, and for an address that several customers have.
 - No link, no HTML, no line break in a subject.
 - The system ends every SMS with "SMS iptal: RET yaz 0000" and every e-mail with the link of the shop. The number and the shop are made up.
-- A percentage, an amount or a code that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text. So is the last day of the offer, or an offer without a number such as free shipping, when the text does not have its words. Next to a number only "ücretsiz", "bedava" and "hediye" are looked for. "31.12." for "31 Aralık" is told too.
+- A percentage, an amount, a code or a day that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text. So are an offer without a number, such as "ücretsiz kargo", when the text does not mention it, another year or another hour than the one that the offer names for its last day, and a telephone number in the text.
 
 ### Who reads the brief and writes the texts
 
@@ -118,24 +132,25 @@ One function decides about a text of the model, one of a person and one that is 
 
 The mock speaks the same HTTP, so the real client and all the checks run, and it understands nothing. It finds these words:
 
-- a city or a tier of the catalogue, one or several, also with "hariç" behind a city: "Konya ve Adana'da yaşayan müşterilere", "gümüş ya da platin üyelere", "Kayseri'dekiler hariç"
+- a city or a tier of the catalogue, one or several, also with "hariç" or "olmayan" behind them: "Konya ve Adana'da yaşayan müşterilere", "gümüş ya da platin üyelere", "Kayseri'dekiler hariç", "gold olmayan üyelere"
 - "son N gün, hafta ya da ay", "en az N kez" and "hiç" before "alışveriş yapan/yapmayan", "satın alan/almayan", "siteye giren/girmeyen" and "sitemizi ziyaret eden/etmeyen"
-- "sepetini doldurup almayan", "sepetinde ürün bırakan"
+- "sepetini doldurup almayan", "sepetine ürün ekleyip alışveriş yapmayan", "sepetinde ürün bırakan"
 - "N yaş üstü", "N yaş altı", "en fazla N yaşında", "en az N TL harcayan"
 - "bütün müşteriler", "herkes"
-- "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille"
+- "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille", "samimi ama kısa olsun"
 
-A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". A verb in a form that is not in this list ("alışveriş yapmadıysanız", "harcamayan"), "en az N kez" in front of a verb that says no, and a phrase with a "hariç", "değil" or "-mayan" behind it ("30 yaş üstü hariç", "Gold değil") wait for a decision: the mock would read them as their opposite. Whatever else it does not know is reported as text that nobody used.
+A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used. A verb in another form ("alışveriş yapmaya", "harcamayan"), "en az N kez" in front of a verb that says no, a phrase with a "hariç", "değil" or "-mayan" behind it ("30 yaş üstü hariç", "Gold değil"), and a cart with "hiç" or a second "-mayan" before the last verb, it asks about.
 
-`mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
+`mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul`, `mock:anahtar` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, refuse the key, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
 
-Three briefs to try with it:
+Four briefs to try with it. The first is the one of the task, word for word:
 
+- "Son 30 günde sepetine ürün ekleyip alışveriş yapmayan İstanbul'daki kullanıcılara %30 indirim hatırlatması gönder. Samimi ama kısa olsun." is ready at once.
 - "Bursa'daki gold üyelerimize %20 indirim yapalım. Kod BURSA20, son gün 10 Ocak." is ready at once.
 - "Son 14 günde sepetini doldurup almayan müşterilere SMS ile hatırlatma yapalım." is for people who left a cart, by one channel.
 - "İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10." needs a decision about the podcast.
 
-An answer is kept and used again for the same brief, the same model and the same prompt; `{"fresh": true}` asks anew. An answer of the mock is stored as the mock's and is never given out as one of Claude.
+An answer of Claude is kept and used again for the same brief, as long as the model, the prompt, the catalogue and the code that checks an answer are the same; `{"fresh": true}` asks anew. The mock is asked every time. What it answered is stored as the mock's and is never given out as an answer of Claude.
 
 ## What exists
 
@@ -165,7 +180,7 @@ An answer is kept and used again for the same brief, the same model and the same
 - `backend/internal/system`: tests of the binary with every part in a process of its own: two workers of which one is killed, an outage, and a database that is gone for a while.
 - `backend/internal/sweeper`: the two rules that no message triggers, in every worker process every two seconds: an attempt whose lease ran out is ended, and a campaign without an open row is completed.
 - `backend/internal/deadletter`: clears a dead letter queue of the messages whose rows are not dead any more, after `make dlq-redrive`.
-- `backend/internal/worker`: the consumers of the `send` and `retry` queues. For every message six steps: look at the row, take a turn at the rate limit, claim the row, call the provider, write the result, acknowledge. A queue of first attempts makes 65 calls a second and a queue of repeats 20, for a provider that takes 100. A 429 pauses its channel for as long as the provider asks. A worker that is told to stop takes no new message, lets the calls that are on their way write their results, and puts back what it had not claimed. Every write to the database has five seconds, and a write that fails is tried again until it is too late for it.
+- `backend/internal/worker`: the consumers of the `send` and `retry` queues. For every message six steps: look at the row, take a turn at the rate limit, claim the row, call the provider, write the result, acknowledge. The calls go out one after the other, also when the database has held up their claims and answers them all at once. A queue of first attempts makes 65 calls a second and a queue of repeats 20, for a provider that takes 100. A 429 pauses its channel for as long as the provider asks. A worker that is told to stop takes no new message, lets the calls that are on their way write their results, and puts back what it had not claimed. Every write to the database has five seconds, and a write that fails is tried again until it is too late for it.
 - `backend/cmd/scc` and `backend/Dockerfile`: the one binary, with the commands `migrate`, `seed`, `api`, `worker`, `provider`, `outage` and `throttle`, in an image that holds nothing else. `api` serves the HTTP API, and `api-health` is the healthcheck of its container. `worker` runs the relay and the consumers together, and ends when one of the two cannot go on; compose starts it again. A worker that ends does not wait for ever for a write that is stuck or for a broker that no longer answers: it is gone eight seconds after it was told to stop, at the latest after twelve when the broker is silent, and after fourteen when a write to the database is stuck as well.
 
 ## The catalogue
@@ -296,11 +311,13 @@ The API counts in the database when it is asked, so its numbers are right after 
 ## Known limits
 
 - The words and the numbers of an offer are compared with the brief one by one, and another ending makes no other word. A new meaning that is made of words the brief has is not told, and neither is a word that only looks like one of them: "erkek" for "erken".
-- The image holds the binary and nothing else: no certificates and no time zone data. Certificates come with the first code that needs them. The rule language needs no zone data: it counts days in Turkey with a fixed offset of three hours.
+- The image holds the binary, the certificates of the authorities and nothing else: no time zone data. The rule language needs none: it counts days in Turkey with a fixed offset of three hours.
 - The audience query runs as the role `scc_audience_reader`. The application's database user has to be allowed to become it; in `compose.yaml` it is. The role exists once for the whole PostgreSQL server, not once per database.
 - Two people who approve at the same moment are not told apart from one who clicks twice: the second is told that it was done, also when they had an older review open and what went out is not what they saw.
-- The rate limit of a worker is exact for the turns it gives and not for the calls: a call follows its turn after the claim, and when one is later than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this.
-- The checks of a brief see whether the model quoted it and used all of it. They do not see a phrase that was put onto the wrong condition. The rule in words is shown for that, and reading it is a weak assurance.
+- The rate limit of a worker is exact for the moment a call goes out and not for the moment it arrives: when one takes longer on its way than those behind it, they come closer together. In a test with a limit of 200 a second, a second once held 202 calls. The 15 calls a second between what a channel sends and what the provider takes are for this. Up to 20 calls of a queue can stand in line for their moment, for a third of a second, and a 429 that comes in that time does not stop them.
+- The checks of a brief see whether the model quoted it and used all of it. They do not see a phrase that was put onto the wrong condition. Nor do they see one phrase that holds several demands and became one condition: "Konya'daki iPhone kullanan kadın gold üyelere" as Konya alone. The rule in words is shown for that, and reading it is a weak assurance.
+- An amount in a rule is a whole number of lira. "10.000 TL'den fazla" becomes at least 10,001, so a customer with 10,000.50 is left out.
+- Two conditions of the mock are joined with "all". For two with "ya da" between them it asks.
 - Outside of the phrases, these words of a brief are not reported as unused: ve, veya, ya da, ile, ama, ayrıca, de, da, ki, bu, bir, için, olarak, lütfen, the forms of gönder, yolla, at, ilet, duyur, bildir, haber ver, yap, yaz and tanıt that ask for the campaign, olsun, olan, olanlar, istiyoruz, istiyorum, kampanya, mesaj, and müşteri, kullanıcı and üye in the forms that address them. `smallWords` in `internal/audience` is the list.
 - The line about the words of an offer has an exception: a word of three or four letters with a longer ending counts as another word there, and is told although it is the same, as "karta" for "kartına" or "3 günlük" for "3 gün". Numbers in words are read up to 999, without an ending, and not in a percentage or an amount of lira. So "yüzde beş" for "%5" is told although it is right. And a wrong number can pass when the brief has "bin" or an ending: "beş yüz puan" for "bin beş yüz puan", or "iki taksit" for "on ikiye varan taksit". "Yüz" and "altı" count as 100 and 6 also where they mean a face or "under".
 - The API checks nobody: whoever reaches its port can approve a campaign. Compose binds the port to this machine only. That keeps out other machines and not the pages a browser on this machine shows, so a request that changes something is refused when the browser says that it comes from another site, or from another port of this machine. A page that is to use the API therefore has to come from the API's own address, or be named in `internal/api` as a trusted origin; the frontend is not written yet. A browser from before 2023 that sends neither `Sec-Fetch-Site` nor `Origin` is taken for a program. A page whose own name is pointed at this machine after it was loaded is kept out by the names the API answers under, and by nothing else.
@@ -308,7 +325,8 @@ The API counts in the database when it is asked, so its numbers are right after 
 - A message that the broker lost is not asked for again by itself. Its row stays open and its campaign is not completed until somebody runs `make republish-overdue`. No rule does it, because a row that waits in a long queue looks the same as one whose message is gone.
 - A worker counts the messages that arrive before their row is due, and waits for the rest of the time. The broker's clock is not exactly the worker's, so the number is not zero on a healthy system; `scc_early_messages_total` has it.
 - Compose waits ten seconds before it kills a container that was told to stop. A worker whose broker no longer answers needs twelve to give up on it, and fourteen when a write to the database is stuck as well, and is killed first; nothing is lost by that, its messages come back and the rows decide.
-- A pause of more than half an hour ends the worker: its handlers keep their messages unacknowledged while they wait, and the broker closes a channel whose consumer keeps a message that long. The worker starts again and waits again, and each such round counts as a failed delivery of the messages it held; after twenty the broker puts a message into the dead letter queue although its row is open. The mock never asks for more than a minute.
+- A pause of more than half an hour ends the worker: its handlers keep their messages unacknowledged while they wait, and the broker cancels a consumer that keeps a message that long and takes its messages back. The worker starts again and waits again. That does not count as a failed delivery, by the documentation of RabbitMQ and in an independent run with 23 such rounds, so it can go on for as long as the pause lasts. What counts is a channel or a connection that closes while messages are in hand: after twenty of those the broker puts a message into the dead letter queue although its row is open. The mock never asks for more than a minute.
+- A row can stay in `sending` although its worker is alive: when PostgreSQL does not answer until the lease is over, the worker gives the result up and acknowledges the message. The sweeper then ends the attempt like one whose worker is gone, with `maybe_delivered`, and the repeat has the same key, so the provider does not send it twice.
 - The provider may ask for any wait in its `Retry-After`, and the worker obeys. What the broker does with a message that is to be held for years was not tried; the mock never asks for more than a minute.
 - The two rates of a worker can be set with `WORKER_SEND_RATE` and `WORKER_RETRY_RATE`. Nothing checks that two workers with different settings do not run together.
 - A message can be in a queue twice: the relay publishes first and marks afterwards, and when it stops in between, or a confirmation comes too late, it publishes the row again. A message only asks for an attempt, and one claim of it wins, so the second copy does nothing.

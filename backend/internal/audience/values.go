@@ -1,6 +1,7 @@
 package audience
 
 import (
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -68,6 +69,124 @@ func amount(whole, decimals string) string {
 		return whole + "." + decimals
 	}
 	return whole
+}
+
+// months are the names of the months as a text can write them: with either i,
+// and with the ğ that the k of two of them becomes before an ending.
+var months = []string{"oca[kğ]", "şubat", "mart", "n[iıİ]san", "may[iıİ]s", "haz[iıİ]ran", "temmuz", "ağustos", "eylül", "ek[iıİ]m", "kas[iıİ]m", "aral[iıİ][kğ]"}
+
+// A day of a month: "10 Ocak", "10 Ocak'a kadar", "10.01.2027", "10.01" and
+// "10/1". "3.5" is a number: with a point and without a year the month has two
+// digits. What stands around a day is looked at by the code. In the pattern
+// it would be used up, and the second day of "01.01-10.01" not seen.
+var (
+	namedDay = regexp.MustCompile(`(?i)(\d{1,2})[\s\p{Zs}]+(?:(` + strings.Join(months, ")|(") + `))`)
+	// share is what says that "1/2" is a half and not the first of February:
+	// "1/2 fiyatına", "fiyatın 1/3'ünü". "Ücretsiz" and "fiyatlar" say nothing of the kind.
+	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo))`)
+	// inARow is the rest of "3/6/9/12 taksit".
+	inARow = regexp.MustCompile(`^/\d`)
+	// yearBehind is the year of "10 Ocak 2027", right behind the day.
+	yearBehind  = regexp.MustCompile(`^[\s\p{Zs}]+(20[2-9]\d)(?:\D|$)`)
+	numberedDay = regexp.MustCompile(`(\d{1,2})(?:/(\d{1,2})(?:/\d{2,4})?|\.(\d{1,2})\.\d{2,4}|\.(0[1-9]|1[0-2]))`)
+)
+
+// Days returns the days of a month that a text names, each once and in one
+// form: the number of the day and of the month, "10.1".
+func Days(text string) []string {
+	days, _, _ := splitDays(text)
+	return days
+}
+
+// Years returns, for each day that Days returns, the years that stand next to it.
+func Years(text string) map[string][]string {
+	_, years, _ := splitDays(text)
+	return years
+}
+
+// WithoutDays returns a text with "#" in the place of its days, percentages
+// and amounts, for whoever looks for other numbers in it.
+func WithoutDays(text string) string {
+	_, _, rest := splitDays(text)
+	return rest
+}
+
+func splitDays(text string) (days []string, years map[string][]string, rest string) {
+	years = map[string][]string{}
+	// "%20 Ocak indirimi" is an offer of January, and no 20th.
+	none := func(int, string, string) {}
+	rest = take(take(norm.NFC.String(text), percents, none), liras, none)
+	for _, form := range []*regexp.Regexp{namedDay, numberedDay} {
+		for _, m := range form.FindAllStringSubmatchIndex(rest, -1) {
+			before, _ := utf8.DecodeLastRuneInString(rest[:m[0]])
+			whole, after := rest[m[0]:m[1]], rest[m[1]:]
+			next, _ := utf8.DecodeRuneInString(after)
+			if unicode.IsDigit(before) || unicode.IsLetter(before) || strings.ContainsRune(".,/", before) || unicode.IsDigit(next) || whole == "24/7" || strings.Contains(whole, "/") && inARow.MatchString(after) {
+				continue
+			}
+			if unicode.IsLetter(next) && anotherWord([]rune(whole), []rune(after)) {
+				continue // "4 ocaklı"
+			}
+			day, _ := strconv.Atoi(rest[m[2]:m[3]])
+			month := 0
+			for group := 2; 2*group < len(m); group++ {
+				if m[2*group] < 0 {
+					continue
+				}
+				if month = group - 1; form == numberedDay {
+					month, _ = strconv.Atoi(rest[m[2*group]:m[2*group+1]])
+				}
+			}
+			if day < 1 || day > 31 || month < 1 || month > 12 || isFraction(whole, after, day, month) || isRowOfThree(whole) {
+				continue
+			}
+			value := fmt.Sprintf("%d.%d", day, month)
+			if !slices.Contains(days, value) {
+				days = append(days, value)
+			}
+			if year := yearOf(whole, after); year != "" {
+				years[value] = append(years[value], year)
+			}
+			rest = rest[:m[0]] + strings.Repeat("#", m[1]-m[0]) + rest[m[1]:]
+		}
+	}
+	return days, years, rest
+}
+
+// isFraction says whether what looks like a day is a part of something. after is
+// the text behind it.
+func isFraction(whole, after string, day, month int) bool {
+	return day < month && strings.Count(whole, "/") == 1 && share.MatchString(after)
+}
+
+// isRowOfThree says whether what looks like a day with its year is three numbers in
+// a row, "3/6/12 taksit" or "6/12/36 taksit": no offer ends in 2012 or in 2036.
+func isRowOfThree(whole string) bool {
+	parts := strings.Split(whole, "/")
+	return len(parts) == 3 && len(parts[2]) == 2 && (parts[2] < "25" || parts[2] > "35")
+}
+
+// yearOf returns the year of a day, or nothing when none stands next to it.
+func yearOf(whole, after string) string {
+	parts := strings.FieldsFunc(whole, func(r rune) bool { return r == '/' || r == '.' })
+	if len(parts) == 3 {
+		return "20" + parts[2][len(parts[2])-2:]
+	}
+	if m := yearBehind.FindStringSubmatch(after); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// Day writes a day that Days returned for a person.
+func Day(value string) string {
+	day, month, _ := strings.Cut(value, ".")
+	names := []string{"Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"}
+	n, err := strconv.Atoi(month)
+	if err != nil || n < 1 || n > len(names) {
+		return value
+	}
+	return day + " " + names[n-1]
 }
 
 // offers returns the values in a text that can belong to an offer, each in
@@ -451,6 +570,27 @@ func lookup(list map[string]int64, word string) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// namesAPeriod says whether a phrase names a length of time: "14 gün", "iki
+// haftada", "son ayda". It goes by whole words, so "3 ayakkabı" is none.
+func namesAPeriod(phrase string) bool {
+	counted := false
+	for _, raw := range strings.FieldsFunc(tidy(phrase), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		w := plain(raw)
+		_, long := span(w)
+		if rest, ok := strings.CutPrefix(w, plain("gün")); ok && !long {
+			long = slices.Contains([]string{"", "de", "dür", "den", "lük", "ün", "ler", "lerde"}, rest)
+		}
+		if long && counted {
+			return true
+		}
+		_, digits := strconv.ParseInt(w, 10, 64)
+		_, isUnit := lookup(units, w)
+		_, isTen := lookup(tens, w)
+		counted = digits == nil || isUnit || isTen || w == plain("son") || w == plain("geçen") || w == plain("bu")
+	}
+	return false
 }
 
 func span(word string) (int64, bool) {

@@ -152,13 +152,17 @@ func (r *Reading) openUnknown(rule *segment.Rule, unknown map[string]string) {
 	for i := range r.Phrases {
 		p := &r.Phrases[i]
 		var missing []string
+		note := "Katalogda böyle bir değer yok: "
 		for _, id := range p.ConditionIDs {
 			if unknown[id] != "" {
 				missing = append(missing, values(rule, id)...)
 			}
+			if ofAVisit(rule, id) {
+				note = "Ziyaretlerin kategorisi kayıtlı değil: "
+			}
 		}
 		if missing != nil {
-			p.Verdict, p.Note = Unclear, "Katalogda böyle bir değer yok: "+strings.Join(missing, ", ")+"."
+			p.Verdict, p.Note = Unclear, note+strings.Join(missing, ", ")+"."
 		}
 		p.ConditionIDs = slices.DeleteFunc(p.ConditionIDs, func(id string) bool { return unknown[id] != "" })
 	}
@@ -192,7 +196,8 @@ func without(s segment.Segment, drop func(id string) bool) segment.Segment {
 	return segment.Segment{Scope: s.Scope, Rule: &segment.Rule{Match: s.Rule.Match, Conditions: kept}}
 }
 
-// values returns the words of a condition that the catalogue does not have.
+// values returns the words of a condition that the catalogue does not have,
+// or that nothing in the data has.
 func values(r *segment.Rule, id string) []string {
 	var out []string
 	for _, c := range r.Conditions {
@@ -204,9 +209,17 @@ func values(r *segment.Rule, id string) []string {
 				out = append(out, v)
 			}
 		}
-		if _, ok := catalog.Resolve(catalog.Category, c.Category); c.Category != "" && !ok {
+		if _, ok := catalog.Resolve(catalog.Category, c.Category); c.Category != "" && (!ok || ofAVisit(r, id)) {
 			out = append(out, c.Category)
 		}
 	}
 	return out
+}
+
+// ofAVisit says whether a condition asks for the category of a visit, which
+// is not stored.
+func ofAVisit(r *segment.Rule, id string) bool {
+	return r != nil && slices.ContainsFunc(r.Conditions, func(c segment.Condition) bool {
+		return c.ID == id && c.Type == segment.Event && c.Event == segment.Visit && c.Category != ""
+	})
 }

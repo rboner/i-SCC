@@ -292,3 +292,16 @@ func TestAContextThatIsOver(t *testing.T) {
 		t.Errorf("%v, want the end of the context", err)
 	}
 }
+
+// A phrase that a person went on without is nothing to write about, whatever
+// its role is.
+func TestADroppedPhraseIsNoOrder(t *testing.T) {
+	r := audience.Reading{Phrases: []audience.Phrase{
+		{Text: "VIP üyelere", Role: audience.RoleOffer, Verdict: audience.Unclear, Resolution: audience.Dropped},
+		{Text: "%10 indirim", Role: audience.RoleOffer, Verdict: audience.Mapped},
+		{Text: "mavi bir dille", Role: audience.RoleTone, Verdict: audience.Unclear, Resolution: audience.Dropped},
+	}}
+	if o := OrderFor("sms", r, "", nil); len(o.About) != 1 || o.About[0] != "%10 indirim" || len(o.Tone) != 0 {
+		t.Errorf("about %q in the tone %q", o.About, o.Tone)
+	}
+}

@@ -37,7 +37,7 @@ func SetContent(ctx context.Context, db DB, id int64, channel, subject, body str
 		if err := asInvalid(content.Check(text, names)); err != nil {
 			return err
 		}
-		version, err = writeContent(ctx, tx, id, segmentVersion, text)
+		version, err = writeContent(ctx, tx, id, segmentVersion, text, names)
 		return err
 	})
 	return version, err
@@ -63,15 +63,20 @@ func versionFor(ctx context.Context, tx pgx.Tx, id int64, channel string) (int64
 }
 
 // writeContent adds a version of a text and makes it the current one.
-func writeContent(ctx context.Context, tx pgx.Tx, id, segmentVersion int64, text content.Text) (version int64, err error) {
+func writeContent(ctx context.Context, tx pgx.Tx, id, segmentVersion int64, text content.Text, names []string) (version int64, err error) {
 	var subjectOrNone *string
 	if text.Channel == broker.Email {
 		subjectOrNone = &text.Subject
 	}
+	var parts *int
+	if text.Channel == broker.SMS {
+		most := content.MostParts(text, names)
+		parts = &most
+	}
 	err = tx.QueryRow(ctx,
-		`insert into content_versions (campaign_id, segment_version_id, channel, status, subject, body, origin)
-		 values ($1, $2, $3, 'ready', $4, $5, 'human') returning id`,
-		id, segmentVersion, text.Channel, subjectOrNone, text.Body).Scan(&version)
+		`insert into content_versions (campaign_id, segment_version_id, channel, status, subject, body, origin, parts)
+		 values ($1, $2, $3, 'ready', $4, $5, 'human', $6) returning id`,
+		id, segmentVersion, text.Channel, subjectOrNone, text.Body, parts).Scan(&version)
 	if err != nil {
 		return 0, fmt.Errorf("write the %s text of campaign %d: %w", text.Channel, id, err)
 	}

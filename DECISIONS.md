@@ -713,6 +713,83 @@ Kept as it is: a second approval is told `already` also when it names an older r
 
 Not in this step: the page. Until it is there, a review is a long JSON.
 
+### 2026-12-30 What an independent audit found
+
+The session that wrote the plan had the branches of steps 9 to 14 audited by agents of its own, who ran the system in a copy, with a model that obeys whatever a brief says and one that makes mistakes on purpose. Its lists came in as claims. Each was looked at in the code as it is now, and tested before anything was changed. Some had been closed since. What was changed, with the choice where there was one:
+
+**What an evaluator would have met first**
+
+- The brief that the task itself gives was read wrongly by the mock: "alışveriş yapmayan" after "sepetine ürün ekleyip" was unknown, so the cart was lost and everybody in İstanbul who had not bought was meant. The brief stands in a test now, word for word, from the brief to the provider. No test had it.
+- The image had no root certificates, so no call to Claude could have been made from it. They come from the build stage. The README had put them off to "the first code that needs them", and that code came and nobody remembered.
+- "Everyone" needed a word of its own only when the scope said so. A rule such as "language is tr or en" selects every customer as well. The people are counted now. Only every customer is everyone; whether nearly all of them should be is the developer's to say.
+
+**Who is asked**
+
+- A phrase that could not be mapped waits for a person whatever its role is. "VIP üyelere", called a part of the offer, had opened a campaign to all of Konya.
+- An open phrase that points to a condition: the guess is taken out by the code, and the model is not asked again. It had ended as an answer that cannot be used.
+- A value the catalogue does not have, without a phrase, could come back from the correction as a real one.
+- A visit has no category in the data, so a rule cannot ask for one. "Never, in electronics" had been everybody.
+- A stored answer is used again only while the code that checks an answer is the same. The version is made of the source of that code, and a changed comment costs one more call. An answer of the mock is never used again.
+- The mock joins with "all" and asks when there is "ya da" between two groups.
+
+**The texts**
+
+- The last day, an offer without a number and a telephone number are held against the offer. They warn and stop nothing.
+- What an SMS is charged as is counted for the people who get it, and stored with the text.
+- A first name cannot break a line.
+- There is no review while a text is being written, and a text that failed after the one that is sent is something to accept.
+
+**The sending**
+
+- Up to 113 requests of a channel had arrived within one second, at a provider that takes 100. The turns of the rate limit are given before the claim, and claims that the database holds up are answered together. A second gate right before the call lets them out one by one. The price is a third of a second in line, in which a 429 does not stop them. Measured once each, with 7,751 messages, 30% errors of the provider and PostgreSQL stopped five times for 0.4 seconds: 107 requests in the busiest second of both channels before, 87 and 89 after.
+- The README said that waiting longer than the broker allows counts as a failed delivery. It does not.
+
+**The eval**
+
+- Its report promised more than it had seen: a text that takes the offer back "said the offer as it is", a pair was right although the twin had the wrong people, and a brief that was read wrongly twice and then not at all was in no table. The lines say what was looked for, a pair needs the right people, and half a brief is named.
+- The bound next to "3 of 5" was the one for no mistake. It counts the mistakes now.
+- Briefs that are kept apart are refused in the folder of the repository, and in a run of the mock, whose report would have put them there.
+
+Not changed: one phrase that holds three demands and is mapped to one condition cannot be seen by the code; the README names it. A language, "any" and the other things that the eval does not ask for are named in `docs/eval.md`.
+
+The second AI review of the review step came while this was written, and its four points are in this change: the note of a condition is tested at 94 and 95 of 100, the 409 is tested over HTTP for each kind of difference, a customer who was deleted has left without a name and is no fault of the server, and the README says that Go's router answers in plain text for a path that is none.
+
+Broken on purpose, each once, and a test failed for that reason: 64 guards, five of them only after a test was added.
+
+The two reviewers of this change found that some of what had just been closed was still open, and that some of the new warnings said what was not true:
+
+- One phrase that is asked about stood for every made-up value, and a phrase of an offer counted as somebody who asks. One phrase stands for one value now.
+- "10.01.2027 23:59" was a telephone number and no day, "01.01-10.01" had one day, and "%20 Ocak indirimi" was the 20th of January. The days are looked for in code and first, and what is left is searched for a number to call.
+- "2 ayakkabı" was a period of two months, and "iki haftada" was none. The check goes by the words that the numbers of a brief are read with.
+- The warning about a cart named the old window after the window was changed.
+- A phrase that a person went on without was still given to the writer, when it was called an offer.
+- An audience that became everyone between the review and its approval went out without the word. The review keeps whether it was everyone, and another value is a difference.
+- A text whose row was never closed is told like one that failed.
+- With three groups joined by "ya da" the mock asked about one, and "yorum yapmayan" after a cart was a cart that was left.
+- Nothing tested that the mock is asked every time, what the version of the checks is made of, the certificates in the image and the refusal of a folder in the repository. The last two are checks of `make check` now, which looks at the Dockerfile and runs the script with a docker that does nothing.
+
+- Of two windows for the purchase next to a cart the longer one is told. The AI review found this one.
+
+Twenty-four guards of these were broken on purpose, and the two checks, and each was caught. At first some were caught for a wrong reason: the test of the version of the checks reads the files from the disk, and falls for every break in one of them. The breaks were run again without it, and one place had no test.
+
+The check of this branch failed in CI and not on the developer's machine: the test of the gate wanted eight claims at the same time, and a pool of connections has four on a machine with four processors. The test makes its pool as large as it needs now.
+
+The AI review of these fixes was cut off at the 16,000 tokens a reply may have: its first finding came whole, and of two more only half a sentence each. The other two were looked for in the code. All three failed in a test first:
+
+- "Sepetine ürün ekleyip hiç alışveriş yapmayan" was a cart that was left, although "hiç" asks for people who bought nothing at all. The three free words between the cart and the verb took it.
+- "Sepetine ürün eklemeyen ve alışveriş yapmayan" was one too, for people who have no cart. And "alışveriş yapmaya çağıralım" was somebody who had bought: every form of the verb that the mock did not know counted as "it happened". It knows two forms for yes and two for no now, and asks about any other.
+- "444 1 234", the seven digits of a company's number, was no number to call. "0 (532) - 123 45 67" was none either. " - " joins two groups only behind a bracket, because "12.500 - 15.000" is a range of prices.
+
+Eight guards of these were broken on purpose, and each was caught.
+
+That limit is 40,000 tokens since the developer merged #10 on the same day. A review of #21 had used all 16,000 for thinking and ended without a comment. Alternative: a lower effort, which would make every review think less.
+
+Three choices of 2 January about what a text says of the last day, each open to change:
+
+- **"1/2" is a day unless the words behind it say that it is a part**: "1/2 fiyatına", "fiyatın 1/3'ünü", "1/2 porsiyon". Alternative: a day only next to "son gün" or "kadar", which would lose days that are read now.
+- **A year of two digits behind slashes lies between 25 and 35.** "3/6/12 taksit" and "6/12/36 taksit" are rows, and "10/1/27" is a day. Alternative: no year of two digits at all, and "10/1/27" would be told as a day without its year.
+- **What only the text has is not told**: a year, or an hour such as "23:59". When the offer names one, the text has to have the same; an hour has to be there at all, because an offer until 18:00 is another one than an offer until the end of the day. Alternative: to tell every difference, which would warn at most texts.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -774,6 +851,8 @@ The agent ran `make check 2>&1 | grep ... && git add ... && git commit`. `make c
 
 The same shape came back two hours later in another place: four pushes in a loop, each piped into `tail`, and `&& gh pr create` behind the loop. The pushes had failed, because zsh reads `$b:r` in `"$b:refs/heads/$b"` as the variable without its extension, and the `&&` saw the exit status of `tail`. GitHub refused the pull request, since its branch was not there. Nothing went wrong that time either, and for the same reason as before: luck. The rule is about every command that depends on another one, not only about `make check`.
 
+And once more the same afternoon: a new test failed, and the commit stood behind it with `;` in the place of `&&` (`0d47df6`, on `audit-fixes-2`, not pushed at that moment). The test had the wrong letter, Ü, which the alphabet of GSM has. The merge after it fixes it.
+
 ### 2026-12-30 The mock provider was only tested one request at a time
 
 The agent wrote the provider, which answers many requests at once, and tested it with requests that came one after the other and a clock that stood still. All tests passed, twelve deliberate faults were each caught, and the stack ran. The two reviewers then found four faults that only show when requests overlap: more than the limit in one second when an earlier arrival reached the limit later, room in the limit that a repeat never gave back, a request missing from the record when its sender gave up, and a lost answer that Go's client hid by sending again on a used connection. Rule: for code that serves at the same time, at least one test has two requests overlap, and a limiter gets a case that is out of order. "Each fault I thought of is caught" says nothing about the faults nobody thought of; that is what the second reader is for.
@@ -801,3 +880,9 @@ A sentence in a comment that says what a caller gets is a claim like any other, 
 ### 2026-12-30 Two tests closed a worker's connection while the worker was still starting
 
 `make check` failed once, five steps later, in `TestTheWorkerEndsWhenItsConnectionIsClosed`, in a change that does not touch the worker. The worker opens its four queues one after the other. The test took "a message was taken" for "the worker runs", which is true as soon as the first queue is read, and closed the connection. On a busy machine that came before the last queue was open: the worker ended with an error, as it should, but with that of opening a queue. A worker made slow on purpose, 300 ms before each queue, fails the old test every time. The two tests that expect the error of a running worker now wait until all four queues are read, and what they expect is unchanged. Rule: a test that disturbs a running part waits for the whole of it to run, not for its first sign.
+
+### 2026-12-30 The agent filled the developer's disk with builds of broken code
+
+At 16:45 the disk of the developer's machine was full. Docker answered with input and output errors, also in the databases of other projects, and the machine had to be started again. At 17:53 `make check` failed twice with a PostgreSQL that crashed, and its log said "No space left on device": this time the disk inside of Docker was full. The cache of Go builds, the volume `harness-go-build`, had 26.5 GB, all of it from that day. Every guard that is broken on purpose compiles the packages again, with the race detector, and Go keeps each build for days. Hundreds of breaks had been run, several at a time.
+
+The agent had looked at the disk only after the first failure, and had then named the images it had built, without a measurement. The cache was emptied with `go clean -cache`; nothing else was deleted. A run of breaks has a cache of its own now, which is deleted with it. `make check` keeps its cache: it builds the same code again and again, and stays small.

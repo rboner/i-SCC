@@ -60,6 +60,14 @@ func TestAnAnswerIsUsedAgain(t *testing.T) {
 		}
 		ask("another "+column, same, brief, false)
 	}
+	// What is stored was checked, so it is kept with the code that checked it.
+	var stored string
+	if err := conn.QueryRow(ctx, "select schema_version from segment_versions where origin = 'model' order by id desc limit 1").Scan(&stored); err != nil || stored != campaign.SchemaVersion+"-"+audience.ChecksVersion() || len(audience.ChecksVersion()) != 12 {
+		t.Errorf("stored as %q, %v", stored, err)
+	}
+	// The stand-in costs nothing, and what it understands changes with the code.
+	ask("the stand-in", func(a *campaign.Asker) { a.As, a.Free = "mock", true }, brief, false)
+	ask("the stand-in once more", func(a *campaign.Asker) { a.As, a.Free = "mock", true }, brief, false)
 }
 
 // No lock is held while the model answers. What happened in the meantime
@@ -199,7 +207,7 @@ func TestEveryCallIsWrittenDown(t *testing.T) {
 	before := count(t, conn, "select current_segment_version_id::int from campaigns where id = $1", id)
 
 	refused := &reader{answer: llm.Answer{StopReason: llm.Refusal, Refused: "cyber"}}
-	if r, err := campaign.ReadBrief(ctx, conn, refused.asker(), id, true, now); err != nil || r.Outcome != audience.Refused || r.Refused != "cyber" || r.Version != 0 || r.Warnings == nil || r.Channels == nil || r.Phrases == nil {
+	if r, err := campaign.ReadBrief(ctx, conn, refused.asker(), id, true, now); err != nil || r.Outcome != audience.Refused || r.Refused != "cyber" || !r.Current || r.Version != 0 || r.Warnings == nil || r.Channels == nil || r.Phrases == nil {
 		t.Errorf("a refusal: %+v, %v", r, err)
 	}
 	// An answer with a mistake whose correction has it too is shown, and is

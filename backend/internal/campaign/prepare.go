@@ -66,6 +66,9 @@ type prepared struct {
 	counts     map[string]Counts
 	recipients []delivery.Recipient
 	names      []string // of the recipients, to greet with
+	// everyone is set when the audience is every customer there is: by its
+	// scope, or by a rule that leaves nobody out.
+	everyone bool
 	// complete is set when the recipients are all there. An error next to it
 	// is about them: there is nobody, or a text does not fit one of them.
 	complete bool
@@ -80,13 +83,16 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 	if err != nil {
 		return p, err
 	}
-	texts, err := p.readTexts(ctx, tx, c)
+	texts, err := p.readTexts(ctx, tx, c, asOf)
 	if err != nil {
 		return p, err
 	}
 	ids, err := segment.Audience(ctx, tx, people, asOf)
 	if err != nil {
 		return p, fmt.Errorf("work out the audience of campaign %d: %w", c.id, err)
+	}
+	if p.everyone, err = everybody(ctx, tx, p.reading.Segment, ids); err != nil {
+		return p, err
 	}
 	unfit, err := p.address(ctx, tx, c, ids, texts)
 	if err != nil {
@@ -139,7 +145,7 @@ func (p *prepared) readAudience(ctx context.Context, tx pgx.Tx, c campaignRow) (
 
 // readTexts reads the text of each channel. What a person should have seen in
 // one has to be accepted.
-func (p *prepared) readTexts(ctx context.Context, tx pgx.Tx, c campaignRow) (map[string]content.Text, error) {
+func (p *prepared) readTexts(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (map[string]content.Text, error) {
 	// In the order of the channels, so that a campaign without its texts is
 	// told the same thing every time.
 	texts := map[string]content.Text{}
@@ -166,12 +172,32 @@ func (p *prepared) readTexts(ctx context.Context, tx pgx.Tx, c campaignRow) (map
 		if !forThisRule {
 			p.items = append(p.items, Item{Kind: StaleText, Channel: channel, Text: channelName(channel) + " metni başka bir kitle ya da teklif için yazıldı."})
 		}
+		failed, err := newerFailed(ctx, tx, c.id, channel, *version, asOf)
+		if err != nil {
+			return nil, err
+		}
+		if failed {
+			p.items = append(p.items, Item{Kind: NewerFailed, Channel: channel, Text: channelName(channel) + " için istenen yeni metin kullanılamadı, bir önceki metin gönderilir."})
+		}
 		for _, w := range content.Compare(t, p.reading.Offer) {
 			p.items = append(p.items, Item{Kind: w.Code, Channel: channel, Value: w.Value, Text: channelName(channel) + ": " + w.Text})
 		}
 		texts[channel] = t
 	}
 	return texts, nil
+}
+
+// newerFailed says whether a text that was asked for after this version could not
+// be used.
+func newerFailed(ctx context.Context, tx pgx.Tx, id int64, channel string, version int64, asOf time.Time) (failed bool, err error) {
+	err = tx.QueryRow(ctx,
+		// One that was never closed has failed too, once its time is over.
+		`select exists (select 1 from content_versions where campaign_id = $1 and channel = $2 and id > $3
+		                and (status = 'failed' or status = 'generating' and created_at <= $4))`, id, channel, version, asOf.Add(-Abandoned)).Scan(&failed)
+	if err != nil {
+		return false, fmt.Errorf("look for a newer %s text of campaign %d: %w", channel, id, err)
+	}
+	return failed, nil
 }
 
 // address gives everybody who can be reached their text. unfit says that a text
@@ -241,4 +267,19 @@ func (p prepared) fingerprint(c campaignRow) string {
 		_, _ = fmt.Fprintf(h, "%s %d %q %s\n", w.Channel, w.Customer, w.Address, w.Text)
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// everybody says whether an audience is every customer. A rule can say that
+// in many ways that do not look like it, "language is tr or en" for one, and
+// a brief can talk a model into any of them. So the people are counted, and
+// the rule is not asked.
+func everybody(ctx context.Context, tx pgx.Tx, s segment.Segment, ids []int64) (bool, error) {
+	if s.Scope == segment.Everyone {
+		return true, nil
+	}
+	var customers int
+	if err := tx.QueryRow(ctx, "select count(*) from customers").Scan(&customers); err != nil {
+		return false, fmt.Errorf("count the customers: %w", err)
+	}
+	return len(ids) > 0 && len(ids) == customers, nil
 }

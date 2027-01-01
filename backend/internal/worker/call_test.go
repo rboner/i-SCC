@@ -9,6 +9,7 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
+	"github.com/rboner/i-SCC/backend/internal/sender"
 )
 
 // What the retry rule makes of each result of a call. The worker passes the
@@ -202,4 +203,25 @@ func TestThePauseIsWrittenAlthoughTheLeaseIsOver(t *testing.T) {
 	if !b.empty(broker.SendQueue(broker.SMS)) {
 		t.Error("the message is back in its queue: it was not acknowledged")
 	}
+}
+
+// nobody is a provider that must not be called.
+type nobody struct{ t *testing.T }
+
+func (n nobody) Send(context.Context, string, sender.Message) delivery.Result {
+	n.t.Error("the provider was called")
+	return delivery.Result{Kind: delivery.Accepted}
+}
+
+// The time at the gate is time of the lease: what is left is looked at behind
+// it.
+func TestTheLeaseIsLookedAtBehindTheGate(t *testing.T) {
+	gate, clock := stillLimiter(t, 20, 0)
+	gate.sleep = func(ctx context.Context, d time.Duration) error { clock.add(d); return ctx.Err() }
+	if err := gate.wait(context.Background()); err != nil { // the next caller waits 50 ms
+		t.Fatal(err)
+	}
+	w := &Worker{cfg: DefaultConfig(), send: nobody{t}, log: slog.New(slog.DiscardHandler), now: clock.now, answers: map[Answer]int64{}}
+	c := &consumer{w: w, gate: gate}
+	c.call(context.Background(), delivery.Message{DeliveryID: "a"}, delivery.Claim{LeaseUntil: clock.now().Add(w.cfg.MinLease + 20*time.Millisecond)})
 }

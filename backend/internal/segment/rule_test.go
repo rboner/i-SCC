@@ -284,7 +284,7 @@ func TestSentence(t *testing.T) {
 		Condition{ID: "c7", Type: Event, Event: Purchase, Operator: NotHappened, WithinDays: days(90), Category: "giyim"},
 		Condition{ID: "c8", Type: Event, Event: Visit, Operator: Happened, WithinDays: days(60), MinCount: count(3)},
 		Condition{ID: "c9", Type: Event, Event: CartAdd, Operator: NotHappened, WithinDays: days(5)},
-		Condition{ID: "c10", Type: Event, Event: Visit, Operator: NotHappened, WithinDays: days(5), Category: "spor"},
+		Condition{ID: "c10", Type: Event, Event: Visit, Operator: NotHappened, WithinDays: days(5)},
 		Condition{ID: "c11", Type: Event, Event: Purchase, Operator: Happened, WithinDays: days(5)},
 	))
 	if len(problems) > 0 {
@@ -302,7 +302,7 @@ func TestSentence(t *testing.T) {
 		"- son 90 günde (1 Ekim 2026 ve sonrası) giyim kategorisinde hiç satın alma yapmayanlar",
 		"- son 60 günde (31 Ekim 2026 ve sonrası) en az 3 kez ziyaret edenler",
 		"- son 5 günde (25 Aralık 2026 ve sonrası) sepete hiç ürün eklemeyenler",
-		"- son 5 günde (25 Aralık 2026 ve sonrası) spor kategorisinde hiç ziyaret etmeyenler",
+		"- son 5 günde (25 Aralık 2026 ve sonrası) hiç ziyaret etmeyenler",
 		"- son 5 günde (25 Aralık 2026 ve sonrası) en az 1 kez satın alma yapanlar",
 	}, "\n")
 	if got := Sentence(other, noon(t)); got != want {
@@ -394,6 +394,30 @@ func TestWindowStart(t *testing.T) {
 	for _, c := range cases {
 		if got := WindowStart(c.asOf, c.days); !got.Equal(c.want) {
 			t.Errorf("WindowStart(%v, %d) = %v, want %v", c.asOf, c.days, got, c.want)
+		}
+	}
+}
+
+// The window that a cart pair is told with is the longer one of two, in
+// whichever order they stand.
+func TestTheWindowOfACartPair(t *testing.T) {
+	bought := func(id string, within *int) Condition {
+		return Condition{ID: id, Type: Event, Event: Purchase, Operator: NotHappened, WithinDays: within}
+	}
+	cart := Condition{ID: "c1", Type: Event, Event: CartAdd, Operator: Happened, WithinDays: days(20)}
+	for what, c := range map[string]struct {
+		conditions []Condition
+		want       int
+	}{
+		"one":               {[]Condition{cart, bought("c2", days(7))}, 7},
+		"the longer first":  {[]Condition{cart, bought("c2", days(60)), bought("c3", days(10))}, 60},
+		"the shorter first": {[]Condition{cart, bought("c2", days(10)), bought("c3", days(60))}, 60},
+		"none is named":     {[]Condition{cart, bought("c2", nil)}, DefaultWindowDays},
+		"no cart":           {[]Condition{bought("c2", days(7))}, 0},
+		"no buying":         {[]Condition{cart}, 0},
+	} {
+		if got := CartPairDays(&Rule{Match: All, Conditions: c.conditions}); got != c.want {
+			t.Errorf("%s: %d days, want %d", what, got, c.want)
 		}
 	}
 }

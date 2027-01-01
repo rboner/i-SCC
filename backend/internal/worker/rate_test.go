@@ -1,8 +1,12 @@
 package worker
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/delivery"
@@ -102,6 +106,64 @@ func TestTheCallsOfAQueueKeepToItsRate(t *testing.T) {
 			shortest := time.Duration(messages-1) * time.Second / perSecond
 			if took := last.Sub(first); took < shortest-100*time.Millisecond || took > 5*time.Second {
 				t.Errorf("%d calls at %d a second lie %v apart from first to last, want about %v", messages, perSecond, took, shortest)
+			}
+		})
+	}
+}
+
+// The database holds up the claims for a moment and then answers them all at
+// once. The calls go out one after the other all the same.
+func TestCallsDoNotGoTogetherAfterTheDatabaseWaited(t *testing.T) {
+	const messages, perSecond = 8, 20
+	ctx := context.Background()
+	for name, kind := range kinds {
+		t.Run(name, func(t *testing.T) {
+			b := start(t)
+			ids := b.direct(kind.queue, messages)
+			cfg := quick()
+			kind.rate(&cfg, perSecond, 1000)
+			kind.handlers(&cfg, messages, 1)
+			// A connection for each claim that waits. A pool has as many as the
+			// machine has processors, and four at least, if nothing is said.
+			many := b.db.Config()
+			many.MaxConns = messages + 4
+			wide, err := pgxpool.NewWithConfig(ctx, many)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(wide.Close)
+			// Reading is allowed, and a claim is not.
+			tx, err := b.db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, "lock table deliveries in exclusive mode"); err != nil {
+				t.Fatal(err)
+			}
+			b.run(cfg, wide)
+			eventually(t, 5*time.Second, "every claim waits", func() bool {
+				var waiting int
+				if err := b.db.QueryRow(ctx, "select count(*) from pg_locks where relation = 'deliveries'::regclass and not granted").Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				return waiting == messages
+			})
+			if n := b.provider.count(); n != 0 {
+				t.Fatalf("%d calls before a claim", n)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var at []time.Time
+			for _, id := range ids {
+				b.until(id, delivery.Sent)
+				at = append(at, b.provider.got(id)[0].at)
+			}
+			slices.SortFunc(at, time.Time.Compare)
+			shortest := time.Duration(messages-1) * time.Second / perSecond
+			if took := at[len(at)-1].Sub(at[0]); took < shortest-30*time.Millisecond {
+				t.Errorf("%d calls at %d a second came within %v, want about %v", messages, perSecond, took, shortest)
 			}
 		})
 	}

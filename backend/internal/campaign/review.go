@@ -14,7 +14,6 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/content"
-	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
 // ReviewLasts is how long a review can be approved.
@@ -78,8 +77,9 @@ type Review struct {
 }
 
 // OpenReview works out what the campaign would send at this moment, and keeps
-// it for ReviewLasts. everyone has to be set when the audience is every
-// customer: no sentence of a brief stands in for that word.
+// it for ReviewLasts. It does not begin while a text is being written: what
+// it would show is about to be another one. everyone has to be set when the
+// audience is every customer: no sentence of a brief stands in for that word.
 func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Review, error) {
 	// PostgreSQL keeps a moment to the microsecond, and the approval works
 	// with the moment that it reads back.
@@ -92,11 +92,14 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 		if c.status != "draft" {
 			return ErrApproved
 		}
+		if err := noTextOnItsWay(ctx, tx, c, now); err != nil {
+			return err
+		}
 		p, err := prepare(ctx, tx, c, r.AsOf)
 		if err != nil {
 			return err
 		}
-		if p.reading.Segment.Scope == segment.Everyone && !everyone {
+		if p.everyone && !everyone {
 			return ErrEveryone
 		}
 		r.Audience, r.ToAccept, r.Channels = view(p.reading, r.AsOf), p.items, map[string]ChannelReview{}
@@ -106,6 +109,22 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 		return r.keep(ctx, tx, c, p)
 	})
 	return r, err
+}
+
+// noTextOnItsWay fails with ErrWriting while a text for a channel of the
+// campaign is being written.
+func noTextOnItsWay(ctx context.Context, tx pgx.Tx, c campaignRow, now time.Time) error {
+	var writing bool
+	if err := tx.QueryRow(ctx,
+		`select exists (select 1 from content_versions t join segment_versions s on s.id = $2
+		                where t.campaign_id = $1 and t.channel = any(s.channels) and t.status = 'generating' and t.created_at > $3)`,
+		c.id, c.segment, now.Add(-Abandoned)).Scan(&writing); err != nil {
+		return fmt.Errorf("look for a text of campaign %d that is being written: %w", c.id, err)
+	}
+	if writing {
+		return ErrWriting
+	}
+	return nil
 }
 
 // keep writes the review down, for the approval to compare with.
@@ -127,9 +146,9 @@ func (r *Review) keep(ctx context.Context, tx pgx.Tx, c campaignRow, p prepared)
 		return fmt.Errorf("encode what is to be accepted: %w", err)
 	}
 	err = tx.QueryRow(ctx,
-		`insert into reviews (campaign_id, segment_version_id, sms_content_version_id, email_content_version_id, as_of, fingerprint, recipients, counts, to_accept, expires_at, created_at)
-		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5) returning id`,
-		c.id, c.segment, c.used(p, broker.SMS), c.used(p, broker.Email), r.AsOf, p.fingerprint(c), recipients, numbers, items, r.ExpiresAt).Scan(&r.ID)
+		`insert into reviews (campaign_id, segment_version_id, sms_content_version_id, email_content_version_id, as_of, fingerprint, recipients, counts, to_accept, expires_at, everyone, created_at)
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $5) returning id`,
+		c.id, c.segment, c.used(p, broker.SMS), c.used(p, broker.Email), r.AsOf, p.fingerprint(c), recipients, numbers, items, r.ExpiresAt, p.everyone).Scan(&r.ID)
 	if err != nil {
 		return fmt.Errorf("write the review of campaign %d: %w", c.id, err)
 	}

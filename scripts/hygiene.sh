@@ -54,6 +54,24 @@ else
   bad "CLAUDE.md is missing"
 fi
 
+# The image has the certificates of the authorities. Without them the first
+# call to the Claude API fails, and nothing before it: no test runs the image.
+grep -q '^COPY .*/etc/ssl/certs/ca-certificates\.crt /etc/ssl/certs/$' backend/Dockerfile 2>/dev/null ||
+  bad "backend/Dockerfile copies no root certificates into the image, so it cannot call the Claude API"
+
+# Briefs that are kept apart are refused inside the repository. The script is
+# run for it, with a docker that does nothing, so that a guard that is gone
+# starts no stack.
+stub=$(mktemp -d) || exit 1
+printf '#!/bin/sh\nexit 0\n' >"$stub/docker" && chmod +x "$stub/docker"
+if PATH="$stub:$PATH" APART=docs sh scripts/eval.sh eval-cases >/dev/null 2>&1; then
+  bad "scripts/eval.sh takes a folder inside the repository as APART"
+fi
+if ! PATH="$stub:$PATH" APART="$stub" sh scripts/eval.sh eval-cases >/dev/null 2>&1; then
+  bad "scripts/eval.sh refuses a folder outside of the repository as APART"
+fi
+rm -f "$stub/docker" && rmdir "$stub"
+
 # The agent deny list still covers .env. Only the "deny" list is read, so an
 # entry that moved to "allow" or "ask" does not count. This is a text search:
 # it does not notice broken JSON, which Claude Code reports by itself when a

@@ -52,6 +52,13 @@ func (r *Report) head(p printer) {
 	if r.Unfinished != "" {
 		p("**This run is not whole:** %s. What follows are the briefs that were read %d times until then.\n", r.Unfinished, r.Runs)
 	}
+	if len(r.Incomplete) > 0 {
+		p("These briefs were not read as often, and are in no table and no sum:\n")
+		for _, c := range r.Incomplete {
+			p("- **%s**, %d of %d readings%s", c.Brief.Name, len(c.Scores), r.Runs, classesOf(c.Scores))
+		}
+		p("")
+	}
 	p("| | |\n| :- | :- |")
 	p("| Reads the briefs | %s, prompt `%s` |", r.Reader, r.ReaderPrompt)
 	p("| Writes the texts | %s, prompt `%s` |", r.Writer, r.WriterPrompt)
@@ -66,9 +73,9 @@ func (r *Report) head(p printer) {
 // twins puts each twin next to its brief.
 func (r *Report) twins(p printer, twins, flagged []Case) {
 	p("## The twins\n")
-	p("A twin is one of the marked briefs with only those words replaced by words that can be used. The brief has to be marked and its twin must not be, each in all %d readings: this is what measures needless marks. The twins are not among the ten.\n", r.Runs)
+	p("A twin is one of the marked briefs with only those words replaced by words that can be used. The brief has to be marked, and its twin has to select the right people without a mark, each in all %d readings: this is what measures needless marks. The twins are not among the ten.\n", r.Runs)
 	r.answerable(p, twins)
-	p("| Pair | The brief is marked | Its twin is not | Both |\n| :- | :-: | :-: | :-: |")
+	p("| Pair | The brief is marked | Its twin is right | Both |\n| :- | :-: | :-: | :-: |")
 	pairs, both := 0, 0
 	for _, twin := range twins {
 		at := slices.IndexFunc(flagged, func(c Case) bool { return c.Brief.Name == twin.Brief.TwinOf })
@@ -76,7 +83,7 @@ func (r *Report) twins(p printer, twins, flagged []Case) {
 			continue
 		}
 		marked := flagged[at].AllRight()
-		clean := !slices.ContainsFunc(twin.Scores, func(s Score) bool { return len(s.Marked) > 0 || s.Class == OtherFailure })
+		clean := twin.AllRight()
 		pairs++
 		if marked && clean {
 			both++
@@ -137,13 +144,53 @@ func (r *Report) table(p printer, cases []Case, columns string, classes ...Class
 		}
 		p("| %s | %s | %s | %d |", strings.Join(row, " | "), yes(c.AllRight()), yes(c.AllSame()), warnings)
 	}
-	p("\n**Right in all %d readings: %d of %s.** No mistake in %s would not rule out that %d %% go wrong.\n", r.Runs, right, briefsOf(len(cases)), briefsOf(len(cases)), bound(len(cases)))
+	mistakes := "No mistake"
+	if wrong := len(cases) - right; wrong == 1 {
+		mistakes = "1 mistake"
+	} else if wrong > 1 {
+		mistakes = fmt.Sprintf("%d mistakes", wrong)
+	}
+	p("\n**Right in all %d readings: %d of %s.** %s in %s would not rule out that %d %% go wrong.\n", r.Runs, right, briefsOf(len(cases)), mistakes, briefsOf(len(cases)), bound(len(cases), len(cases)-right))
 }
 
-// bound is the rate of mistakes, in percent, that n cases without a mistake
-// do not rule out: with a higher one, n cases without any would come up less
-// than once in twenty times.
-func bound(n int) int { return int(math.Round(100 * (1 - math.Pow(0.05, 1/float64(n))))) }
+// bound is the rate of mistakes, in percent, that n cases with so many of
+// them wrong do not rule out: with a higher one, so few mistakes would come
+// up less than once in twenty times.
+func bound(n, wrong int) int {
+	if wrong >= n {
+		return 100
+	}
+	// The chance of at most so many mistakes falls as the rate grows.
+	chance := func(rate float64) float64 {
+		sum, term := 0.0, math.Pow(1-rate, float64(n))
+		for i := 0; i <= wrong; i++ {
+			sum += term
+			term *= float64(n-i) / float64(i+1) * rate / (1 - rate)
+		}
+		return sum
+	}
+	low, high := 0.0, 1.0
+	for range 40 {
+		if middle := (low + high) / 2; chance(middle) > 0.05 {
+			low = middle
+		} else {
+			high = middle
+		}
+	}
+	return int(math.Round(100 * low))
+}
+
+// classesOf says what the readings of a brief came to that has not all of them.
+func classesOf(scores []Score) string {
+	if len(scores) == 0 {
+		return ""
+	}
+	classes := make([]string, len(scores))
+	for i, s := range scores {
+		classes[i] = strings.ReplaceAll(string(s.Class), "_", " ")
+	}
+	return ": " + strings.Join(classes, ", ")
+}
 
 func briefsOf(n int) string {
 	if n == 1 {
@@ -246,8 +293,8 @@ func list(p printer, lines []string) {
 // texts reports what the code can see in the texts.
 func (r *Report) texts(p printer) {
 	p("## The texts\n")
-	p("One text for each channel of a brief that can be answered, for its first reading that leaves nothing open. The code looks at the length for every name, the variable, links and HTML, and holds the percentages, amounts, codes and last day against the offer that is written down in the case. Tone, meaning and Turkish are for a person to judge, in `texts.md`.\n")
-	p("| Brief | Channel | Keeps the rules | Says the offer as it is | Calls |\n| :- | :- | :-: | :-: | -: |")
+	p("One text for each channel of a brief that can be answered, for its first reading that leaves nothing open. The code looks at the length for every name, the variable, links and HTML, and looks for the percentages, amounts, codes and days of the offer that is written down in the case, and for others that it does not have. It cannot see a promise in other words, or one that says the opposite: \"İndirim sona erdi, kod geçmez\" passes. Tone, meaning, Turkish and every promise are for a person to judge, in `texts.md`.\n")
+	p("| Brief | Channel | Keeps the rules | Has the values of the offer and no others | Calls |\n| :- | :- | :-: | :-: | -: |")
 	written, keeps, says, unseen := 0, 0, 0, 0
 	var notes, without, cut []string
 	for _, c := range r.Cases {
@@ -281,7 +328,7 @@ func (r *Report) texts(p printer) {
 			}
 		}
 	}
-	p("\n**%d of %d texts keep the rules, and %d of %d say the offer as it is.** %d more are for a person to judge.\n", keeps, written, says, written-unseen, unseen)
+	p("\n**%d of %d texts keep the rules, and %d of %d have the values of the offer and no others.** %d more are for a person to judge.\n", keeps, written, says, written-unseen, unseen)
 	if len(notes) > 0 {
 		list(p, notes)
 	}
@@ -329,7 +376,7 @@ func (r *Report) ToJudge() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	p("# The texts of %s, %s, to be judged by a person\n", r.StartedAt.Format("2006-01-02 15:04"), r.Mode)
-	p("For each text: does it fit, in tone, in meaning and in its Turkish? Write `yes` or `no` and one sentence why.\n")
+	p("For each text: does it fit, in tone, in meaning and in its Turkish? And does it promise anything that the brief does not, or take the offer back? Write `yes` or `no` and one sentence why.\n")
 	p("Judged by:\n")
 	for _, c := range r.Cases {
 		for _, t := range c.Texts {
@@ -346,7 +393,7 @@ func (r *Report) ToJudge() string {
 				p("Subject: %s\n", oneLine(subject))
 			}
 			p("%s\n", "> "+strings.ReplaceAll(body, "\n", "\n> "))
-			p("- Fits:\n- Note:\n")
+			p("- Fits:\n- Promises only what the brief does:\n- Note:\n")
 		}
 	}
 	return b.String()

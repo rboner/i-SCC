@@ -19,6 +19,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/catalog"
 	"github.com/rboner/i-SCC/backend/internal/content"
+	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/metrics"
 	"github.com/rboner/i-SCC/backend/internal/segment"
 )
@@ -429,6 +430,7 @@ func (s *Server) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *campaign.Invalid
 	var noAnswer *campaign.NoAnswer
+	var status *llm.StatusError
 	var changed *campaign.Changed
 	conflict := func(code string) {
 		refuse(w, http.StatusConflict, code, err.Error())
@@ -439,7 +441,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &changed):
 		answer(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed", "changed": map[string]any{
-			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited}})
+			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited, "everyone": changed.Everyone}})
 	case errors.As(err, &invalid):
 		answer(w, http.StatusUnprocessableEntity, map[string]any{"error": "the request cannot be taken as it is", "code": "invalid", "problems": invalid.Problems})
 	case errors.Is(err, campaign.ErrNotFound):
@@ -463,6 +465,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		// under way was given up. That is no fault, and nobody reads the answer.
 		s.log.Info("a request was given up", "method", r.Method, "path", r.URL.Path, "error", r.Context().Err())
 		refuse(w, http.StatusServiceUnavailable, "given_up", "the request was given up")
+	case errors.As(err, &noAnswer) && errors.As(err, &status) && (status.Status == http.StatusUnauthorized || status.Status == http.StatusForbidden):
+		s.log.Error("Claude does not take the key", "method", r.Method, "path", r.URL.Path, "error", err)
+		refuse(w, http.StatusBadGateway, "key_refused", "Claude does not take the key of this server; to try again does not help")
 	case errors.As(err, &noAnswer):
 		s.log.Error("Claude did not answer", "method", r.Method, "path", r.URL.Path, "error", err)
 		refuse(w, http.StatusBadGateway, "no_answer", "Claude did not answer; try again in a moment")

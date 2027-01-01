@@ -282,8 +282,9 @@ func TestALateTextDoesNotChangeAnApprovedCampaign(t *testing.T) {
 	conn := open(t)
 	id := ready(t, conn)
 	before := look(t, conn, id, now).Texts[broker.SMS].Current
+	r := review(t, conn, id)
 	w := start(t, conn, id, broker.SMS)
-	if _, err := approve(ctx, conn, id, false, now); err != nil {
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); err != nil {
 		t.Fatal(err)
 	}
 	if written, err := w.Finish(ctx, conn, author(writing(t, map[string]string{"body": "geç kalan metin"})), quietly); err != nil || written.Current {

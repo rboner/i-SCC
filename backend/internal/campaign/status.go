@@ -62,7 +62,7 @@ func Read(ctx context.Context, db Reader, id int64, now time.Time) (Status, erro
 		                              where d.campaign_id = c.id group by d.channel, d.state) by_state
 		                        group by by_state.channel) by_channel), '{}'),
 		        (select jsonb_agg(jsonb_build_object('channel', t.channel, 'version', t.id, 'status', t.status, 'origin', t.origin,
-		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems, 'stale', t.stale) order by t.status = 'generating', t.id)
+		                    'subject', coalesce(t.subject, ''), 'body', coalesce(t.body, ''), 'made_at', t.created_at, 'current', t.current, 'problems', t.problems, 'stale', t.stale, 'parts', coalesce(t.parts, 0)) order by t.status = 'generating', t.id)
 		         from (select v.*, coalesce(v.id in (c.current_sms_content_version_id, c.current_email_content_version_id), false) as current,
 		                      not coalesce(w.rule = s.rule and w.offer = s.offer, false) as stale,
 		                      row_number() over (partition by v.channel order by v.id desc) as age

@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/rboner/i-SCC/backend/internal/delivery"
-	"github.com/rboner/i-SCC/backend/internal/segment"
 )
 
 // Approval is what an approval did.
@@ -78,6 +77,7 @@ type opened struct {
 	asOf, expires time.Time
 	fingerprint   string
 	versions      campaignRow
+	everyone      bool
 	// As they are stored, and after decode.
 	storedRecipients, storedItems []byte
 	recipients                    []who
@@ -87,9 +87,9 @@ type opened struct {
 func newestReview(ctx context.Context, tx pgx.Tx, campaign int64) (opened, error) {
 	var o opened
 	err := tx.QueryRow(ctx,
-		`select id, as_of, expires_at, fingerprint, recipients, to_accept, segment_version_id, sms_content_version_id, email_content_version_id
+		`select id, as_of, expires_at, fingerprint, recipients, to_accept, segment_version_id, sms_content_version_id, email_content_version_id, everyone
 		 from reviews where campaign_id = $1 order by id desc limit 1`, campaign).
-		Scan(&o.id, &o.asOf, &o.expires, &o.fingerprint, &o.storedRecipients, &o.storedItems, &o.versions.segment, &o.versions.sms, &o.versions.email)
+		Scan(&o.id, &o.asOf, &o.expires, &o.fingerprint, &o.storedRecipients, &o.storedItems, &o.versions.segment, &o.versions.sms, &o.versions.email, &o.everyone)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return o, ErrReviewOver
@@ -117,8 +117,8 @@ func stillAsShown(ctx context.Context, tx pgx.Tx, c campaignRow, o opened) (prep
 	}
 	// Nobody is left, or a text has become too long for somebody. That is
 	// a difference like any other one, and is told like one.
-	if err != nil || p.fingerprint(c) != o.fingerprint {
-		return p, changed(ctx, tx, o.recipients, p.who(), edited)
+	if err != nil || p.fingerprint(c) != o.fingerprint || p.everyone != o.everyone {
+		return p, changed(ctx, tx, o.recipients, p.who(), edited, p.everyone != o.everyone)
 	}
 	return p, nil
 }
@@ -126,7 +126,7 @@ func stillAsShown(ctx context.Context, tx pgx.Tx, c campaignRow, o opened) (prep
 // acknowledge writes down what was accepted with the approval.
 func (o opened) acknowledge(ctx context.Context, tx pgx.Tx, p prepared, now time.Time) error {
 	accepted := o.toAccept
-	if p.reading.Segment.Scope == segment.Everyone {
+	if p.everyone {
 		accepted = append([]Item{{Kind: "everyone", Text: "Kampanya bütün müşterilere gider."}}, accepted...)
 	}
 	encoded, err := json.Marshal(accepted)
@@ -172,6 +172,9 @@ type Changed struct {
 	Texts int
 	// Edited says that somebody changed the audience, the offer or a text.
 	Edited bool
+	// Everyone says that the audience is every customer now and was not, or
+	// was and is not any more.
+	Everyone bool
 }
 
 func (e *Changed) Error() string {
@@ -189,8 +192,8 @@ type Person struct {
 const namesInAnError = 20
 
 // changed says how two lists of recipients differ.
-func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) error {
-	out := &Changed{Edited: edited}
+func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited, everyone bool) error {
+	out := &Changed{Edited: edited, Everyone: everyone}
 	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
 	was, is := map[string]who{}, map[string]who{}
 	texts := map[int64]bool{}
@@ -231,3 +234,7 @@ func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited bool) err
 	}
 	return out
 }
+
+// NewerFailed is the kind of an item about a channel whose text was asked for
+// anew and did not come out right, so that the one before it is sent.
+const NewerFailed = "newer_text_failed"

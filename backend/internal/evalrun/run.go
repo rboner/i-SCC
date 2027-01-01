@@ -267,7 +267,7 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 	if b.Offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: b.Offer.Discount})) == 0 {
 		t.ToFind = strings.TrimSpace(b.Offer.Discount) // as the comparison does
 	}
-	says := map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say "}
+	says := map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say ", content.PhoneInIt: "has the telephone number "}
 	for _, o := range content.Compare(w.Text, audience.Offer(b.Offer)) {
 		if o.Code != content.OfferLeft || o.Value != t.ToFind {
 			t.Offer = append(t.Offer, says[o.Code]+o.Value)
@@ -292,6 +292,8 @@ func (r *run) finish(all []Case) (*Report, error) {
 		// A brief that was not read as often as the others is not scored.
 		if len(c.Scores) == r.cfg.Runs {
 			report.Cases = append(report.Cases, c)
+		} else {
+			report.Incomplete = append(report.Incomplete, c)
 		}
 	}
 	return report, nil

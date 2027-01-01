@@ -68,7 +68,7 @@ func TestAReviewAndItsApproval(t *testing.T) {
 		refused := b.expect(what, "POST", "/api/campaigns/1/approve", body, http.StatusConflict)
 		changed, _ := refused["changed"].(map[string]any)
 		joined, _ := changed["joined"].([]any)
-		if got := fmt.Sprintf("%v left, %v joined, %d by name, %v texts, edited %v", changed["left_count"], changed["joined_count"], len(joined), changed["texts"], changed["edited"]); got != want {
+		if got := fmt.Sprintf("%v left, %v joined, %d by name, %v texts, edited %v", changed["left_count"], changed["joined_count"], len(joined), changed["texts"], changed["edited"]); got != want || changed["everyone"] != false {
 			t.Errorf("%s: %s, want %s", what, got, want)
 		}
 	}

@@ -46,7 +46,28 @@ func readBrief(brief string) string {
 	r.channelsAndTone()
 	r.unknown()
 	slices.SortFunc(r.all, func(a, b found) int { return a.from - b.from })
+	r.askAboutOr()
 	return r.answer()
+}
+
+// askAboutOr: the mock joins its conditions with "all". Two of them with an
+// "or" between them mean more people than that, so the second one is asked
+// about.
+func (r *reading) askAboutOr() {
+	has := make([]bool, len(r.all))
+	for i, f := range r.all {
+		has[i] = len(f.conditions) > 0
+	}
+	last := -1 // the phrase before it that has a condition; an offer can stand between the two
+	for i := range r.all {
+		if !has[i] {
+			continue
+		}
+		if last >= 0 && orWords.MatchString(r.brief[r.all[last].to:r.all[i].from]) {
+			r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
+		}
+		last = i
+	}
 }
 
 // add takes every place of a pattern that no earlier pattern took.
@@ -84,6 +105,9 @@ func (r *reading) audience() {
 	r.add(cartWords, func(m []string) (found, bool) {
 		if categoryWords.MatchString(m[0]) {
 			return found{role: "audience", verdict: "unsupported", note: "Terk edilmiş sepet için kategori seçilemiyor."}, true
+		}
+		if noCart.MatchString(m[3]) {
+			return found{role: "audience", verdict: "unclear", note: "Mock bunu terk edilmiş sepet olarak okuyamıyor."}, true
 		}
 		return condition(segment.Condition{Type: segment.CartAbandoned, WithinDays: days(m[1], m[2])})
 	})
@@ -162,6 +186,9 @@ func listed(field string, name *regexp.Regexp) meaning {
 		if excludes.MatchString(m[0]) {
 			c.Operator = segment.NotIn
 		}
+		if twiceNo.MatchString(m[0]) {
+			return unclear("Mock iki olumsuz ifadeyi birlikte okuyamıyor.") // "gold olmayanlar hariç" are the gold ones
+		}
 		for _, n := range name.FindAllString(m[0], -1) {
 			if value, ok := catalog.Resolve(field, n); ok && !slices.Contains(c.Values, value) {
 				c.Values = append(c.Values, value)
@@ -191,7 +218,7 @@ func (r *reading) offer() {
 	}
 	r.add(codeWords, func(m []string) (found, bool) { return keep(&r.code, m[1]) })
 	r.add(endWords, func(m []string) (found, bool) { return keep(&r.ends, m[1]) })
-	r.add(offerWords, func(m []string) (found, bool) { return keep(&r.discount, m[0]) })
+	r.add(offerWords, func(m []string) (found, bool) { return keep(&r.discount, m[1]) })
 }
 
 func (r *reading) channelsAndTone() {

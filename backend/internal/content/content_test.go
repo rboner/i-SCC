@@ -199,6 +199,133 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+// The last day, an offer without a number, and a number to call.
+func TestCompareWhatHasNoValue(t *testing.T) {
+	until, free, sunday := audience.Offer{Ends: "10 Ocak"}, audience.Offer{Discount: "ücretsiz kargo"}, audience.Offer{Ends: "pazar günü"}
+	for _, c := range []struct {
+		text  string
+		offer audience.Offer
+		want  []string
+	}{
+		{"Son gün 10 Ocak.", until, nil},
+		{"10 OCAK'a kadar", until, nil},
+		{"10.01.2027 gününe kadar", until, nil},
+		{"10/1 son gün", until, nil},
+		{"Son gün 20 Ocak.", until, []string{NotOffered + " 20 Ocak", OfferLeft + " 10 Ocak"}},
+		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 10 Ocak"}},
+		{"1.500 TL ve 3.5 puan", audience.Offer{Discount: "1.500 TL"}, nil},
+		{"3 Ağustos'ta görüşelim", audience.Offer{}, []string{NotOffered + " 3 Ağustos"}},
+		{"Ücretsiz kargoyla gelir", free, nil},
+		{"Kapınıza gelir", free, []string{OfferLeft + " ücretsiz kargo"}},
+		{"Pazar gününe kadar", sunday, nil},
+		{"Pazartesi gününe kadar", sunday, []string{OfferLeft + " pazar günü"}},
+		{"Bizi arayın: 0850 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"+90 (532) 111-22-33 ya da 05321112233", audience.Offer{}, []string{PhoneInIt + " +90 (532) 111-22-33", PhoneInIt + " 05321112233"}},
+		{"Kodunuz 12345678", audience.Offer{}, nil},
+		{"Son gün 10.01.2027 23:59", until, nil},
+		{"01.01.2027-10.01.2027 arası", until, []string{NotOffered + " 1 Ocak"}},
+		{"01.01-10.01 arası", until, []string{NotOffered + " 1 Ocak"}},
+		{"1/1-10/1 arası", until, []string{NotOffered + " 1 Ocak"}},
+		{"%20 Ocak indirimi", audience.Offer{Discount: "%20 indirim"}, nil},
+		{"7/24 ve 24/7 destek", audience.Offer{}, nil},
+		{"Sürüm 10.0123 çıktı", audience.Offer{}, nil},
+		{"KIS20 10.01.2027'ye kadar", audience.Offer{Code: "KIS20", Ends: "10 Ocak"}, nil},
+		{"KIS20 0850 123 45 67", audience.Offer{Code: "KIS20"}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"Bizi arayın: 444 1 234", audience.Offer{}, []string{PhoneInIt + " 444 1 234"}},
+		{"Soru için 4440500 ya da 444 05 00.", audience.Offer{}, []string{PhoneInIt + " 4440500", PhoneInIt + " 444 05 00"}},
+		{"0 (532) - 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0 (532) - 123 45 67"}},
+		{"12.500 - 15.000 beden, 444.500 adet, 14440500 parça", audience.Offer{}, nil},
+		{"31 Aralığa kadar", audience.Offer{Ends: "31 Aralık"}, nil},
+		// A part of something is no day, and a row of sizes no number to call.
+		{"İkinci ürün 1/2 fiyatına", audience.Offer{}, nil},
+		{"Fiyatın 1/2'si bizden, 3/4 oranında", audience.Offer{}, nil},
+		{"1/2 porsiyon, 1/2 litre, 1/2 lt, 1/2 kg, 1/2 kilo, 1/2 bedeline, 1/2 ücretine, 1/2 tutarında", audience.Offer{}, nil},
+		{"fiyatın 1/2'sini, 1/3'üne, 1/4'ünü ödeyin", audience.Offer{}, nil},
+		{"3/6/9/12 taksit", audience.Offer{}, nil},
+		{"3/6/12 taksit, 6/12/24 taksit, 6/12/36 taksit", audience.Offer{}, nil},
+		{"10/1/27'ye kadar", until, nil},
+		{"Son gün 1/2.", audience.Offer{Ends: "1 Şubat"}, nil},
+		{"Son gün 10/1 fiyatına", until, nil},
+		{"1/2'ye kadar", audience.Offer{}, []string{NotOffered + " 1 Şubat"}},
+		{"Son gün 5/12 fiyatlar artıyor", audience.Offer{Ends: "5 Aralık"}, nil},
+		{"Son gün 5/12 ücretsiz kargo", audience.Offer{Discount: "ücretsiz kargo", Ends: "5 Aralık"}, nil},
+		{"4 ocaklı set", audience.Offer{}, nil},
+		{"10 Ocakta bitiyor", until, nil},
+		{"36 38 40 42 44 beden", audience.Offer{}, nil},
+		{"36-38-40-42-44 numaralar", audience.Offer{}, nil},
+		{"104-110-116-122 beden", audience.Offer{}, nil},
+		{"212 345 67 89", audience.Offer{}, []string{PhoneInIt + " 212 345 67 89"}},
+		{"+36 38 40 42 44", audience.Offer{}, []string{PhoneInIt + " +36 38 40 42 44"}},
+		{"10.500-15.000 adet stok", audience.Offer{}, nil},
+		// The year and the hour of the last day, when the offer names them.
+		{"Son gün 10 Ocak 2026.", audience.Offer{Ends: "10 Ocak 2027"}, []string{OfferLeft + " 10 Ocak 2027"}},
+		{"Son gün 10.01.2026", audience.Offer{Ends: "10 Ocak 2027"}, []string{OfferLeft + " 10 Ocak 2027"}},
+		{"10 Ocak 2028'e kadar", audience.Offer{Ends: "10.01.27"}, []string{OfferLeft + " 10 Ocak 2027"}},
+		{"Son gün 10 Ocak.", audience.Offer{Ends: "10 Ocak 2027"}, nil},
+		{"10.01.27'ye kadar", audience.Offer{Ends: "10 Ocak 2027"}, nil},
+		{"Son gün 10 Ocak 2027.", until, nil},
+		{"10 Ocak 2026 ile 10 Ocak 2027 arası", audience.Offer{Ends: "10 Ocak 2027"}, nil},
+		{"10 Ocak saat 23:59", audience.Offer{Ends: "10 Ocak saat 18:00"}, []string{OfferLeft + " 18:00"}},
+		{"Son gün 10 Ocak", audience.Offer{Ends: "10 Ocak saat 18:00"}, []string{OfferLeft + " 18:00"}},
+		{"10 Ocak saat 09.00'a kadar", audience.Offer{Ends: "10 Ocak 9:00"}, nil},
+		{"Son gün 10 Ocak", audience.Offer{Ends: "10 Ocak'a kadar"}, nil},
+		{"Son gün 10 Ocak/18:00", until, nil},
+		{"31.12.2026/23:59'a kadar", audience.Offer{Ends: "31 Aralık"}, nil},
+		{"10 Ocak 0:00'a kadar", audience.Offer{Ends: "10 Ocak 00:00"}, nil},
+		{"10 Ocak 00:00", audience.Offer{Ends: "10 Ocak 0:00"}, nil},
+		{"10 Ocak 23:59'a kadar", audience.Offer{Ends: "10 Ocak saat 18'e kadar"}, []string{OfferLeft + " 18:00"}},
+		{"10 Ocak 00:30'a kadar", audience.Offer{Ends: "10 Ocak 0:30"}, nil},
+		{"10 Ocak saat 18'e kadar", audience.Offer{Ends: "10 Ocak 18:00"}, nil},
+		{"10 Ocak, saat 18.", audience.Offer{Ends: "10 Ocak 18:00"}, nil},
+		{"10 Ocak saat 18.30'a kadar", audience.Offer{Ends: "10 Ocak saat 18"}, []string{OfferLeft + " 18:00"}},
+		// A number to call right behind them takes no year and no hour away.
+		{"Son gün 10 Ocak 2026. 0850 123 45 67", audience.Offer{Ends: "10 Ocak 2027"}, []string{PhoneInIt + " 0850 123 45 67", OfferLeft + " 10 Ocak 2027"}},
+		{"Son gün 10 Ocak 2026 0850 123 45 67", audience.Offer{Ends: "10 Ocak 2027"}, []string{PhoneInIt + " 2026 0850 123 45 67", OfferLeft + " 10 Ocak 2027"}},
+		{"Son gün 10 Ocak 18:00. 0850 123 45 67", audience.Offer{Ends: "10 Ocak 18:00"}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"Son gün 10 Ocak 18:00 0850 123 45 67", audience.Offer{Ends: "10 Ocak 18:00"}, []string{PhoneInIt + " 00 0850 123 45 67"}},
+		{"36 38 40 42 44. 3 gün kaldı", audience.Offer{}, nil},
+		{"Tel (0850).123.45.67", audience.Offer{}, []string{PhoneInIt + " (0850).123.45.67"}},
+		{"10 KASIM'da", audience.Offer{Ends: "10 kasım"}, nil},
+	} {
+		var got []string
+		for _, w := range Compare(sms(c.text), c.offer) {
+			got = append(got, w.Code+" "+w.Value)
+			if !strings.Contains(w.Text, w.Value) {
+				t.Errorf("%q: the words %q do not name %q", c.text, w.Text, w.Value)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q: %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
+// A name is data of a customer, and no part of a text that was checked.
+func TestANameBreaksNoLine(t *testing.T) {
+	name := "Eve\r\nBcc: x@example.com\u2028\t son"
+	subject, body := Render(mail("{{first_name}}, size özel", "Merhaba {{first_name}}"), name)
+	if subject != "Eve Bcc: x@example.com son, size özel" || !strings.HasPrefix(body, "Merhaba Eve Bcc: x@example.com son\n") {
+		t.Errorf("%q, %q", subject, body)
+	}
+	if got := Longest([]string{name}); got != len([]rune("Eve Bcc: x@example.com son")) {
+		t.Errorf("the name is counted with %d letters", got)
+	}
+}
+
+// An SMS is charged by who gets it: one letter outside of the alphabet of GSM
+// in a name halves the room.
+func TestMostParts(t *testing.T) {
+	text := sms(strings.Repeat("a", 100) + " " + FirstName)
+	for _, c := range []struct {
+		names []string
+		want  int
+	}{{[]string{"Can"}, 1}, {[]string{"Can", "Şükrü", "Ali"}, 2}, {[]string{"Can", ""}, 3}, {nil, 3}} {
+		if got := MostParts(text, c.names); got != c.want {
+			t.Errorf("for %q: %d parts, want %d", c.names, got, c.want)
+		}
+	}
+}
+
 // The last day of an offer, and one without a number, are looked for by their
 // words. An amount is none of another one, and a code is found as it is written.
 func TestCompareTheRestOfTheOffer(t *testing.T) {
@@ -211,7 +338,7 @@ func TestCompareTheRestOfTheOffer(t *testing.T) {
 		{"Son gün 31 Aralık.", until, nil},
 		{"31 ARALIK'a kadar", until, nil},
 		{"31 aralığa kadar", until, nil},
-		{"Son gün 15 Ocak.", until, []string{OfferLeft + " 31 Aralık"}},
+		{"Son gün 15 Ocak.", until, []string{NotOffered + " 15 Ocak", OfferLeft + " 31 Aralık"}},
 		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 31 Aralık"}},
 		{"Pazartesi gününe kadar", audience.Offer{Ends: "pazar günü"}, []string{OfferLeft + " pazar günü"}},
 		{"Ücretsiz kargoyla gelir", free, nil},

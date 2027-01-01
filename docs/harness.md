@@ -24,7 +24,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 | `scripts/check-frontend.sh` | `npm ci` and the frontend's own four check scripts from a pinned Node image. |
 | `scripts/eval.sh` | Measures the model, or only checks its cases: `make eval`, `make eval-cases`. In no check, because a real run costs money. |
 | `scripts/secret-scan.sh` | One pinned secret scanner for the hook and `make check`. It fails when the scan did not happen. |
-| `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool, every compose image and every base image of a Dockerfile. |
+| `scripts/hygiene.sh` | Rules that need no toolchain: no tracked secret files, names only in `.env.example`, a short `CLAUDE.md`, read-only reviewer agents, an installed hook, a recorded pin for every tool, every compose image and every base image of a Dockerfile, the root certificates in the image, and the refusal of briefs inside the repository by `scripts/eval.sh`. |
 | `.claude/settings.json` | Denies agents the secret files and the usual destructive commands. It has no rule for `git push`: `CLAUDE.md` says what an agent may push. |
 | `.claude/agents/` | Three reviewers whose only tools are Read, Grep and Glob. |
 | `.claude/skills/review-change/` | How the working session hands a change to the reviewers. |
@@ -45,7 +45,7 @@ They were prepared on 2026-12-23, before the case started, in the commits up to 
 - The check scripts have no tests in this tree. They were tested before the cut, and the tests are at the tag.
 - Nothing forces a review to happen, and a reviewer is an agent. The developer reading the diff is the check that counts.
 - The AI review in CI is advice, not a gate. It is one request to the Claude API without tools: the model gets the review contract, the title and the description of the pull request, and the diff, and the job posts its reply as a comment. The model cannot open a file, run a command or post by itself. There is no stored key: the job exchanges GitHub's identity token for a short-lived access token. The comments of a pull request are not sent, because on a public repository anyone can write one, and forks and drafts are skipped. What is left: the reply is posted unchanged, so text in a diff can still try to shape the comment; and the reviewer sees only the diff, not the code around it.
-- One run of the AI review is capped by its time limit of 10 minutes, by the 16,000 tokens the reply may have and by the 600,000 bytes of diff that are sent; that caps a run, not a month. A monthly limit is set in the Claude Console for an organisation or a workspace. The service account of the job belongs in a workspace of its own with a low limit, so that the job costs at most that.
+- One run of the AI review is capped by its time limit of 10 minutes, by the 40,000 tokens the reply may have and by the 600,000 bytes of diff that are sent; that caps a run, not a month. A monthly limit is set in the Claude Console for an organisation or a workspace. The service account of the job belongs in a workspace of its own with a low limit, so that the job costs at most that.
 
 ## Not run yet
 

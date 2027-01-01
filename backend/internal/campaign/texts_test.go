@@ -184,3 +184,29 @@ func TestATextForEveryone(t *testing.T) {
 		t.Errorf("%+v, %v", written, err)
 	}
 }
+
+// An SMS costs what the longest one of its recipients costs, and that is said
+// of a text of the model and of a person, also when it is read later.
+func TestWhatAnSMSIsChargedAs(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := withAudience(t, conn)
+	if _, err := conn.Exec(ctx, "update customers set first_name = $1 where id = 4", strings.Repeat("ş", 30)); err != nil {
+		t.Fatal(err)
+	}
+	// 130 letters with the neutral name are two parts, and 142 are three.
+	body := strings.Repeat("a", 87) + " " + content.FirstName
+	written, err := start(t, conn, id, broker.SMS).Finish(ctx, conn, author(writing(t, map[string]string{"body": body})), quietly)
+	if err != nil || !written.Current || written.Parts != 3 {
+		t.Errorf("of the model: %+v, %v", written, err)
+	}
+	if got := look(t, conn, id, now).Texts[broker.SMS].Current; got == nil || got.Parts != 3 {
+		t.Errorf("of the model, read later: %+v", got)
+	}
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", body, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := look(t, conn, id, now).Texts[broker.SMS].Current; got == nil || got.Origin != "human" || got.Parts != 3 {
+		t.Errorf("of a person: %+v", got)
+	}
+}

@@ -26,16 +26,16 @@ Runs with Claude are committed, good or bad. Runs of the mock are ignored by git
 Ten briefs and four twins, in `backend/internal/eval/briefs`, against 25 customers in `customers.json`. Each brief is read three times, past the stored answers of the application.
 
 - A brief that can be answered is right when the rule selects exactly the customers who were picked by hand and no phrase about the audience is marked without need.
-- A brief with a part that cannot be a rule is right when those words are marked, with the right verdict. The mark may be a little longer than the words and not go beyond the stretch that the brief's file names.
-- A twin is a marked brief with only those words replaced by words that can be used. It has to pass without a mark. The two are counted as a pair.
+- A brief with a part that cannot be a rule is right when those words are marked, with the right verdict. The mark may be a little longer than the words and not go beyond the stretch that the brief's file names. The rest of the rule is not scored; the report lists it for somebody to read.
+- A twin is a marked brief with only those words replaced by words that can be used. It has to select the right people without a mark. The two are counted as a pair.
 - Warnings are counted and are no mistakes. Neither is a reading with other channels than the brief names; the report lists it.
-- A text is compared with the offer that is written down in the brief's file, and not with the offer the model read. The code compares numbers, codes and the last day. An offer in other words, such as free shipping, is for a person to find.
+- A text is compared with the offer that is written down in the brief's file, and not with the offer the model read. The code looks for its numbers, codes and days, and for others. That is all it sees: a promise in other words passes, and so does a text that takes the offer back. A person looks for those, and for an offer without a number, such as free shipping.
 
 The rule is not compared word by word: two rules can mean the same. When another rule selects the right people, the report lists it for somebody to read.
 
 ## Briefs that are kept apart
 
-Three briefs stay out of the repository until the prompt is frozen, because an agent that works on the prompt reads the repository. They are files like the ones in `backend/internal/eval/briefs`, in a folder of your own:
+Three briefs stay out of the repository until the prompt is frozen, because an agent that works on the prompt reads the repository. They are files like the ones in `backend/internal/eval/briefs`, in a folder of your own outside of the repository; a folder inside is refused. Do not write them, check them or measure them in the session of an agent that works on the prompt: it reads what its commands print. They are files like this:
 
 ```json
 {
@@ -68,11 +68,13 @@ make eval-cases APART=../held-out
 
 It runs your rule and every rule one step away from it. When one of those selects the same people, a model could make that mistake unseen: change the brief, or, when the two really mean the same, write the name of that rule and the reason into `"same": {"c1, turned around": "why"}`.
 
-Once the prompt is frozen, `make eval APART=../held-out` measures them with the others and reports them on their own.
+Once the prompt is frozen, `make eval APART=../held-out` measures them with the others and reports them on their own. That is done with Claude only, and once: the report holds the briefs word for word, so after it they are kept apart no more.
 
 ## Its limits
 
-- The sets are small. The report says for each table which rate of mistakes it does not rule out.
+- The sets are small. The report says for each table which rate of mistakes its result does not rule out.
+- A run that ends early is no result. Its report names the briefs that were not read three times, with what was seen of them, and leaves them out of the sums.
 - The briefs were chosen and are no sample of real ones, and they come from the same hands as the prompt.
 - The customers tell mistakes of one step apart, 136 of them. Bigger or stranger ones may go unseen.
 - The code cannot see whether a text sounds right.
+- No brief that can be answered asks for "any", for everyone, for "more than N", for a window in weeks or months, for a condition without a window, for a language or for something that was only put into the cart. How the model does with those is not measured.

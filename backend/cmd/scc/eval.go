@@ -58,6 +58,11 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 	if err != nil {
 		return err
 	}
+	// The report holds every brief word for word, and the report of the mock
+	// lies in the repository for whoever works on the prompt to read.
+	if len(apart) > 0 && by.Mode.LLM != realMode {
+		return errors.New("the briefs that are kept apart are measured with Claude only: the mock would write them into its report and say nothing about them")
+	}
 	limit, err := evalLimit(getenv("EVAL_MAX_USD"))
 	if err != nil {
 		return err
@@ -89,6 +94,13 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 	people := func(ctx context.Context, s segment.Segment) ([]int64, error) {
 		return segment.Audience(ctx, pool, s, eval.AsOf)
 	}
+	texts := 0
+	for _, b := range append(append([]eval.Brief{}, cases...), apart...) {
+		if b.Table == eval.Answerable {
+			texts += len(b.Channels)
+		}
+	}
+	_, _ = fmt.Fprintf(out, "eval: %s answers, %d calls when none is corrected or asked again; it ends when they have cost %.2f USD\n", by.Mode.LLM, cfg.Runs*(len(cases)+len(apart))+texts, limit)
 	report, err := evalrun.Run(ctx, by.Reader.Model, cfg, cases, apart, people, func(line string) { _, _ = fmt.Fprintln(out, line) })
 	if err != nil {
 		return err

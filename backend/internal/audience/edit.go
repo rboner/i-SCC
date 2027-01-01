@@ -129,7 +129,11 @@ func Carry(before, after Reading, brief string) []Warning {
 	for _, w := range before.Warnings {
 		switch {
 		case w.ConditionID != "" && (says(after.Segment, w.ConditionID) == "" || says(after.Segment, w.ConditionID) != says(before.Segment, w.ConditionID)):
-		case w.Kind == CartPair && !segment.HasCartPair(after.Segment.Rule):
+		case w.Kind == CartPair:
+			// It names the window, which may be another one now.
+			if days := segment.CartPairDays(after.Segment.Rule); days > 0 {
+				out = append(out, cartPair(days))
+			}
 		case before.Offer != after.Offer && (w.Kind == OfferMissing || w.Kind == OfferInvented):
 			out = append(out, stillWrong(w, before.Offer, after, asData(brief))...)
 		default:

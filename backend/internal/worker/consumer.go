@@ -16,7 +16,10 @@ type consumer struct {
 	w        *Worker
 	queue    string
 	handlers int
-	limit    *limiter
+	// limit gives the turns to claim, and gate lets one call after the other
+	// out. Two are needed: claims that the database holds up for a moment are
+	// all answered together, and without the gate their calls would be too.
+	limit, gate *limiter
 
 	ch         *amqp.Channel
 	tag        string
@@ -30,11 +33,15 @@ func (w *Worker) subscribe(queue string, rate float64, handlers int) (*consumer,
 	if err != nil {
 		return nil, err
 	}
+	gate, err := newLimiter(rate, 0) // the turns have been held already
+	if err != nil {
+		return nil, err
+	}
 	ch, err := w.conn.Channel()
 	if err != nil {
 		return nil, fmt.Errorf("open an AMQP channel for %s: %w", queue, err)
 	}
-	c := &consumer{w: w, queue: queue, handlers: handlers, limit: limit, ch: ch}
+	c := &consumer{w: w, queue: queue, handlers: handlers, limit: limit, gate: gate, ch: ch}
 	if err := c.consume(); err != nil {
 		_ = ch.Close()
 		return nil, err

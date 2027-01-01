@@ -205,9 +205,9 @@ func appendEvents(events [][]any, r *rand.Rand, id int, now time.Time) ([][]any,
 			category = pick(r, catalog.Categories)
 		}
 		if kind == "purchase" {
-			kurus := int64(5000 + r.IntN(495000))
-			paid += kurus
-			amount = money(kurus)
+			cents := int64(5000 + r.IntN(495000))
+			paid += cents
+			amount = money(cents)
 		}
 		events = append(events, []any{id, kind, category, amount, at(daysAgo)})
 	}
@@ -243,9 +243,9 @@ func spend(r *rand.Rand, tier int, paid int64) pgtype.Numeric {
 	return money(low + r.Int64N(high-low) + paid)
 }
 
-// money turns an amount in kuruş into the exact number the database stores.
-func money(kurus int64) pgtype.Numeric {
-	return pgtype.Numeric{Int: big.NewInt(kurus), Exp: -2, Valid: true}
+// money turns an amount in hundredths of a lira into the exact number the database stores.
+func money(cents int64) pgtype.Numeric {
+	return pgtype.Numeric{Int: big.NewInt(cents), Exp: -2, Valid: true}
 }
 
 func pick(r *rand.Rand, values []string) string { return values[r.IntN(len(values))] }

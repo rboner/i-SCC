@@ -33,11 +33,12 @@ func Marketing(r Request) Reply {
 // The words that make the mock fail in one of the ways the real API can.
 // They are written into the brief.
 var signals = map[string]Reply{
-	"mock:ret":    {StopReason: "refusal", Refused: "general_harms"},
-	"mock:kesik":  {StopReason: "max_tokens", Text: `{"criteria":[{"source_phrase":"`},
-	"mock:sema":   {StopReason: "schema_enforcement_failed"},
-	"mock:mesgul": {Status: 529},
-	"mock:kopuk":  {Text: `{"criteria":[],"scope":"filtered","rule":null}`, CutAfter: 1},
+	"mock:ret":     {StopReason: "refusal", Refused: "general_harms"},
+	"mock:kesik":   {StopReason: "max_tokens", Text: `{"criteria":[{"source_phrase":"`},
+	"mock:sema":    {StopReason: "schema_enforcement_failed"},
+	"mock:mesgul":  {Status: 529},
+	"mock:anahtar": {Status: 401},
+	"mock:kopuk":   {Text: `{"criteria":[],"scope":"filtered","rule":null}`, CutAfter: 1},
 }
 
 func signal(brief string) (Reply, bool) {
@@ -59,10 +60,11 @@ const (
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
 	who    = `(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`
+	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
 var (
-	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*(?: \p{L}+){0,3}? (?:almayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
+	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*((?: \p{L}+){0,3}?) (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
 	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
@@ -72,13 +74,18 @@ var (
 	spent         = regexp.MustCompile(`(?i)^(?:yan|m[ıi]ş)`)         // how "harca" says that it happened
 	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how another verb says so
 	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
+	// What between the cart and the last verb says that no cart was left:
+	// nothing was bought at all, or nothing was put into the cart. "Hiçbir ürünü" is
+	// about what is in the cart.
+	noCart        = regexp.MustCompile(`(?i) (?:h[iıİI]ç(?:b[iıİI]r(?: ?[sş]ey| ürün))?|h[iıİI]çb[iıİI]r$|\p{L}+m[ae](?:y[ae]n|m[ıi]ş)\p{L}*)(?: |$)`)
 	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
-	offerWords    = regexp.MustCompile(`(?i)(?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?`)
+	offerWords    = regexp.MustCompile(`(?i)((?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
 	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
-	toneWords     = regexp.MustCompile(`(?i)(?:samimi|resmi|nazik|eğlenceli|kısa) bir (?:dil|ton|üslup)\p{L}*`)
-	signalWords   = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
+	toneWords     = regexp.MustCompile(`(?i)` + manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
+	orWords       = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ya da|veya)[^\p{L}\d]*$`) // right in front of a phrase
+	signalWords   = regexp.MustCompile(`mock:\p{L}+`)                                  // goes on to the texts
 	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
@@ -108,7 +115,7 @@ func everyName(field string) []string {
 func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)(?:['’]\p{L}+)?`
-	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + excluded + `?`),
+	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
 		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
 }
 
@@ -153,7 +160,8 @@ func writeText(r Request) Reply {
 const excluded = `(?: har[iıİI][çc]\p{L}*| d[iıİI]ş[iıİI]nda\p{L}*)`
 
 var (
-	excludes            = regexp.MustCompile(`(?i)` + excluded + `$`)
+	twiceNo             = regexp.MustCompile(`(?i) olmayan.*` + excluded + `$`)
+	excludes            = regexp.MustCompile(`(?i)(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
 	cityWords, cityName = names(catalog.City)
 	tierWords, tierName = names(catalog.LoyaltyTier)
 )
