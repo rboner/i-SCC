@@ -85,16 +85,17 @@ var (
 	happened      = turkish(`^(?:[ae]n|miş)`)       // how another verb says so
 	negated       = turkish(`^m[ae](?:y[ae]n|miş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
-	// nothing was bought at all, or nothing was put into the cart.
-	noCart        = turkish(` (?:hiç|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
+	// nothing was bought at all, or nothing was put into the cart. "Hiçbir ürünü" is
+	// about what is in the cart.
+	noCart        = turkish(` (?:hiç(?:bir(?:şey| şey| ürün))?|hiçbir$|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
 	everyoneWords = turkish(`(?:bütün|tüm) ` + folks + `|herkes\p{L}*`)
 	offerWords    = turkish(`((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):?\s*([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = turkish(`son gün (\d+ \p{L}+)`)
 	channelWords  = turkish(`(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = turkish(manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
-	orWords       = turkish(`^\s*(?:ya da|veya)\s*$`)
-	signalWords   = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
+	orWords       = turkish(`(?:^|[^\p{L}])(?:ya da|veya)[^\p{L}\d]*$`) // right in front of a phrase
+	signalWords   = regexp.MustCompile(`mock:\p{L}+`)                   // goes on to the texts
 	peopleWords   = turkish(lately + `[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:` + folks + `|kişil[ae]r\p{L}*)`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
@@ -201,6 +202,7 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
 var (
+	twiceNo             = turkish(` olmayan.*` + excluded + `$`)
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
 	cityWords, cityName = names(catalog.City, townEnding)
 	tierWords, tierName = names(catalog.LoyaltyTier, ending)
