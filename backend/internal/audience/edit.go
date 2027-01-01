@@ -112,8 +112,8 @@ func Drop(r Reading, index int) (Reading, bool) {
 		after.Segment = segment.Segment{Scope: segment.Everyone}
 	}
 	// What was said about a phrase goes with the phrase, and when somebody is
-	// asked about it instead.
-	after.Warnings = slices.DeleteFunc(Carry(r.Warnings, r.Segment, after.Segment, r.Offer), func(w Warning) bool {
+	// asked about it instead. The offer is the same, so Carry needs no brief.
+	after.Warnings = slices.DeleteFunc(Carry(r, after, ""), func(w Warning) bool {
 		return w.Kind == PeopleElsewhere && !slices.ContainsFunc(after.Phrases, func(q Phrase) bool {
 			return q.Text == w.Value && q.Resolution != Dropped && !notMapped(q)
 		})
@@ -141,11 +141,11 @@ func (r *Reading) askAgain(before Reading) (told []Warning) {
 	return told
 }
 
-// Carry returns the warnings that are still true after a person has changed
-// the rule or the offer. A warning about a condition goes when the condition
-// is gone or says something else now: whoever changed it has seen it. The
-// others stay, since nobody has answered them.
-func Carry(warnings []Warning, before, after segment.Segment, offer Offer) []Warning {
+// Carry returns the warnings of a reading that are still true after a person has
+// changed its rule or its offer. A warning about a condition goes when the
+// condition is gone or says something else now: whoever changed it has seen it.
+// The others stay, since nobody has answered them.
+func Carry(before, after Reading, brief string) []Warning {
 	says := func(s segment.Segment, id string) string {
 		for _, c := range contents(s.Rule) {
 			if c.id == id {
@@ -154,21 +154,39 @@ func Carry(warnings []Warning, before, after segment.Segment, offer Offer) []War
 		}
 		return ""
 	}
-	offered := OfferValues(offer)
 	out := []Warning{}
-	for _, w := range warnings {
+	for _, w := range before.Warnings {
 		switch {
-		case w.ConditionID != "" && (says(after, w.ConditionID) == "" || says(after, w.ConditionID) != says(before, w.ConditionID)):
-		case w.Kind == OfferMissing && Holds(offered, w.Value):
-		case w.Kind == OfferInvented && !Holds(offered, w.Value) && w.Value != offer.Ends && w.Value != offer.Discount:
+		case w.ConditionID != "" && (says(after.Segment, w.ConditionID) == "" || says(after.Segment, w.ConditionID) != says(before.Segment, w.ConditionID)):
 		case w.Kind == CartPair:
 			// It names the window, which may be another one now.
-			if days := segment.CartPairDays(after.Rule); days > 0 {
+			if days := segment.CartPairDays(after.Segment.Rule); days > 0 {
 				out = append(out, cartPair(days))
 			}
+		case before.Offer != after.Offer && (w.Kind == OfferMissing || w.Kind == OfferInvented):
+			out = append(out, stillWrong(w, before.Offer, after, asData(brief))...)
 		default:
 			out = append(out, w)
 		}
 	}
 	return out
+}
+
+// stillWrong returns what is left of a warning about an offer now that there is
+// another offer, which is held against the brief again. Of several words that were
+// made up some may be left. What the person wrote is no news to them, and not told.
+func stillWrong(w Warning, was Offer, now Reading, brief string) []Warning {
+	if slices.ContainsFunc(aboutOffer(now, brief), func(n Warning) bool { return n.Value == w.Value }) {
+		return []Warning{w}
+	}
+	if w.Kind == OfferMissing || w.Value == was.Ends {
+		return nil
+	}
+	words := slices.DeleteFunc(added(now.Offer.Discount, aboutNobody(now, brief)), func(word string) bool {
+		return len(added(word, w.Value)) > 0
+	})
+	if len(words) == 0 {
+		return nil
+	}
+	return []Warning{madeUp(strings.Join(words, " "))}
 }

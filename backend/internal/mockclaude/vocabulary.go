@@ -63,8 +63,8 @@ const (
 	who    = `(?: (?:üyeli(?:k|ğ)\p{L}*|` + folks + `))?`               // but "gold üyelik"
 	are    = `(?: ol(?:an|mayan)\p{L}*)?` + who
 	amount = `([\d.]+(?:,\d+)?) TL`
-	spent  = `harca(?:yan|mış)\p{L}*` + who // and not "harcamayan"
-	lately = `(?:son \d+ )?`                // "son 7 günde sepetini terk eden" is one phrase
+	spend  = `harca(\p{L}+)` + who
+	lately = `(?:son \d+ )?` // "son 7 günde sepetini terk eden" is one phrase
 	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
@@ -77,11 +77,12 @@ var (
 	ageAbove      = turkish(`(\d+) yaş(?:ından büyük\p{L}*|ın (?:üst|üzer)\p{L}+)` + are)
 	ageBelow      = turkish(`(\d+) yaş(?:(?:ın)? altı\p{L}*|ından küçük\p{L}*)` + are)
 	ageUnder      = turkish(`en fazla (\d+) yaş\p{L}*` + are)
-	spendWords    = turkish(`(?:toplam )?en az ` + amount + ` ` + spent)
-	spendAbove    = turkish(`(?:toplam )?` + amount + `['’]?den fazla ` + spent)
-	spendBelow    = turkish(`(?:toplam )?` + amount + `['’]?den az ` + spent)
-	spendBetween  = turkish(`(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spent)
-	happened      = turkish(`^(?:[ae]n|miş)`)       // how a verb says that it happened
+	spendWords    = turkish(`(?:toplam )?en az ` + amount + ` ` + spend)
+	spendAbove    = turkish(`(?:toplam )?` + amount + `['’]?den fazla ` + spend)
+	spendBelow    = turkish(`(?:toplam )?` + amount + `['’]?den az ` + spend)
+	spendBetween  = turkish(`(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spend)
+	spent         = turkish(`^(?:yan|mış)`)         // how "harca" says that it happened
+	happened      = turkish(`^(?:[ae]n|miş)`)       // how another verb says so
 	negated       = turkish(`^m[ae](?:y[ae]n|miş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
 	// nothing was bought at all, or nothing was put into the cart.
@@ -100,6 +101,8 @@ var (
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
 	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`) // "Samsun'dakilere"
 	exceptWords    = turkish(`\p{L}+(?:['’]\p{L}+)? hariç`)      // "çalışanlarımız hariç"
+	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
+	onlyPeople     = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* )*$`) // between a phrase and its "no"
 	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
 	goods          = turkish(`^(?:\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
 )
@@ -195,7 +198,7 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 }
 
 // excluded is how a list of names says that it means everybody else.
-const excluded = `(?: hariç| dışında\p{L}*)`
+const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
