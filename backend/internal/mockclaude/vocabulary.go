@@ -68,8 +68,10 @@ var (
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
 	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)? altı\p{L}*` + who)
 	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*(?: olan\p{L}*)?` + who)
-	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca\p{L}+` + who)
-	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // how a verb says that it did not happen
+	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca(\p{L}+)` + who)
+	spent         = regexp.MustCompile(`(?i)^(?:yan|m[ıi]ş)`)         // how "harca" says that it happened
+	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how another verb says so
+	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
 	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
 	offerWords    = regexp.MustCompile(`(?i)(?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
@@ -104,7 +106,7 @@ func everyName(field string) []string {
 func names(field string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)(?:['’]\p{L}+)?`
-	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + `` + excluded + `?`),
+	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?` + who + excluded + `?`),
 		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
 }
 
