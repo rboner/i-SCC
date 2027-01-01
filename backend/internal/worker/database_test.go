@@ -17,13 +17,13 @@ import (
 
 // shaky is a database that fails when a test says so: a look, the opening of
 // a transaction and a statement of its own, each by its number. A
-// transaction can also hang, until its caller gives up. onFail runs at every
-// failure.
+// transaction can also hang, until its caller gives up, or commit and lose the
+// answer. onFail runs at every failure.
 type shaky struct {
 	DB
 	looks, begins, execs       atomic.Int32
 	failLook, failTx, failExec map[int32]bool
-	hangLook, hangTx           map[int32]bool
+	hangLook, hangTx, loseTx   map[int32]bool
 	failures                   atomic.Int32
 	onFail                     func()
 }
@@ -63,7 +63,24 @@ func (s *shaky) Begin(ctx context.Context) (pgx.Tx, error) {
 	if s.failTx[n] {
 		return nil, s.fail()
 	}
-	return s.DB.Begin(ctx)
+	tx, err := s.DB.Begin(ctx)
+	if err == nil && s.loseTx[n] {
+		return lostTx{tx, s}, nil
+	}
+	return tx, err
+}
+
+// lostTx commits, and its caller gets an error.
+type lostTx struct {
+	pgx.Tx
+	db *shaky
+}
+
+func (l lostTx) Commit(ctx context.Context) error {
+	if err := l.Tx.Commit(ctx); err != nil {
+		return err
+	}
+	return l.db.fail()
 }
 
 func (s *shaky) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -190,5 +207,36 @@ func TestAWriteThatHangsIsTriedAgain(t *testing.T) {
 	}
 	if said := b.log.String(); !strings.Contains(said, "write the result will be tried again") {
 		t.Errorf("the log: %q", said)
+	}
+}
+
+// The result of a call is written, and only the answer of the database is
+// lost. The next try finds the row no longer claimed. The log says that the
+// earlier try may have written the result, and not that the lease was lost:
+// nobody else has touched the row. The call is not made again.
+func TestAResultThatIsWrittenWithoutAnAnswer(t *testing.T) {
+	b := start(t)
+	sms, _ := b.approve()
+	b.exec("delete from outbox where routing_key = $1", broker.SendQueue(broker.Email))
+	b.flush()
+	db := &shaky{DB: b.db, loseTx: map[int32]bool{2: true}} // the claim is the first transaction, the result the second
+	w := b.run(quick(), db)
+	eventually(t, 5*time.Second, "the worker says that the row is no longer claimed", func() bool {
+		return strings.Contains(b.log.String(), "the row is no longer claimed: an earlier try has written the result")
+	})
+	if said := b.log.String(); strings.Contains(said, "the lease was lost before the result was written") {
+		t.Errorf("the log speaks of a lost lease, and the result is written: %q", said)
+	}
+	if err := w.stop(); err != nil {
+		t.Error(err)
+	}
+	if r := b.row(sms); r.state != delivery.Sent || r.attempts != 1 {
+		t.Errorf("the row is %+v, want what the first try wrote", r)
+	}
+	if n := b.provider.count(); n != 1 {
+		t.Errorf("the provider got %d calls, want 1", n)
+	}
+	if !b.empty(broker.SendQueue(broker.SMS)) {
+		t.Error("the message is back in its queue: it was not acknowledged")
 	}
 }

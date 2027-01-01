@@ -77,9 +77,7 @@ func (m *meter) Ask(ctx context.Context, q llm.Request) (llm.Answer, error) {
 	if kept := m.cfg.Keep(raw); kept != nil {
 		// The next answer would be lost too, and paid for as well.
 		lost := &brokenError{fmt.Errorf("keep an answer: %w", kept)}
-		if m.why == nil {
-			m.why = lost
-		}
+		m.because(lost)
 		return a, lost
 	}
 	return a, err

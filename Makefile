@@ -2,8 +2,9 @@
 #
 #   make test       the checks of backend/ and frontend/: format, lint, types
 #                   and tests. Needs Docker and nothing else on the machine.
-#   make check      everything: hygiene, the secret scan and `make test`.
-#                   Run it before calling a change done. CI runs the same.
+#   make check      everything: hygiene, the secret scan, the check of the AI
+#                   review script and `make test`. Run it before calling a
+#                   change done. CI runs the same.
 #   make precommit  what the commit hook runs: hygiene and a secret scan of the
 #                   staged changes. It skips the history scan and the area
 #                   checks, so a commit stays fast once test suites exist.
@@ -41,7 +42,7 @@ test: $(AREAS)
 	if [ -n "$$missing" ]; then echo "test: PASSED, but nothing was tested for:$$missing"; \
 	else echo "test: PASSED"; fi
 
-check: precommit secrets-history test
+check: precommit secrets-history ai-review test
 	@echo "check: PASSED"
 
 precommit: hygiene secrets-staged
@@ -58,6 +59,13 @@ secrets-staged:
 
 secrets-history:
 	@sh scripts/secret-scan.sh history
+
+# The script of the AI review job in CI, tried with stand-ins for the network,
+# in a container that has what the script needs. It is not a product area, so
+# it is part of `make check` and not of `make test`.
+.PHONY: ai-review
+ai-review:
+	@sh scripts/check-ai-review.sh
 
 # backend/ is a Go module: gofmt, go vet and the tests with the race detector,
 # from a pinned Docker image. The script says so when backend/ does not exist.
