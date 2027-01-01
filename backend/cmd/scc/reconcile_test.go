@@ -162,6 +162,17 @@ func TestReconcileSeesAMessageOfNobody(t *testing.T) {
 	}
 	_ = response.Body.Close()
 	s.work()
+	// The relay marks a message after the broker has it, so a row can be sent while
+	// its message still counts as one that waits.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var waiting int
+		if err := s.conn.QueryRow(ctx, "select count(*) from outbox where published_at is null").Scan(&waiting); err != nil || time.Now().After(deadline) {
+			t.Fatalf("%d messages wait in the outbox, %v", waiting, err)
+		}
+		if waiting == 0 {
+			break
+		}
+	}
 	oldSettle := settleWait
 	t.Cleanup(func() { settleWait = oldSettle })
 	settleWait = 0

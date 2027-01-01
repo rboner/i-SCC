@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 )
@@ -29,11 +30,14 @@ type limiter struct {
 
 // newLimiter returns a limiter for perSecond calls a second.
 func newLimiter(perSecond float64, hold time.Duration) (*limiter, error) {
-	if !(perSecond > 0) || hold < 0 {
+	// An interval of less than a nanosecond, or longer than a Duration holds,
+	// would become one that is over at once, and let everybody through.
+	interval := float64(time.Second) / perSecond
+	if !(interval >= 1 && interval < math.MaxInt64) || hold < 0 {
 		return nil, fmt.Errorf("a limit of %v calls a second, held for %v at the start", perSecond, hold)
 	}
 	return &limiter{
-		interval: time.Duration(float64(time.Second) / perSecond),
+		interval: time.Duration(interval),
 		hold:     hold,
 		now:      time.Now,
 		sleep:    sleep,
