@@ -70,6 +70,9 @@ func TestTheVocabulary(t *testing.T) {
 		"Son 10 günde en az 3 kez siteye girenlere":        {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
 		"Son 10 günde siteye en az 3 kez girenlere":        {{Type: segment.Event, Event: segment.Visit, Operator: segment.Happened, WithinDays: day(10), MinCount: day(3)}},
 		"Son 60 günde hiç siteye girmeyen müşterilere":     {{Type: segment.Event, Event: segment.Visit, Operator: segment.NotHappened, WithinDays: day(60)}},
+		"Bursa haricinde":                                  {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Bursa"}}},
+		"Kayseri'dekiler hariçtir":                         {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
+		"Gold olmayanlara":                                 {{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.NotIn, Values: []string{"gold"}}},
 		"Kayseri'dekiler HARİÇ":                            {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
 		"Kayseri DIŞINDAKİ müşterilere":                    {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
 		"Kayseri dışındaki müşterilere":                    {{Type: segment.Attribute, Field: "city", Operator: segment.NotIn, Values: []string{"Kayseri"}}},
@@ -120,6 +123,9 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		"Podcast dinleyen gold üyelere":                                 audience.NeedsDecision,
 		"Podcast dinleyen bütün müşterilere":                            audience.NeedsDecision,
 		"Geçen yaz tatile çıkmış olan İzmir'deki müşterilere":           audience.NeedsDecision,
+		"Gold üyelere KDV hariç 500 TL indirim":                         audience.Ready,
+		"Bu kez bütün müşteriler değil, gold üyelere":                   audience.Ready,
+		"Gold üyelere %20 indirim, indirimli ürünler hariç":             audience.Ready,
 		"Son 14 günde sepetinde ayakkabı bırakan müşterilere":           audience.NeedsDecision,
 		"Bütün müşterilerimize %20 indirim.":                            audience.Ready,
 		"Son 30 günde sepetine ürün ekleyip yorum yapmayan müşterilere": audience.NeedsDecision,
@@ -147,8 +153,9 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 	}
 }
 
-// A verb in a form that the mock does not know may say the opposite, and "not
-// three times" is not "never". It asks, and makes no condition of either.
+// A verb in a form that the mock does not know may say the opposite, "not three
+// times" is not "never", and a "no" behind a phrase turns it around. It asks, and
+// makes no condition of any of them, so that none is left when somebody goes on.
 func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 	for _, brief := range []string{
 		"Son 30 günde alışveriş yapmadıysanız %10 indirim",
@@ -161,6 +168,19 @@ func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 		"Son 30 günde en az 3 kez alışveriş yapmayan müşterilere",
 		"Son 30 günde en az 1 kez alışveriş yapmayan müşterilere",
 		"Son 30 günde siteye en az 3 kez girmeyen müşterilere",
+		"Son 30 günde alışveriş yapanlar hariç herkese",
+		"Son 10 günde siteye giren müşteriler HARİÇ herkese",
+		"Son 14 günde sepetini doldurup almayanlar dışındaki herkese",
+		"30 yaş üstü hariç herkese",
+		"30 yaş üstü hariçtir, herkese %10 indirim",
+		"30 yaş üstü olmayanlara %10 indirim",
+		"Bursa'da yaşamayanlara %10 indirim",
+		"Gold olanlar hariç herkese",
+		"Gold değil herkese",
+		"Gold üye değilseniz %10 indirim",
+		"Son 30 günde alışveriş yapmış olanlar hariç herkese",
+		"Son 30 günde alışveriş yapan kişiler hariç herkese",
+		"Toplam en az 5.000 TL harcayanlar hariç herkese",
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != audience.NeedsDecision || result.Reading.Segment.Rule != nil {
