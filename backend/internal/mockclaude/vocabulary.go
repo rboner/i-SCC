@@ -62,7 +62,7 @@ const (
 	who    = `(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`
 	are    = `(?: ol(?:an|mayan)\p{L}*)?` + who
 	amount = `([\d.]+(?:,\d+)?) TL`
-	spent  = `harca(?:yan|mış)\p{L}*` + who // and not "harcamayan"
+	spend  = `harca(\p{L}+)` + who
 	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
@@ -75,11 +75,12 @@ var (
 	ageAbove      = regexp.MustCompile(`(?i)(\d+) yaş(?:ından büyük|ın (?:üst|üzer)\p{L}+)` + are)
 	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:(?:ın)? altı\p{L}*|ından küçük)` + are)
 	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*` + are)
-	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ` + amount + ` ` + spent)
-	spendAbove    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla ` + spent)
-	spendBelow    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den az ` + spent)
-	spendBetween  = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spent)
-	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how a verb says that it happened
+	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ` + amount + ` ` + spend)
+	spendAbove    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla ` + spend)
+	spendBelow    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den az ` + spend)
+	spendBetween  = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spend)
+	spent         = regexp.MustCompile(`(?i)^(?:yan|m[ıi]ş)`)         // how "harca" says that it happened
+	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how another verb says so
 	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
 	// nothing was bought at all, or nothing was put into the cart.

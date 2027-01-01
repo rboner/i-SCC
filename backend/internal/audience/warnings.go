@@ -52,14 +52,9 @@ func aboutText(r Reading, brief string) []Warning {
 // offered.
 func aboutOffer(r Reading, brief string) []Warning {
 	var out []Warning
-	var audience []string
-	for _, p := range r.Phrases {
-		if p.Role == RoleAudience {
-			audience = append(audience, p.Text)
-		}
-	}
 	offered := OfferValues(r.Offer)
-	for _, value := range offers(outside(brief, audience)) {
+	said := aboutNobody(r, brief)
+	for _, value := range offers(said) {
 		if !Holds(offered, value) {
 			out = append(out, Warning{Kind: OfferMissing, Value: value, Text: fmt.Sprintf("Brief'te geçiyor ama teklifte yok: %s", value)})
 		}
@@ -67,22 +62,40 @@ func aboutOffer(r Reading, brief string) []Warning {
 	// The last day, and a discount without a number such as free shipping,
 	// have no value to compare. They are copied from the brief, so they
 	// stand in it.
-	inBrief := offers(brief)
-	invented := func(value string) {
-		out = append(out, Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)})
+	inBrief := offers(said)
+	invented := func(value string) { out = append(out, madeUp(value)) }
+	if words := added(r.Offer.Discount, said); len(words) > 0 && len(offers(r.Offer.Discount)) > 0 {
+		invented(strings.Join(words, " "))
 	}
 	for _, value := range offered {
-		if !Holds(inBrief, value) && !StandsIn(brief, value) {
+		// What a code looks like is only guessed in a brief, so it is looked for.
+		// "500 TL" is not: it would stand in "1.500 TL".
+		if !Holds(inBrief, value) && (value != strings.TrimSpace(r.Offer.Code) || !StandsIn(said, value)) {
 			invented(value)
 		}
 	}
-	if ends := r.Offer.Ends; ends != "" && !beginsIn(brief, ends) {
+	if ends := r.Offer.Ends; ends != "" && !beginsIn(said, ends) {
 		invented(ends)
 	}
-	if discount := r.Offer.Discount; discount != "" && len(OfferValues(Offer{Discount: discount})) == 0 && !beginsIn(brief, discount) {
+	if discount := r.Offer.Discount; discount != "" && len(OfferValues(Offer{Discount: discount})) == 0 && !beginsIn(said, discount) {
 		invented(discount)
 	}
 	return out
+}
+
+func madeUp(value string) Warning {
+	return Warning{Kind: OfferInvented, Value: value, Text: fmt.Sprintf("Teklifte var ama brief'te geçmiyor: %s", value)}
+}
+
+// aboutNobody is a brief without its phrases about the audience.
+func aboutNobody(r Reading, brief string) string {
+	var audience []string
+	for _, p := range r.Phrases {
+		if p.Role == RoleAudience {
+			audience = append(audience, p.Text)
+		}
+	}
+	return outside(brief, audience)
 }
 
 // aboutNumbers is check 8: the numbers of a condition stand in one of its
@@ -169,21 +182,22 @@ func beginsIn(brief, value string) bool {
 }
 
 // softenedIn looks for a value whose last letter became another one in front of
-// an ending that begins with a vowel, as in "kitap" and "kitabı".
+// an ending that begins with a vowel, as in "kitap" and "kitabı". The other two
+// letters that can do so are left out: "Mart" would stand in "Mardin".
 func softenedIn(brief, value string) bool {
 	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
 	last := len(looked.letters) - 1
 	if last < 0 {
 		return false
 	}
-	soft, ok := map[rune]rune{'k': 'ğ', 'p': 'b', 'ç': 'c', 't': 'd'}[looked.letters[last]]
+	soft, ok := map[rune]rune{'k': 'ğ', 'p': 'b'}[looked.letters[last]]
 	if !ok {
 		return false
 	}
 	looked.letters[last] = soft
 	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
 		end := i + len(looked.letters)
-		if !text.inWord(i-1) && end < len(text.letters) && strings.ContainsRune("aeiouöü", text.letters[end]) {
+		if !text.inWord(i-1, false) && end < len(text.letters) && strings.ContainsRune("aeiouöü", text.letters[end]) {
 			return true
 		}
 	}
@@ -194,16 +208,17 @@ func standsIn(brief, value string, ending bool) bool {
 	text, looked := spell(strings.ToLower(brief)), spell(strings.ToLower(value))
 	for i := text.find(looked, 0); i >= 0; i = text.find(looked, i+1) {
 		end := i + len(looked.letters)
-		if !text.inWord(i-1) && (!text.inWord(end) || ending && !anotherWord(looked.letters, text.letters[end:])) {
+		if !text.inWord(i-1, !ending) && (!text.inWord(end, true) || ending && !anotherWord(looked.letters, text.letters[end:])) {
 			return true
 		}
 	}
 	return false
 }
 
-// inWord says whether a place of a text is part of a word or of a number.
-func (s spelled) inWord(i int) bool {
-	return i >= 0 && i < len(s.letters) && (unicode.IsLetter(s.letters[i]) || unicode.IsDigit(s.letters[i]) || s.letters[i] == '-')
+// inWord says whether a place of a text is part of a word or of a number. A dash
+// is part of a code, "KIS-20", and stands between two days, "20-31 Aralık".
+func (s spelled) inWord(i int, dash bool) bool {
+	return i >= 0 && i < len(s.letters) && (unicode.IsLetter(s.letters[i]) || unicode.IsDigit(s.letters[i]) || dash && (s.letters[i] == '-' || s.letters[i] == '_'))
 }
 
 // anotherWord says whether what follows a value makes another day or another
@@ -225,7 +240,7 @@ func anotherWord(value, after []rune) bool {
 // name, and how the word goes on.
 var longerWords = [][2]string{
 	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
-	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pat"}, {"aralık", "sız"}, {"aralık", "lı"},
+	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pa"}, {"aralık", "sız"}, {"aralık", "lı"},
 }
 
 func cartPair(days int) Warning {
