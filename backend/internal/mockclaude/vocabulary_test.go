@@ -91,6 +91,8 @@ func TestTheVocabulary(t *testing.T) {
 		"5.000 TL'den fazla, 9.000 TL'den az harcayan müşterilere": {
 			{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend},
 			{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.LessThan, Value: &more}},
+		"30 yaşından büyüklere":                      {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
+		"30 yaşından küçüklere":                      {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
 		"30 yaşından küçük olan müşterilere":         {{Type: segment.Number, Field: segment.Age, Operator: segment.LessThan, Value: &age}},
 		"30 yaşından büyük müşterilere":              {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
 		"5.000 TL'den fazla harcayan müşterilere":    {{Type: segment.Number, Field: segment.LifetimeSpend, Operator: segment.MoreThan, Value: &spend}},
@@ -246,5 +248,13 @@ func TestTheExamplesOfThePage(t *testing.T) {
 		if err != nil || result.Outcome != want {
 			t.Errorf("%q: %s, %+v, %v; want %s", brief, result.Outcome, result.Reading.Phrases, err, want)
 		}
+	}
+}
+
+// An amount with a part behind the comma is taken whole, and not from the comma on.
+func TestAnOfferInLiraAndCents(t *testing.T) {
+	result, _, err := read(t, "Konya'daki müşterilere 12,50 TL indirim")
+	if err != nil || result.Reading.Offer.Discount != "12,50 TL indirim" || len(result.Reading.Warnings) != 0 {
+		t.Errorf("%+v, %+v, %v", result.Reading.Offer, result.Reading.Warnings, err)
 	}
 }

@@ -365,7 +365,11 @@ func numbers(phrase string) (said map[int64]bool, moved bool) {
 	// Digits first, as words of their own, so that "10.000" stays one.
 	text = anyNumber.ReplaceAllStringFunc(text, func(found string) string {
 		m := anyNumber.FindStringSubmatch(found)
-		return " " + amount(m[1], "") + " "
+		n := amount(m[1], m[2])
+		if strings.Contains(n, ".") {
+			return " buçuk " // "1.500,75" says neither 1500 nor 1501, and "1,5 ay" no month
+		}
+		return " " + n + " "
 	})
 	said = map[int64]bool{}
 	var last int64 // the number right before the current word, 0 for none
@@ -401,7 +405,7 @@ func numbers(phrase string) (said map[int64]bool, moved bool) {
 			before = w
 			continue
 		}
-		if days, ok := span(w); ok {
+		if days, ok := span(w); ok && before != plain("buçuk") {
 			if last == 0 {
 				last = 1 // "son ayda" is one month
 			}
