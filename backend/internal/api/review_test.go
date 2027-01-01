@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/rboner/i-SCC/backend/internal/content"
 )
 
 // code checks the word by which a page knows what went wrong.
@@ -79,7 +81,7 @@ func TestAReviewAndItsApproval(t *testing.T) {
 		}
 	}
 	differs("somebody has come", do("update channel_consents set allowed = true"), "0 left, 1 joined, 1 by name, 0 texts, edited false")
-	differs("a name", do("update customers set first_name = 'Derya' where id = 1"), "0 left, 0 joined, 0 by name, 2 texts, edited false")
+	differs("a name", do("update customers set first_name = 'Derya' where id = 1"), "0 left, 0 joined, 0 by name, 1 texts, edited false")
 	differs("the offer", func() {
 		b.expect("another offer", "PUT", "/api/campaigns/1/segment", strings.TrimSuffix(rule, "}")+`, "offer": {"discount": "%5", "code": "", "ends": ""}}`, http.StatusOK)
 	}, "0 left, 0 joined, 0 by name, 0 texts, edited true")
@@ -90,6 +92,12 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	if cities, _ := values["city"].([]any); len(values) != 4 || len(cities) == 0 || measured["sms"] != float64(160) || measured["subject"] != float64(80) || measured["first_name"] != "{{first_name}}" ||
 		fmt.Sprint(settings["most"]) != "map[age:120 min_count:1000 within_days:365]" {
 		t.Errorf("the catalogue: %v", settings)
+	}
+	// What the page counts along with is what the system adds.
+	for name, want := range map[string]string{"neutral": content.Neutral, "opt_out": content.OptOut, "store": content.Store} {
+		if measured[name] != want {
+			t.Errorf("the page is told that %s is %q, want %q", name, measured[name], want)
+		}
 	}
 	all := b.expect("the list", "GET", "/api/campaigns", "", http.StatusOK)
 	if entries, _ := all["campaigns"].([]any); len(entries) != 1 || !strings.Contains(fmt.Sprint(entries[0]), "status:sending") {

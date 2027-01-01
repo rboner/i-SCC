@@ -32,7 +32,8 @@ type DB interface {
 // Check is one thing that has to be true.
 type Check struct {
 	What string
-	// Wrong are the cases in which it is not, by the id of the delivery.
+	// Wrong are the cases in which it is not, by the id of the delivery, or
+	// by the key when the provider has a message that no delivery stands for.
 	Wrong []string
 }
 
@@ -40,7 +41,7 @@ type Check struct {
 type Report struct {
 	// States has how many rows are in each final state.
 	States map[string]int
-	// Checks are in the order of section 12 of the plan.
+	// Checks are in the order of section 12 of the plan, and one more.
 	Checks []Check
 	// Busiest is, for each channel, the most requests that reached the
 	// provider within one second while the campaign was sent, those of other
@@ -97,7 +98,15 @@ func Run(ctx context.Context, app, record DB, depths func(context.Context) (map[
 	if err != nil {
 		return r, err
 	}
-	if err := busiest(ctx, app, record, campaign, r.Busiest); err != nil {
+	var from, to time.Time
+	if err := app.QueryRow(ctx, "select min(created_at), max(coalesce(finished_at, now())) from deliveries where campaign_id = $1", campaign).Scan(&from, &to); err != nil {
+		return r, fmt.Errorf("read when campaign %d was sent: %w", campaign, err)
+	}
+	foreign, err := strangers(ctx, app, record, rows, ids, from, to)
+	if err != nil {
+		return r, err
+	}
+	if err := busiest(ctx, record, from, to, r.Busiest); err != nil {
 		return r, err
 	}
 	outbox, err := emptyOutbox(ctx, app, campaign)
@@ -108,7 +117,7 @@ func Run(ctx context.Context, app, record DB, depths func(context.Context) (map[
 	if err != nil {
 		return r, err
 	}
-	r.Checks = []Check{final, recorded, known, once, outbox, letters}
+	r.Checks = []Check{final, recorded, known, once, outbox, letters, foreign}
 	return r, nil
 }
 
@@ -182,13 +191,9 @@ func emptyOutbox(ctx context.Context, app DB, campaign int64) (Check, error) {
 	return outbox, nil
 }
 
-// busiest finds the busiest second of each channel at the provider between
-// the approval of the campaign and its last result.
-func busiest(ctx context.Context, app, record DB, campaign int64, into map[string]int) error {
-	var from, to time.Time
-	if err := app.QueryRow(ctx, "select min(created_at), max(coalesce(finished_at, now())) from deliveries where campaign_id = $1", campaign).Scan(&from, &to); err != nil {
-		return fmt.Errorf("read when campaign %d was sent: %w", campaign, err)
-	}
+// busiest finds the busiest second of each channel at the provider in the
+// time of a campaign.
+func busiest(ctx context.Context, record DB, from, to time.Time, into map[string]int) error {
 	type most struct {
 		channel string
 		n       int
@@ -242,4 +247,67 @@ func collect[T any](ctx context.Context, db DB, read pgx.RowToFunc[T], sql strin
 		return nil, err
 	}
 	return pgx.CollectRows(rows, read)
+}
+
+// strangers checks that every message the provider accepted between the
+// approval of the campaign and its last result has a row here, of this
+// campaign or of another one. The other checks go by our own ids, so none of
+// them sees a message that went out under a key of its own, such as a repeat
+// that did not keep its key.
+//
+// It cannot say which campaign a stranger comes from, and it does not see one
+// that came before or after that time: with an open end a message sent by hand
+// next week would be a fault of every campaign before it.
+func strangers(ctx context.Context, app, record DB, rows []row, ids []string, from, to time.Time) (Check, error) {
+	c := Check{What: "every message the provider accepted while the campaign was sent belongs to a row here"}
+	type message struct {
+		key, channel, address string
+		at                    time.Time
+	}
+	// The record is read first. A row is written before its message can go
+	// out, so whatever is in the record has its row by now.
+	accepted, err := collect(ctx, record, func(c pgx.CollectableRow) (message, error) {
+		var m message
+		err := c.Scan(&m.key, &m.channel, &m.address, &m.at)
+		return m, err
+	}, `select key, channel, address, arrived_at from requests
+	    where result = 'accepted' and arrived_at between $1 and $2 and key <> all($3) order by arrived_at, id`, from, to, ids)
+	if err != nil || len(accepted) == 0 {
+		return c, wrap("read what else the provider accepted", err)
+	}
+	keys := make([]string, len(accepted))
+	for i, m := range accepted {
+		keys[i] = m.key
+	}
+	// As text: a key can be anything, and another spelling of an id is
+	// another message to the provider.
+	unknown, err := collect(ctx, app, pgx.RowTo[string],
+		"select k from unnest($1::text[]) k where not exists (select 1 from deliveries d where d.id::text = k)", keys)
+	if err != nil {
+		return c, fmt.Errorf("look for the rows of what the provider accepted: %w", err)
+	}
+	planned := map[string]bool{}
+	for _, d := range rows {
+		planned[d.channel+" "+d.address] = true
+	}
+	for _, m := range accepted {
+		if !slices.Contains(unknown, m.key) {
+			continue
+		}
+		// The address itself stays in the record, where the key finds it: it
+		// is somebody's. The key is quoted, because anybody could write it.
+		whose := "another address"
+		if planned[m.channel+" "+m.address] {
+			whose = "an address of the campaign"
+		}
+		c.Wrong = append(c.Wrong, fmt.Sprintf("%q was accepted for %s by %q at %s", m.key, whose, m.channel, m.at.UTC().Format(time.RFC3339)))
+	}
+	return c, nil
+}
+
+func wrap(what string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", what, err)
 }
