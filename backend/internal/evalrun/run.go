@@ -197,7 +197,7 @@ func (r *run) read(ctx context.Context, c *Case) (reading *audience.Reading, err
 		}
 		s, err := score(ctx, c.Brief, result, r.people)
 		switch {
-		case ctx.Err() != nil:
+		case err != nil && ctx.Err() != nil:
 			return nil, ctx.Err() // stopped, and no error of this program
 		case err != nil:
 			return nil, &brokenError{fmt.Errorf("score a reading: %w", err)}

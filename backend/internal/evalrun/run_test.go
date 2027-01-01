@@ -291,6 +291,25 @@ func TestARunThatIsStoppedInTheDatabase(t *testing.T) {
 	}
 }
 
+// The stop comes and the third reading is scored all the same: the brief is whole.
+func TestAStopAfterTheLastReadingKeepsTheBrief(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	rules := 0
+	people := func(context.Context, segment.Segment) ([]int64, error) {
+		if rules++; rules == 3 {
+			stop()
+		}
+		return []int64{1}, nil
+	}
+	cfg := config(&kept{})
+	cfg.Parallel = 1
+	r, err := Run(ctx, mock(t), cfg, []eval.Brief{briefs(t)["unsupported-gender"]}, nil, people, func(string) {})
+	if err != nil || len(r.Cases) != 1 || !strings.Contains(r.Unfinished, "canceled") {
+		t.Errorf("%d cases, unfinished %q, %v; want the brief with its three readings", len(r.Cases), r.Unfinished, err)
+	}
+}
+
 // An answer that was paid for cannot be kept, and the limit had ended the run a
 // moment before. The lost answer is what has to be told. The test is the one of a
 // reviewer.
