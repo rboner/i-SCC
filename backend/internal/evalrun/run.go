@@ -196,7 +196,10 @@ func (r *run) read(ctx context.Context, c *Case) (reading *audience.Reading, err
 			return nil, err
 		}
 		s, err := score(ctx, c.Brief, result, r.people)
-		if err != nil {
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err() // stopped, and no error of this program
+		case err != nil:
 			return nil, &brokenError{fmt.Errorf("score a reading: %w", err)}
 		}
 		c.Scores = append(c.Scores, s)

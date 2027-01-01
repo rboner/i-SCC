@@ -255,6 +255,42 @@ func (silent) Ask(ctx context.Context, _ llm.Request) (llm.Answer, error) {
 	return llm.Answer{}, ctx.Err()
 }
 
+// A call that breaks off is paid for, and counts as dear as it can have been. With
+// calls like that the limit ends the run too.
+func TestABrokenCallCountsTowardsTheLimit(t *testing.T) {
+	cities := briefs(t)["plain-cities"]
+	k, m := &kept{}, mock(t)
+	m.fail = func(int, llm.Request) error { return llm.ErrNoEnd }
+	cfg := config(k)
+	cfg.Real, cfg.Parallel, cfg.MaxUSD = true, 1, 0.000001
+	r, err := Run(context.Background(), m, cfg, []eval.Brief{cities}, nil, selects(1), func(string) {})
+	if err != nil || r.Calls != 1 || r.USD <= cfg.MaxUSD || !strings.Contains(r.Unfinished, "as much as they may") {
+		t.Errorf("%d calls for %f USD, unfinished %q, %v; want the first call to end the run", r.Calls, r.USD, r.Unfinished, err)
+	}
+}
+
+// Somebody stops the run while a rule is run on the database. That is no error of
+// this program: there is a report of what was read, and it says that it is not whole.
+func TestARunThatIsStoppedInTheDatabase(t *testing.T) {
+	all := briefs(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	rules := 0
+	people := func(ctx context.Context, s segment.Segment) ([]int64, error) {
+		if rules++; rules <= 3 {
+			return selects(1)(ctx, s) // the three readings of the first brief
+		}
+		stop()
+		return nil, ctx.Err()
+	}
+	cfg := config(&kept{})
+	cfg.Parallel = 1
+	r, err := Run(ctx, mock(t), cfg, []eval.Brief{all["unsupported-gender"], all["plain-cities"]}, nil, people, func(string) {})
+	if err != nil || len(r.Cases) != 1 || r.Cases[0].Brief.Name != "unsupported-gender" || !strings.Contains(r.Unfinished, "canceled") {
+		t.Errorf("%+v, %v; want the first brief, and that the run was stopped", r, err)
+	}
+}
+
 // An answer that was paid for cannot be kept, and the limit had ended the run a
 // moment before. The lost answer is what has to be told. The test is the one of a
 // reviewer.
