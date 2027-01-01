@@ -40,6 +40,7 @@ func TestTheMockAsksAboutAnOr(t *testing.T) {
 		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": {"gold üyelere", "30 yaş üstü müşterilere"},
 		// The "or" between marks, at the start of a sentence, behind an offer, and with a word more.
 		"Konya'daki müşterilere, ya da gold üyelere yazalım.":                                  {"gold üyelere"},
+		"Konya'da olan ya da gold üyelere yazalım.":                                            {"olan", "gold üyelere"},
 		"Konya'daki müşterilere ya da, gold üyelere yazalım.":                                  {"gold üyelere"},
 		"Konya'daki müşterilere yazalım. Ya da gold üyelere yazalım.":                          {"gold üyelere"},
 		"Konya'daki müşterilere %10 indirim ya da gold üyelere kargo bedava":                   {"gold üyelere"},
@@ -569,6 +570,10 @@ func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 		"30 yaş üstü olmayanlara %10 indirim",
 		"Bursa'da yaşamayanlara %10 indirim",
 		"Gold olanlar hariç herkese",
+		"Gold olmayanlar hariç müşterilere yazalım.",
+		"Gold olmayan üyeler hariç %10 indirim",
+		"Konya'da olmayanlar hariç herkese %10 indirim",
+		"Konya'da olmayan müşteriler dışındaki herkese",
 		"Gold değil herkese",
 		"Gold üye değilseniz %10 indirim",
 		"Son 30 günde alışveriş yapmış olanlar hariç herkese",

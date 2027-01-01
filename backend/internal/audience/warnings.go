@@ -243,6 +243,7 @@ var longerWords = [][2]string{
 	// "Pazarlama", "pazarladığımız", "pazarlıyoruz", and not "pazarları".
 	{"pazar", "lad"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "las"}, {"pazar", "lat"}, {"pazar", "lay"}, {"pazar", "lıy"},
 	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pa"}, {"aralık", "sız"}, {"aralık", "lı"},
+	{"ocak", "lı"}, // "4 ocaklı"
 }
 
 func cartPair(days int) Warning {

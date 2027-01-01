@@ -148,11 +148,11 @@ One function decides about a text of the model, one of a person and one that is 
 - `{{first_name}}` is the one variable. "Değerli müşterimiz" stands in its place for a customer without a first name, and for an address that several customers have.
 - No link, no HTML, no line break in a subject.
 - The system ends every SMS with "SMS iptal: RET yaz 0000" and every e-mail with the link of the shop. The number and the shop are made up.
-- A percentage, an amount, a code or a day that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text. So are an offer without a number, such as "ücretsiz kargo", when the text does not mention it, a promise in a few words that only one of the two has ("ücretsiz", "bedava", "kargo bizden", "yarı fiyat", "hediyeniz", "3 al 2 öde"), and a telephone number in the text. Free shipping and free fitting are the same promise to it. A gift that is the discount itself, "250 TL hediye ediyoruz", is none; "size bir hediyemiz var" is told also when it only means the discount.
+- A percentage, an amount, a code or a day that stands only in the text or only in the offer is told and stops nothing: "%100 pamuk" is a right text. So are an offer without a number, such as "ücretsiz kargo", when the text does not mention it, another year or another hour than the one that the offer names for its last day, a promise in a few words that only one of the two has ("ücretsiz", "bedava", "kargo bizden", "yarı fiyat", "hediyeniz", "3 al 2 öde"), and a telephone number in the text. Free shipping and free fitting are the same promise to it. A gift that is the discount itself, "250 TL hediye ediyoruz", is none; "size bir hediyemiz var" is told also when it only means the discount.
 
 ### Who reads the brief and writes the texts
 
-`LLM_MODE` says it. By default it is `mock`, and the service `llm-mock` answers in the place of Claude, without a key and without cost. With `LLM_MODE=real` and `ANTHROPIC_API_KEY`, in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` for the audience and `claude-sonnet-5-6` for each text, both with the effort `medium`. `CLAUDE_AUDIENCE_MODEL`, `CLAUDE_AUDIENCE_EFFORT`, `CLAUDE_TEXT_MODEL` and `CLAUDE_TEXT_EFFORT` change that for a process started by hand. A key alone changes nothing, and `real` without a key does not start. `GET /api/mode` says which one it is, and whether there is a key.
+`LLM_MODE` says it. By default it is `mock`, and the service `llm-mock` answers in the place of Claude, without a key and without cost. With `LLM_MODE=real` and `ANTHROPIC_API_KEY`, in the shell or in `.env`, Claude does, and each new brief costs money: `claude-opus-5-6` for the audience and `claude-sonnet-5-6` for each text, both with the effort `medium`. `CLAUDE_AUDIENCE_MODEL`, `CLAUDE_AUDIENCE_EFFORT`, `CLAUDE_TEXT_MODEL` and `CLAUDE_TEXT_EFFORT` change that, for the API and for `make eval`. A key alone changes nothing, and `real` without a key does not start. `GET /api/mode` says which one it is, and whether there is a key.
 
 The mock speaks the same HTTP, so the real client and all the checks run, and it understands nothing. It finds these words, also in capitals and without the Turkish letters:
 
@@ -300,7 +300,7 @@ The three need the stack to run.
 make reconcile CAMPAIGN=1
 ```
 
-compares a campaign that has ended with the record of the provider, as a login that can only read it. It waits up to 30 seconds for the campaign to end, and fails when one of these is not true: every planned message has ended; every message that is `sent` was accepted with the same words to the same address; every message that was accepted is `sent` or marked as one that may have arrived; no address got two; nothing that is due waits in the outbox; the dead letter queues have a message for every dead row; and every message that the provider accepted while the campaign was sent belongs to a row here, of this campaign or of another one. The last one finds a message that went out under a key of its own. It cannot say which campaign it comes from, so a message that somebody sends to the mock by hand fails the comparison of every campaign that is sent at that moment. It also says how many requests reached the provider in the busiest second.
+compares a campaign that has ended with the record of the provider, as a login that can only read it. It waits up to 30 seconds for the campaign to end, and fails when one of these is not true: every planned message has ended; every message that is `sent` was accepted with the same words to the same address; every message that was accepted is `sent` or marked as one that may have arrived; no address got two; nothing that is due waits in the outbox; the dead letter queues have a message for every dead row; and every message that the provider accepted while the campaign was sent belongs to a row here, of this campaign or of another one. The last one finds a message that went out under a key of its own. It cannot say which campaign it comes from, so a message that somebody sends to the mock by hand fails the comparison of every campaign that is sent at that moment, and of one that ended before and is redriven after it. It also says how many requests reached the provider in the busiest second.
 
 ### What was tried by hand
 
@@ -324,7 +324,7 @@ docker compose port --index 1 worker 8081
 | Where | Metric | Says |
 | :- | :- | :- |
 | API | `scc_deliveries{channel,state}` | messages of all campaigns, open and ended |
-| API | `scc_deliveries_oldest_due_seconds{channel}` | for how long the oldest open message has been due. It keeps growing when the broker lost a message or no worker runs |
+| API | `scc_deliveries_oldest_due_seconds{channel}` | for how long the oldest open message has been due. It also grows while a long queue is worked off, while the channel is paused and while the provider is down. When it grows in a channel that is not paused, and `scc_provider_answers_total` stands still, the broker lost a message or no worker runs |
 | API | `scc_channel_paused_seconds{channel}` | how long a pause after a 429 still lasts |
 | API | `scc_outbox_unpublished`, `scc_outbox_oldest_seconds` | messages that wait for the broker |
 | API | `scc_llm_calls{model,step,stop_reason}` | calls to Claude, or to the mock |

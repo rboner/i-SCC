@@ -91,7 +91,8 @@ var (
 	happened      = turkish(`^(?:[ae]n|miş)`)       // how another verb says so
 	negated       = turkish(`^m[ae](?:y[ae]n|miş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
-	// nothing was bought at all, or nothing was put into the cart.
+	// nothing was bought at all, or nothing was put into the cart. "Hiçbir ürünü" is
+	// about what is in the cart.
 	noCart        = turkish(` (?:hiç(?:bir(?:şey| şey| ürün))?|hiçbir$|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
 	everyoneWords = turkish(`(?:bütün|tüm) ` + folks + `|herkes\p{L}*`)
 	offerWords    = turkish(`((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
