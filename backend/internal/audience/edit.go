@@ -114,10 +114,8 @@ func Drop(r Reading, index int) (Reading, bool) {
 
 // Carry returns the warnings of a reading that are still true after a person has
 // changed its rule or its offer. A warning about a condition goes when the
-// condition is gone or says something else now, and one about the offer when
-// another offer, held against the brief, does not give the same one: whoever
-// changed it has seen it. The others stay, since nobody has answered them. What a
-// person wrote into the offer is no news to them, and is not told.
+// condition is gone or says something else now: whoever changed it has seen it.
+// The others stay, since nobody has answered them.
 func Carry(before, after Reading, brief string) []Warning {
 	says := func(s segment.Segment, id string) string {
 		for _, c := range contents(s.Rule) {
@@ -127,19 +125,35 @@ func Carry(before, after Reading, brief string) []Warning {
 		}
 		return ""
 	}
-	told := aboutOffer(after, asData(brief))
-	again := func(w Warning) bool {
-		return before.Offer == after.Offer || slices.ContainsFunc(told, func(t Warning) bool { return t.Value == w.Value })
-	}
 	out := []Warning{}
 	for _, w := range before.Warnings {
 		switch {
 		case w.ConditionID != "" && (says(after.Segment, w.ConditionID) == "" || says(after.Segment, w.ConditionID) != says(before.Segment, w.ConditionID)):
-		case (w.Kind == OfferMissing || w.Kind == OfferInvented) && !again(w):
 		case w.Kind == CartPair && !segment.HasCartPair(after.Segment.Rule):
+		case before.Offer != after.Offer && (w.Kind == OfferMissing || w.Kind == OfferInvented):
+			out = append(out, stillWrong(w, before.Offer, after, asData(brief))...)
 		default:
 			out = append(out, w)
 		}
 	}
 	return out
+}
+
+// stillWrong returns what is left of a warning about an offer now that there is
+// another offer, which is held against the brief again. Of several words that were
+// made up some may be left. What the person wrote is no news to them, and not told.
+func stillWrong(w Warning, was Offer, now Reading, brief string) []Warning {
+	if slices.ContainsFunc(aboutOffer(now, brief), func(n Warning) bool { return n.Value == w.Value }) {
+		return []Warning{w}
+	}
+	if w.Kind == OfferMissing || w.Value == was.Ends {
+		return nil
+	}
+	words := slices.DeleteFunc(added(now.Offer.Discount, aboutNobody(now, brief)), func(word string) bool {
+		return len(added(word, w.Value)) > 0
+	})
+	if len(words) == 0 {
+		return nil
+	}
+	return []Warning{madeUp(strings.Join(words, " "))}
 }
