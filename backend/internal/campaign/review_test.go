@@ -202,8 +202,8 @@ func TestANameThatGrewIsADifference(t *testing.T) {
 }
 
 // Everybody who would get the SMS has withdrawn, and its text fits no longer name
-// than theirs, not even the neutral one. Nobody gets it, so it stops no e-mail.
-func TestATextThatNobodyGetsStopsNothing(t *testing.T) {
+// than theirs, not even the neutral one. Nobody gets it, so it stops no review.
+func TestAReviewWithATextThatNobodyGets(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := ready(t, conn)
