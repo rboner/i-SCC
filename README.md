@@ -163,7 +163,7 @@ The mock speaks the same HTTP, so the real client and all the checks run, and it
 - "bütün müşteriler", "herkes"
 - "%N indirim", "N TL indirim", "kod ABC20", "son gün 10 Ocak"; "SMS", "e-posta"; "samimi bir dille", "samimi ama kısa olsun"
 
-A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used. A verb in another form ("alışveriş yapmaya", "harcamayan"), "en az N kez" in front of a verb that says no, and a cart with "hiç" or a second "-mayan" before the last verb, it asks about.
+A group of people it does not know is unsupported when it is named like one: "podcast dinleyen müşteriler", "podcast dinleyenlere". Whatever else it does not know is reported as text that nobody used. A verb in another form ("alışveriş yapmaya", "harcamayan"), "en az N kez" in front of a verb that says no, a phrase with a "hariç", "değil" or "-mayan" behind it ("30 yaş üstü hariç", "Gold değil"), and a cart with "hiç" or a second "-mayan" before the last verb, it asks about.
 
 `mock:ret`, `mock:kesik`, `mock:sema`, `mock:mesgul`, `mock:anahtar` and `mock:kopuk` in a brief make it decline, be cut off, miss the form of the answer, have no room, refuse the key, or break off. `mock:uzun` makes a text too long until it is corrected, and `mock:hepuzun` also afterwards. The texts of the mock say the offer and nothing else.
 
