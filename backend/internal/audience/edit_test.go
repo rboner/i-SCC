@@ -328,3 +328,53 @@ func TestTheWarningOfACartFollowsItsWindow(t *testing.T) {
 		t.Errorf("no pair: %+v", got)
 	}
 }
+
+// The offer names the gold members, and was in order while the rule had them.
+// When a person goes on without them, the offer would go to every tier.
+func TestDropAsksAgainAboutPeople(t *testing.T) {
+	in := func(id, field, value string) segment.Condition {
+		return segment.Condition{ID: id, Type: segment.Attribute, Field: field, Operator: segment.In, Values: []string{value}}
+	}
+	r := Reading{
+		Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{in("c1", "city", "Konya"), in("c2", "loyalty_tier", "gold")}}},
+		Phrases: []Phrase{
+			{Text: "Konya'daki", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1"}},
+			{Text: "gold üyelere", Role: RoleAudience, Verdict: Unclear, ConditionIDs: []string{"c2"}},
+			{Text: "gold üyelere %20", Role: RoleOffer, Verdict: Mapped},
+			{Text: "Konya'ya özel", Role: RoleTone, Verdict: Mapped},
+		},
+	}
+	after, ok := Drop(r, 1)
+	open := Open(after.Phrases, after.Segment)
+	if !ok || len(open) != 1 || open[0].Text != "gold üyelere %20" || !strings.Contains(open[0].Note, "teklif sayılmıştı") {
+		t.Fatalf("%v, open %+v; want the offer to be asked about", ok, open)
+	}
+	// And once more without the offer: then nobody is asked again.
+	if last, ok := Drop(after, 2); !ok || len(Open(last.Phrases, last.Segment)) != 0 {
+		t.Errorf("%v, still open: %+v", ok, Open(last.Phrases, last.Segment))
+	}
+
+	// "Gold üyeye özel" may be about the words and not about the people. It
+	// said nothing new while the rule had them, and is told now.
+	r.Phrases[2].Text = "gold üyeye özel %20"
+	after, ok = Drop(r, 1)
+	about := func(w Warning) bool { return w.Kind == PeopleElsewhere && w.Value == "gold üyeye özel %20" }
+	if !ok || len(Open(after.Phrases, after.Segment)) != 0 || !slices.ContainsFunc(after.Warnings, about) {
+		t.Errorf("%v, open %+v, warnings %+v; want the offer to be told", ok, Open(after.Phrases, after.Segment), after.Warnings)
+	}
+
+	// The same when the person took the condition out by hand before that.
+	byHand := r
+	byHand.Segment = segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: r.Segment.Rule.Conditions[:1]}}
+	if after, ok = Drop(byHand, 1); !ok || !slices.ContainsFunc(after.Warnings, about) {
+		t.Errorf("%v, warnings %+v; want the offer to be told also after an edit", ok, after.Warnings)
+	}
+
+	// What was told about a phrase is not told any more when somebody is asked
+	// about it, and not when it is gone.
+	r.Phrases[2].Text = "gold üyelere %20"
+	r.Warnings = []Warning{mayNameSomebody(r.Phrases[2]), mayNameSomebody(r.Phrases[3])}
+	if after, _ = Drop(r, 1); len(after.Warnings) != 1 || after.Warnings[0].Value != "Konya'ya özel" {
+		t.Errorf("the warnings: %+v, want only the one of the tone", after.Warnings)
+	}
+}

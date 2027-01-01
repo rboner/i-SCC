@@ -104,6 +104,11 @@ func TestAVisitHasNoCategory(t *testing.T) {
 	if len(faults) != 0 || outcome(r) != NeedsDecision || len(ids(r.Segment)) != 1 || r.Phrases[1].Verdict != Unclear || !strings.Contains(r.Phrases[1].Note, "elektronik") || strings.Contains(r.Phrases[1].Note, "Katalogda") {
 		t.Errorf("%+v, %v", r, faults)
 	}
+	// One phrase with a city that is none as well: each is called what it is.
+	r, _ = check(written(t, "filtered", all(visit, strings.NewReplacer("c1", "c2", "Konya", "Atlantis").Replace(konya)), p("Atlantis'te elektronik bakmayanlara", "c1", "c2")), "Atlantis'te elektronik bakmayanlara")
+	if note := r.Phrases[0].Note; r.Phrases[0].Verdict != Unclear || note != "Katalogda böyle bir değer yok: Atlantis. Ziyaretlerin kategorisi kayıtlı değil: elektronik." {
+		t.Errorf("%q", note)
+	}
 }
 
 // No rule is an answer when a phrase is open. When none is, the brief does
