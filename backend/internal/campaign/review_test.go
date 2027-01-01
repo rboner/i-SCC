@@ -201,6 +201,34 @@ func TestANameThatGrewIsADifference(t *testing.T) {
 	}
 }
 
+// Everybody who would get the SMS has withdrawn, and its text fits no longer name
+// than theirs, not even the neutral one. Nobody gets it, so it stops no e-mail.
+func TestATextThatNobodyGetsStopsNothing(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	withdraw := func(where string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, "update channel_consents set allowed = false where "+where); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withdraw("channel = 'sms' and address <> '905321110004'")
+	tight := strings.Repeat("a", content.Budget(broker.SMS)-len("Deniz")) + content.FirstName
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", tight, now); err != nil {
+		t.Fatal(err)
+	}
+	withdraw("channel = 'sms'")
+	r, err := campaign.OpenReview(ctx, conn, id, 0, false, now)
+	if err != nil {
+		t.Fatalf("the review: %v", err)
+	}
+	approval, err := campaign.Approve(ctx, conn, id, r.ID, true, now)
+	if err != nil || approval.Channels[broker.SMS].Sending != 0 || approval.Channels[broker.Email].Sending == 0 {
+		t.Errorf("the approval: %+v, %v; want e-mails and no SMS", approval, err)
+	}
+}
+
 // Many people have left. The error names twenty of them and counts all.
 func TestADifferenceOfManyPeople(t *testing.T) {
 	ctx := context.Background()
