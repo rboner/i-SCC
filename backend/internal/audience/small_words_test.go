@@ -140,6 +140,7 @@ func TestWordsThatTheOfferAdds(t *testing.T) {
 		{"%10 indirim: el, yüz, iki al bir öde", "%10 indirim: el, yüz, 2 al 1 öde", ""},
 		{"üç ürüne yirmi, beş ürüne elli puan, %10 indirim", "%10 indirim, 3 ürüne 20, 5 ürüne 50 puan", ""},
 		{"%20 indirim", "%20 indirim, on ve beş", "on, beş"},
+		{"%20 indirim, hediye ve puan", "%20 indirim, on hediye ve beş yüz puan", "on, beş yüz"},
 		{"ilk yirmi 500 TL altı siparişe %10 indirim", "%10 indirim, 500 TL altı ilk 20 siparişe", ""},
 		{"puan yüz %10 yirmi gün geçerli", "100 puan, %10, 20 gün geçerli", ""},
 		{"yeni bir tat ve %20 indirim", "%20 indirim ve tatil", "tatil"},

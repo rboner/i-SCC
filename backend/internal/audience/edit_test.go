@@ -157,6 +157,7 @@ func TestCarryKeepsWhatWasMadeUp(t *testing.T) {
 		"corrected to what the brief says": {offer("hediye kartı", "", ""), []Offer{offer("hediye çeki", "", "")}, nil},
 		"a number":                         {offer("%20 ve 12 taksit", "", ""), []Offer{offer("%25 ve 12 taksit", "", "")}, []string{"12 taksit"}},
 		"two numbers, and a word is added": {offer("%20, on hediye ve beş çeki", "", ""), []Offer{offer("%20, on hediye, beş çeki ve montaj", "", "")}, []string{"on, beş"}},
+		"the second of two words":          {offer("%20, on hediye ve beş yüz çeki", "", ""), []Offer{offer("%20, on hediye, beş yüz çeki ve montaj", "", "")}, []string{"on, beş yüz"}},
 		"one of two numbers is left":       {offer("%20, on hediye ve beş çeki", "", ""), []Offer{offer("%20, on hediye", "", "")}, []string{"on"}},
 		"a number, and then a part of it":  {offer("%20 ve on beş hediye", "", ""), []Offer{offer("%20 ve on hediye", "", "")}, nil},
 		"a percentage in other words":      {offer("%30 indirim", "", ""), []Offer{offer("yüzde 30", "", "")}, []string{"%30"}},
