@@ -241,7 +241,7 @@ The three need the stack to run.
 make reconcile CAMPAIGN=1
 ```
 
-compares a campaign that has ended with the record of the provider, as a login that can only read it. It waits up to 30 seconds for the campaign to end, and fails when one of these is not true: every planned message has ended; every message that is `sent` was accepted with the same words to the same address; every message that was accepted is `sent` or marked as one that may have arrived; no address got two; nothing that is due waits in the outbox; the dead letter queues have a message for every dead row; and every message that the provider accepted while the campaign was sent belongs to a row here, of this campaign or of another one. The last one finds a message that went out under a key of its own. It cannot say which campaign it comes from, so a message that somebody sends to the mock by hand fails the comparison of every campaign that is sent at that moment. It also says how many requests reached the provider in the busiest second.
+compares a campaign that has ended with the record of the provider, as a login that can only read it. It waits up to 30 seconds for the campaign to end, and fails when one of these is not true: every planned message has ended; every message that is `sent` was accepted with the same words to the same address; every message that was accepted is `sent` or marked as one that may have arrived; no address got two; nothing that is due waits in the outbox; the dead letter queues have a message for every dead row; and every message that the provider accepted while the campaign was sent belongs to a row here, of this campaign or of another one. The last one finds a message that went out under a key of its own. It cannot say which campaign it comes from, so a message that somebody sends to the mock by hand fails the comparison of every campaign that is sent at that moment, and of one that ended before and is redriven after it. It also says how many requests reached the provider in the busiest second.
 
 ### What was tried by hand
 
@@ -265,7 +265,7 @@ docker compose port --index 1 worker 8081
 | Where | Metric | Says |
 | :- | :- | :- |
 | API | `scc_deliveries{channel,state}` | messages of all campaigns, open and ended |
-| API | `scc_deliveries_oldest_due_seconds{channel}` | for how long the oldest open message has been due. It also grows while a long queue is worked off; when it grows and nothing is sent, the broker lost a message or no worker runs |
+| API | `scc_deliveries_oldest_due_seconds{channel}` | for how long the oldest open message has been due. It also grows while a long queue is worked off, while the channel is paused and while the provider is down. When it grows in a channel that is not paused, and `scc_provider_answers_total` stands still, the broker lost a message or no worker runs |
 | API | `scc_channel_paused_seconds{channel}` | how long a pause after a 429 still lasts |
 | API | `scc_outbox_unpublished`, `scc_outbox_oldest_seconds` | messages that wait for the broker |
 | API | `scc_llm_calls{model,step,stop_reason}` | calls to Claude, or to the mock |
