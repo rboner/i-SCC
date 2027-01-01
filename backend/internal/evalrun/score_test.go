@@ -147,6 +147,8 @@ func TestSteadyIsNotRight(t *testing.T) {
 		"other wrong people":      {[]Score{wrong, wrong, {Class: WrongPeople, Selected: []int64{3}}}, false, false},
 		"other words marked":      {[]Score{marked("a", "unclear"), marked("b", "unclear")}, false, false},
 		"the same words, marked":  {[]Score{marked("a", "unclear"), marked("a", "unsupported")}, false, true},
+		"no answer, two ways":     {[]Score{{Class: OtherFailure, Why: "refused spam"}, {Class: OtherFailure, Why: "no rule, and nothing marked"}}, false, false},
+		"no answer, one way":      {[]Score{{Class: OtherFailure, Why: "refused spam"}, {Class: OtherFailure, Why: "refused spam"}}, false, true},
 		"only in what it says of": {[]Score{right, {Class: RightPeople, Selected: []int64{1}, Why: "x", Rule: "y", OtherRule: true}}, true, true},
 	} {
 		got := Case{Scores: c.scores}

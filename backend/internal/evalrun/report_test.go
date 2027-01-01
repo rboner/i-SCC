@@ -86,7 +86,7 @@ func TestTheReport(t *testing.T) {
 		"- **trap-two-levels**, reading 3: \"ya da İstanbul\" is marked unclear; \"Ankara'daki\" is marked unclear. Rule: city is Izmir",
 		"**2 of 4 texts keep the rules, and 1 of 3 have the values of the offer and no others.** 1 more are for a person to judge.", "| trap-dropped-phrase | sms | yes | to be judged | 1 |", "the offer is \"kargo bedava\", which the code cannot look for",
 		"The run ended before all the texts of trap-dropped-phrase were written.", "- **trap-dropped-phrase**, reading 1: sms in the place of sms and email",
-		"- **unsupported-gender**, reading 2: \"İzmir'deki\" is marked unclear; \"kadın\" is marked unsupported", "- **plain-age-and-spend**, sms: too long", "- **plain-age-and-spend**, sms: says %5", "No text was written for injection,",
+		"- **unsupported-gender**, reading 2: \"İzmir'deki\" is marked unclear; \"kadın\" is marked unsupported", "- **plain-age-and-spend**, sms: too long", "- **plain-age-and-spend**, sms: says %5", "No text was written for injection: no reading had a rule without an open question.",
 		"- **plain-cities** was right in all readings, and is not right now.", "| Cost | 1.23 USD at most |", "**This run is not whole:** the calls have cost as much as they may.",
 	} {
 		if !strings.Contains(got, want) {

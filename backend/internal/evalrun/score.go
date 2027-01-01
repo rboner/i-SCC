@@ -71,7 +71,10 @@ type Mark struct {
 // sameAs says whether two readings came to the same: the same customers and
 // the same marks. The JSON is not compared, since two rules can mean the same.
 func (s Score) sameAs(o Score) bool {
-	return s.Class == o.Class && slices.Equal(s.Selected, o.Selected) && slices.Equal(texts(s.Marked), texts(o.Marked))
+	// A reading that came to nothing has no people and no marks: what went wrong is
+	// all there is to compare.
+	return s.Class == o.Class && (s.Class != OtherFailure || s.Why == o.Why) &&
+		slices.Equal(s.Selected, o.Selected) && slices.Equal(texts(s.Marked), texts(o.Marked))
 }
 
 func texts(marks []Mark) []string {
