@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, generate } from './api';
+import { generate } from './api';
 import type { Campaign, Channel, Text } from './types/api';
 import type { Draft, Result } from './types/page';
 
@@ -8,19 +8,14 @@ import type { Draft, Result } from './types/page';
  * Whether the campaign, as it is loaded now, says more about a text than the
  * call did: the audience is another one, the server is writing the text, or
  * there is a newer text than the one the call ended with. A call that ended
- * without one gives way to a good text. Where a connection was lost any newer
- * text is what became of it; the reason of another error says more than that.
+ * with an error has none of its own, or lost the connection to it.
  */
-function over({ written, error, before, audience }: Result, campaign: Campaign, channel: Channel): boolean {
+function over({ written, before, audience }: Result, campaign: Campaign, channel: Channel): boolean {
   if (campaign.texts[channel]?.last?.status === 'generating') return true;
   // That a text came too late for a change is said after the change.
   const late = written?.outcome === 'ready' && !written.current;
   if (audience !== campaign.version) return !late;
-  const newest = newestOf(campaign, channel);
-  if (!newest || late) return false;
-  if (written) return newest.version > written.version;
-  const lost = !(error instanceof ApiError && error.code !== 'cut_off');
-  return newest.version > before && (lost || newest.status === 'ready');
+  return !late && (newestOf(campaign, channel)?.version ?? 0) > (written?.version ?? before);
 }
 
 /** The newest text of a channel. The API names it as the last one only when it is not the current one. */

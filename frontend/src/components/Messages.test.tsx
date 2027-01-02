@@ -453,18 +453,16 @@ it('forgets a refused call when the text of another page is there at once', asyn
   expect(screen.queryByText(/zaten yazılıyor/)).not.toBeInTheDocument();
 });
 
-it('says why Claude did not answer, and not only that there is no text', async () => {
-  const others = fetch;
-  vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
-    path.endsWith('/generate')
-      ? Promise.resolve(Response.json({ error: 'x', code: 'no_answer' }, { status: 502 }))
-      : others(path, init),
-  );
-  const { onChange, again } = show(withText(null));
-  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
-  await waitFor(() => expect(onChange).toHaveBeenCalled());
-  again(withText(null, written({ status: 'failed', body: '' })));
-  expect(await screen.findByText(/Claude cevap vermedi/)).toBeInTheDocument();
+it('shows the problems of a newer failed text and not an older refusal', async () => {
+  writing = true;
+  const { again } = show(withText(written({})));
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  expect(await screen.findByText(/zaten yazılıyor/)).toBeInTheDocument();
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  again(withText(written({}), written({ version: 2, status: 'failed', body: 'uzun', problems })));
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('uzun');
+  expect(screen.getByText('SMS çok uzun.')).toBeInTheDocument();
+  expect(screen.queryByText(/zaten yazılıyor/)).not.toBeInTheDocument();
 });
 
 it('says that a new text was not used because somebody wrote another one meanwhile', async () => {
