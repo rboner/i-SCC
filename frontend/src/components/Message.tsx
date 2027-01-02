@@ -56,6 +56,7 @@ export function Message({
   const { held, outdated, isEdited, onEdit, onSaved, giveUp } = useHeld(
     { version: next?.version ?? 0, value: next },
     typed && !generating,
+    gone === 'audience',
   );
   if (isEdited && generating) giveUp();
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
