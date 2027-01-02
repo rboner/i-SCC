@@ -29,7 +29,9 @@ export function DraftCampaign({
   /** It turns out that somebody has approved it from another preview. */
   onElsewhere: () => void;
 }) {
-  const { reading, isOther, asking, read, error, setError } = useReading(campaign, onChange);
+  const { reading, isOther, asking, read, failed, onClose } = useReading(campaign, onChange);
+  // Why a change of the rule or of a phrase was not taken, also when the campaign has another brief by now.
+  const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   // Why nothing was sent. The campaign can come back with another brief and
   // without an audience, and then the part that asked is gone with its message.
@@ -67,6 +69,7 @@ export function DraftCampaign({
   const change = async (what: () => Promise<unknown>) => {
     setBusy(true);
     setError(undefined);
+    onClose();
     try {
       await what();
     } catch (e) {
@@ -86,6 +89,7 @@ export function DraftCampaign({
           onTyped={onBriefTyped}
           onRead={() => {
             setRefused(undefined);
+            setError(undefined);
             void read(campaign.brief, audience !== undefined);
           }}
           onSave={async (brief) => {
@@ -100,10 +104,12 @@ export function DraftCampaign({
               setBusy(false);
             }
             setRefused(undefined);
+            setError(undefined);
             await read(brief.trim(), false);
           }}
         />
         {asking && <ReadingProgress />}
+        <Failure error={failed} onClose={onClose} />
         <Failure error={error} onClose={() => setError(undefined)} />
         <Failure error={sends ? undefined : refused?.why} onClose={() => setRefused(undefined)} />
         {reading && !asking && <WhatCameOut reading={reading} isOther={isOther} />}
