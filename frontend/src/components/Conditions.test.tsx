@@ -43,6 +43,7 @@ const open = () => {
       audience={audience}
       reach={reach}
       catalog={catalog}
+      typedIn={[]}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
@@ -111,6 +112,7 @@ it('says of a rule with "or" that one is enough, and what each condition adds', 
       audience={{ ...audience, segment: { scope: 'filtered', rule: { match: 'any', conditions } } }}
       reach={reach}
       catalog={catalog}
+      typedIn={[]}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
@@ -139,6 +141,7 @@ it('lets a number of times be typed anew, and saves none that is empty', async (
       audience={often}
       reach={undefined}
       catalog={catalog}
+      typedIn={[]}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
@@ -169,6 +172,7 @@ it('takes nothing while the rule is saved', () => {
       audience={audience}
       reach={reach}
       catalog={catalog}
+      typedIn={[]}
       focus={false}
       busy
       onTyped={vi.fn()}
@@ -202,6 +206,7 @@ it('has Turkish names for what the library brings along', async () => {
         audience={inCity}
         reach={undefined}
         catalog={{ ...catalog, values: { city: ['Bursa', 'Ankara'] } }}
+        typedIn={[]}
         focus={false}
         busy={false}
         onTyped={vi.fn()}
