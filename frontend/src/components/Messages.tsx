@@ -90,7 +90,7 @@ export function Messages({
             draft={drafts[channel]}
             result={results[channel]}
             waits={waits}
-            isGone={!channels.includes(channel)}
+            gone={channels.includes(channel) ? undefined : channels.length > 0 ? 'channel' : 'audience'}
             catalog={catalog}
             onTyped={onTyped}
             onRewrite={() => ask([channel])}
