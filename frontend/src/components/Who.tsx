@@ -47,8 +47,8 @@ export function Who({
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
   // Those about a condition stand next to it.
-  const conditions = audience.segment.rule?.conditions ?? [];
-  const warnings = audience.warnings.filter((w) => !conditions.some((c) => c.id === w.condition_id));
+  const conditions = form.value.segment.rule?.conditions ?? [];
+  const warnings = form.value.warnings.filter((w) => !conditions.some((c) => c.id === w.condition_id));
 
   return (
     <Box component="section" aria-labelledby="audience">
@@ -93,10 +93,10 @@ export function Who({
           }}
         />
         <Paper sx={{ p: 2.5 }}>
-          {audience.segment.scope === 'everyone' && <Typography sx={{ mb: 2 }}>{audience.rule}</Typography>}
+          {form.value.segment.scope === 'everyone' && <Typography sx={{ mb: 2 }}>{form.value.rule}</Typography>}
           {held && (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Kural bu arada başka bir yerde değişti. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.
+              Kaydedilen kural bu arada değişti. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.
             </Alert>
           )}
           {hasRule || held ? (
@@ -109,11 +109,11 @@ export function Who({
               catalog={catalog}
               typedIn={typedIn}
               outdated={held !== undefined}
-              focus={saved?.as === form.version}
+              focus={saved?.as === form.version && !saved.changed}
               busy={busy}
               onTyped={onTyped}
               // What is changed after that was not saved with it.
-              onEdit={() => setSaved(undefined)}
+              onEdit={() => setSaved((s) => s && { ...s, changed: true })}
               onGivenUp={giveUp}
               onSave={(edit) => {
                 onChange(async () => {

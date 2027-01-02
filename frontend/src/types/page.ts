@@ -42,4 +42,6 @@ export interface Piece {
 export interface Saved {
   over: number;
   as: number;
+  /** Something was changed after that, and was not saved with it. */
+  changed?: boolean;
 }

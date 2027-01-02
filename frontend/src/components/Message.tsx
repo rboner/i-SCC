@@ -117,7 +117,7 @@ export function Message({
           <Editor
             // Begins again with another version, and keeps what is typed until then.
             key={version}
-            focus={saved?.as === version}
+            focus={saved?.as === version && !saved.changed}
             campaign={campaign}
             channel={channel}
             text={shown ?? EMPTY}
@@ -126,7 +126,7 @@ export function Message({
             outdated={outdated}
             onGivenUp={giveUp}
             // What is typed after that was not saved with it.
-            onEdit={() => setSaved(undefined)}
+            onEdit={() => setSaved((s) => s && { ...s, changed: true })}
             onSaved={(as) => {
               setSaved({ over: version, as });
               return onSaved();

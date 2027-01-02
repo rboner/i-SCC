@@ -9,9 +9,11 @@ import type { Saved } from './types/page';
  */
 export function useHeld<T>(now: { version: number; value: T }, editing: boolean, saved: Saved | undefined) {
   const [first, setFirst] = useState<{ version: number; value: T }>();
-  const isSaved = saved !== undefined && saved.over === first?.version && now.version >= saved.as;
+  const mine = saved !== undefined && saved.over === first?.version ? saved : undefined;
+  const isSaved = mine !== undefined && !mine.changed && now.version >= mine.as;
   const held = first && first.version !== now.version && !isSaved ? first : undefined;
   if (editing && !first) setFirst(now);
-  if (first && !editing && !held) setFirst(undefined);
+  // What was changed after a save can look like the version before it, and is none.
+  if (first && !editing && !held && !mine?.changed) setFirst(undefined);
   return { held, giveUp: () => setFirst(undefined) };
 }

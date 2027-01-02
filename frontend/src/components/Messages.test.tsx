@@ -430,6 +430,8 @@ it('leaves the keyboard where it is when another tab writes over a text that was
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
   expect(box()).toHaveFocus();
+  // A letter that is taken back is no change of the version that was saved.
+  await userEvent.type(box(), 'x{Backspace}');
   again(withText(written({ version: 3, origin: 'human', body: 'Öbür sekmeden' })));
   expect(box()).toHaveValue('Öbür sekmeden');
   expect(box()).not.toHaveFocus();
@@ -450,16 +452,19 @@ it('leaves the keyboard where it is when a text that was saved here comes back a
   expect(box()).not.toHaveFocus();
 });
 
-it('keeps what is typed after a save when the campaign could not be loaded', async () => {
+it.each([
+  ['a letter more', '?', 'Merhaba {{first_name}}!?'],
+  ['a letter taken back', '{Backspace}', 'Merhaba {{first_name}}'],
+])('keeps what is typed after a save that could not be loaded: %s', async (_, typed, want) => {
   const { onChange, again } = show(withText(written({})));
   const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
   await userEvent.type(box(), '!');
   await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
-  await userEvent.type(box(), '?');
+  await userEvent.type(box(), typed);
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
-  expect(box()).toHaveValue('Merhaba {{first_name}}!?');
+  expect(box()).toHaveValue(want);
 });
 
 it('shows the warnings of the present offer next to a text that is held', async () => {

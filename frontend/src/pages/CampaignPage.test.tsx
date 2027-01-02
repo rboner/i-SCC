@@ -367,7 +367,7 @@ describe('the audience', () => {
       await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
       await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
       await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
-      expect(await screen.findByText(/Kural bu arada başka bir yerde değişti/)).toBeInTheDocument();
+      expect(await screen.findByText(/Kaydedilen kural bu arada değişti/)).toBeInTheDocument();
     };
 
     it('stays as it was changed, and says so, until it is given up', async () => {
@@ -383,7 +383,7 @@ describe('the audience', () => {
       expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
       await userEvent.click(within(screen.getByRole('form')).getByRole('button', { name: 'Vazgeç' }));
       expect(code()).toHaveValue('ANKARA30');
-      expect(screen.queryByText(/Kural bu arada başka/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Kaydedilen kural bu arada/)).not.toBeInTheDocument();
       expect(screen.getByText(/bu koşulun dışında kalıyor/)).toBeInTheDocument();
       await waitFor(() => expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled());
     });
@@ -399,7 +399,7 @@ describe('the audience', () => {
         return Response.json({ version: 9 });
       };
       await save();
-      await waitFor(() => expect(screen.queryByText(/Kural bu arada başka/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText(/Kaydedilen kural bu arada/)).not.toBeInTheDocument());
       expect(bodyOf('PUT /api/campaigns/1/segment')).toMatchObject({ offer: { code: 'BURSA201' } });
       expect(code()).toHaveValue('BURSA201');
       expect(screen.getByRole('form', { name: 'Kural, kanallar ve teklif' })).toHaveFocus();
@@ -410,7 +410,23 @@ describe('the audience', () => {
       expect(code()).toHaveValue('BURSA201');
     });
 
-    it('keeps what is changed after a save when the campaign could not be loaded', async () => {
+    it('goes with its sentence and its warnings', async () => {
+      const warnings = [{ kind: 'unused_text', text: 'Kullanılmadı: “acele”' }];
+      const all: Audience = { ...audience, criteria: [], rule: 'Bütün müşteriler.', segment: { scope: 'everyone' } };
+      campaign.audience = { ...all, warnings };
+      await both({ audience: { ...elsewhere, warnings: [{ kind: 'unused_text', text: 'Kullanılmadı: “hemen”' }] } });
+      expect(screen.getByText('Bütün müşteriler.')).toBeInTheDocument();
+      expect(screen.getByText(/acele/)).toBeInTheDocument();
+      expect(screen.queryByText(/hemen/)).not.toBeInTheDocument();
+      await userEvent.click(within(screen.getByRole('form')).getByRole('button', { name: 'Vazgeç' }));
+      expect(screen.queryByText('Bütün müşteriler.')).not.toBeInTheDocument();
+      expect(screen.getByText(/hemen/)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a letter more', '2', 'BURSA2012'],
+      ['a letter taken back', '{Backspace}', 'BURSA20'],
+    ])('keeps what is changed after a save that could not be loaded: %s', async (_, typed, want) => {
       answers['PUT /api/campaigns/1/segment'] = () => {
         delete answers['GET /api/campaigns/1'];
         return Response.json({ version: 8 });
@@ -420,7 +436,7 @@ describe('the audience', () => {
       await save();
       expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
       await waitFor(() => expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled());
-      await userEvent.type(code(), '2');
+      await userEvent.type(code(), typed);
       campaign = {
         ...campaign,
         version: 8,
@@ -431,7 +447,7 @@ describe('the audience', () => {
       await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
       await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
       await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument());
-      expect(code()).toHaveValue('BURSA2012');
+      expect(code()).toHaveValue(want);
     });
   });
 
