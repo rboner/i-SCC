@@ -80,7 +80,7 @@ curl -X POST localhost:8080/api/campaigns/2/audience -d '{}'
 curl -X POST localhost:8080/api/campaigns/2/phrases/1/drop -d '{"version": 2}'
 ```
 
-The rule can also be written or changed by hand, with the phrases, the offer and the warnings going along. A phrase whose condition is gone, or is another one now, waits for a decision again. In a campaign of its own:
+The rule can also be written or changed by hand, with the phrases, the offer and the warnings going along. A phrase whose condition is gone, or is another one now, waits for a decision again, and so does a part of the offer that names people who are not all of the audience any more ("gold üyelere %20" when silver members are added). In a campaign of its own:
 
 ```bash
 curl -X POST localhost:8080/api/campaigns -d '{"brief": "İstanbul için, kuralı elle yazılan bir kampanya"}'
