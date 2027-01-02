@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 
 import { api, isApproved } from '../api';
 import type { Catalog, Channel, Text } from '../types/api';
+import { useKeyboard } from '../useKeyboard';
 import { CHANNEL } from '../words';
 import { Counter } from './Counter';
 import { Failure } from './Failure';
@@ -30,7 +31,7 @@ export function Editor({
   campaign: number;
   channel: Channel;
   text: Pick<Text, 'subject' | 'body' | 'parts' | 'warnings'>;
-  /** Takes the keyboard when it appears. */
+  /** Takes the keyboard when it appears, if nobody has it. */
   focus: boolean;
   catalog: Catalog | undefined;
   /** The campaign has another text by now. This one can take its place as it is, or be given up. */
@@ -49,6 +50,7 @@ export function Editor({
   const [body, setBody] = useState(text.body);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>();
+  const field = useKeyboard<HTMLTextAreaElement>(focus);
   const changed = subject !== text.subject || body !== text.body;
   useEffect(() => {
     onTyped(channel, changed || outdated);
@@ -115,7 +117,7 @@ export function Editor({
         fullWidth
         multiline
         minRows={4}
-        autoFocus={focus}
+        inputRef={field}
         slotProps={slotProps}
       />
       <Stack direction="row" sx={{ mt: 1, alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
