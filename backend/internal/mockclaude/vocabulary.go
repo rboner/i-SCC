@@ -107,6 +107,7 @@ var (
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
 	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                         // "Samsun'dakilere"
 	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) hariç`) // "çalışanlarımız hariç"
+	asPeople       = turkish(`(?:[dt][ae]ki|ç(?:ı|i|u|ü))l[ae]r\p{L}* `)                 // "kampanyadakiler hariç", "kargocular hariç"
 	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
 	onlyPeople     = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* )*$`) // between a phrase and its "no"
 	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
