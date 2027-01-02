@@ -144,3 +144,11 @@ it('says in words what the provider does', async () => {
   expect(screen.getByText(/make dlq-redrive CAMPAIGN=1/)).toBeInTheDocument();
   expect(screen.getByText(/2 mesajda sağlayıcının cevabı kayboldu/)).toBeInTheDocument();
 });
+
+it('says nothing of mistakes that were the last ones when it has ended', async () => {
+  answers = [says(progress('completed', { failing: 3, states: { sent: 10 } }))];
+  render(<Tracking id={1} focus={false} onEnd={() => Promise.resolve()} />);
+  await pass(0);
+  expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
+  expect(screen.queryByText(/mesaja hata verdi/)).not.toBeInTheDocument();
+});
