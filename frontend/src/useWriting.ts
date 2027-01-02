@@ -12,10 +12,12 @@ import type { Draft, Result } from './types/page';
  */
 function over({ written, before, audience }: Result, campaign: Campaign, channel: Channel): boolean {
   if (campaign.texts[channel]?.last?.status === 'generating') return true;
-  // That a text came too late for a change is said after the change.
-  const late = written?.outcome === 'ready' && !written.current;
-  if (audience !== campaign.version) return !late;
-  return !late && (newestOf(campaign, channel)?.version ?? 0) > (written?.version ?? before);
+  const newest = newestOf(campaign, channel);
+  const isNewer = (newest?.version ?? 0) > (written?.version ?? before);
+  // That a text came too late for a change is said after the change, but not in
+  // the place of what is wrong with a newer one.
+  if (written?.outcome === 'ready' && !written.current) return isNewer && newest?.status === 'failed';
+  return isNewer || audience !== campaign.version;
 }
 
 /** The newest text of a channel. The API names it as the last one only when it is not the current one. */

@@ -620,6 +620,18 @@ it('says that a new text was not used because somebody wrote another one meanwhi
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Öbür sekmeden');
 });
 
+it('says what is wrong with a newer text, and not that one before it was not used', async () => {
+  const { onChange, again } = show(withText(written({ stale: true })));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() => send('final', { outcome: 'ready', version: 2, current: false, subject: '', body: 'Geç', problems: [] }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  again(withText(written({ stale: true }), written({ version: 3, status: 'failed', body: 'uzun', problems })));
+  expect(await screen.findByText('SMS çok uzun.')).toBeInTheDocument();
+  expect(screen.queryByText(/yeni metin kullanılmadı/)).not.toBeInTheDocument();
+});
+
 it('shows the problems of the newer failed text and not those of the call', async () => {
   const because = (text: string) => [{ code: 'x', text }];
   const { onChange, again } = show(withText(null));

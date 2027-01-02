@@ -33,8 +33,12 @@ export class ApiError extends Error {
   }
 }
 
-/** Whether a call was refused because the campaign has been approved. */
-export const isApproved = (error: unknown) => error instanceof ApiError && error.code === 'approved';
+/**
+ * Whether the campaign can be another one than the page shows after a call that
+ * failed: it has been approved, or nobody knows what the server did with the call.
+ */
+export const mayHaveChanged = (error: unknown) =>
+  !(error instanceof ApiError) || error.status >= 500 || error.code === 'approved';
 
 async function failure(response: Response): Promise<ApiError> {
   let body: { error?: string; code?: string; problems?: string[]; changed?: Changed } = {};
