@@ -1403,3 +1403,5 @@ The rule of 2026-12-31 was not kept at first: a pattern that lets something pass
 **Agent mistake.** The agent told the developer that it was their wish that the mock does not grow. It was the advice of that session; the agent's own notes had it under the developer's name. The session saw it.
 
 **Agent mistake.** `2eccca5` was committed although one of the parts that were broken on purpose had failed no test: the commit stood behind a `;`, for the third time. The next commit has the test. The script that stops in such a case was not used, because the breaks were run by hand.
+
+**Agent mistake.** `b859b64` is a merge with a conflict in it that was not resolved, and does not compile: the agent had looked at the first of two files, and the commit stood behind a `;`. The next commit has the resolution. Commits go through a script now that looks for conflicts and runs the tests first.

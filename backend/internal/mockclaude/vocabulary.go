@@ -108,14 +108,9 @@ var (
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-<<<<<<< HEAD
 	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                                               // "Samsun'dakilere"
 	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) (?:haricinde|hariç|dışında)`) // "çalışanlarımız hariç"
-=======
-	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                         // "Samsun'dakilere"
-	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) hariç`) // "çalışanlarımız hariç"
-	asPeople       = turkish(`(?:[dt][ae]ki|ç(?:ı|i|u|ü))l[ae]r\p{L}* `)                 // "kampanyadakiler hariç", "kargocular hariç"
->>>>>>> dfa628ecdcb473e87b6c6cc704f2850cbde6c3dc
+	asPeople       = turkish(`(?:[dt][ae]ki|ç(?:ı|i|u|ü))l[ae]r\p{L}* `)                                       // "kampanyadakiler hariç", "kargocular hariç"
 	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
 	// What can stand between a group and a verb about it: anything in the same part
 	// of a sentence.
