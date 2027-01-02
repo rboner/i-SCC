@@ -73,13 +73,13 @@ func TestWhatStopsAText(t *testing.T) {
 		"no space, and then Biz":              {sms("İndirim başladı.Biz hazırız"), nil},
 		"no space, and then Online":           {sms("İndirim başladı.Online mağazamıza bekleriz"), nil},
 		"no space, and then Dev":              {sms("Kış geldi.Dev indirim başladı"), nil},
+		"one capital, and a path":             {sms("Magaza.Online/kis adresinde"), []string{Link}},
+		"a name that ends in dev":             {sms("ornek.dev adresinde"), []string{Link}},
 		"no space, and then Net":              {sms("İndirim başladı.Net fiyatlar"), nil},
 		"no space, and then Site":             {sms("İndirim başladı.Site açıldı"), nil},
 		"no space, and then Link":             {sms("İndirim başladı.Link aşağıda"), nil},
-		"one capital, and a path":             {sms("Magaza.Online/kis adresinde"), []string{Link}},
-		"a name that ends in dev":             {sms("ornek.dev adresinde"), []string{Link}},
 		"a name in capitals that ends in BIZ": {sms("ORNEK.BIZ adresinde"), []string{Link}},
-		// The price of those: it could be a name as well.
+		// The price of the four above: it could be a name as well.
 		"a name with one capital behind the point": {sms("Ornek.Net adresinde"), nil},
 		"a name in capitals":                       {sms("ORNEK.NET adresinde"), []string{Link}},
 		"a name that ends in online":               {sms("ornek.online adresinde"), []string{Link}},
@@ -288,6 +288,10 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"KARGO BEDAVA! Kod: BEDAVA", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
 		{"KARGO BEDAVA! BEDAVA koduyla", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
 		{"BEDAVA ile alın", audience.Offer{Code: "BEDAVA"}, nil},
+		{"KARGO BEDAVA! BEDAVA ile alın", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"KARGO BEDAVA! BEDAVA ile alın", audience.Offer{Discount: "KARGO BEDAVA", Code: "BEDAVA"}, nil},
+		// The price: the second one is taken for a promise.
+		{"BEDAVA ile alın, BEDAVA ile kazanın", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
 		// A code is called one before it and behind it, in any case of its letters,
 		// and in the offer as well as in the text. Without that it is a word.
 		{"%10 indirim, kod BEDAVA", audience.Offer{Discount: "%10 indirim, kod BEDAVA", Code: "BEDAVA"}, nil},

@@ -209,6 +209,19 @@ func TestATextIsJudged(t *testing.T) {
 	if got := judge(b, "sms", text("%20 indirim, kod KIS20, 31 Aralık'a kadar."), 1); got.ToFind != "" {
 		t.Errorf("an offer with one: %+v", got)
 	}
+	// An amount, and something besides: the amount alone is not all of it.
+	mixed := eval.Brief{Offer: eval.Offer{Discount: "%10 ve kahve ikramı"}}
+	if got := judge(mixed, "sms", text("Montlarda %10 indirim."), 1); got.ToFind != "%10 ve kahve ikramı" {
+		t.Errorf("an offer with an amount and words: %+v", got)
+	}
+	if got := judge(eval.Brief{Offer: eval.Offer{Discount: "indirim"}}, "sms", text("Merhaba."), 1); got.ToFind != "indirim" {
+		t.Errorf("an offer that names no amount: %+v", got)
+	}
+	for _, discount := range []string{"%10", "%10 indirim", "250 TL'lik indirim", "%30'luk indirim", "%100'lük indirim", ""} {
+		if wordsBeside(discount) {
+			t.Errorf("%q has only an amount", discount)
+		}
+	}
 	if got := judge(b, "sms", writer.Result{Outcome: writer.Refused, Refused: "spam"}, 1); !slices.Equal(got.Problems, []string{"spam"}) || got.Offer != nil {
 		t.Errorf("no text: %+v", got)
 	}

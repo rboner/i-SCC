@@ -48,7 +48,8 @@ export function Who({
   const form = held ?? { version, value: audience };
   const hasRule = ruled(audience);
   const sending = messages({ sms: reach?.channels.sms?.sending, email: reach?.channels.email?.sending });
-  const open = audience.criteria.filter((p) => p.open).length;
+  const waiting = audience.criteria.filter((p) => p.open);
+  const open = waiting.length;
   // Those about a condition stand next to it.
   const conditions = form.value.segment.rule?.conditions ?? [];
   const warnings = form.value.warnings.filter((w) => !conditions.some((c) => c.id === w.condition_id));
@@ -80,8 +81,10 @@ export function Who({
       )}
       {open > 0 && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          {open === 1 ? 'Bir ifade' : `${count(open)} ifade`} sizden karar bekliyor. Brief&apos;i değiştirin ya da o
-          ifade olmadan devam edin.
+          {/* With the words, so that it is read out again when another phrase waits in the place of one. */}
+          {open === 1 ? 'Bir ifade' : `${count(open)} ifade`} sizden karar bekliyor:{' '}
+          {waiting.map((p) => `“${p.source_phrase}”`).join(', ')}. Brief&apos;i değiştirin ya da o ifade olmadan devam
+          edin.
           {/* Another version of the audience begins the form again, and what is in it would be gone. */}
           {typed && ' Önce kuraldaki değişikliği kaydedin ya da vazgeçin.'}
         </Alert>

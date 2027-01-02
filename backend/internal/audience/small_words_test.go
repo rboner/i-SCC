@@ -2,7 +2,9 @@ package audience
 
 import (
 	"slices"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 // "Son 3 aydaki" and "geçen haftaki" name a length of time as "son 3 ayda" does.
@@ -56,6 +58,135 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"indirim kuponu 50liralık":                        {"50 TL"},
 		"kupon %20lik indirim":                            {"%20"},
 		"KIS20 koduyla iPhone15 modellerinde %20 indirim": {"%20", "KIS20"},
+		"Kodu 3GÜN geçerli":                               nil,
+		"Kod 30GÜN geçerli":                               nil,
+		"KODU 3GUN GEÇERLİ":                               nil,
+		"Kodu 2HAFTA geçerli":                             nil,
+		"KODU 5KİŞİYE GÖNDERELİM":                         nil,
+		"KODU 3GÜNDE BİTİYOR":                             nil,
+		"Kodu 24SAATTEN önce kullanın":                    nil,
+		"Kodu 30GÜNLÜK":                                   nil,
+		"kodu 24saat geçerli":                             nil,
+		"Kodu 24SAAT geçerli":                             nil,
+		"kodu 3kez kullanılabilir":                        nil,
+		"kodu 24saatliğine açtık":                         nil,
+		"kodu 3kezliğine kullanın":                        nil,
+		"kodunuzla YAZLIK alın":                           {"YAZLIK"},
+		"kodu 5kişiye gönderelim":                         nil,
+		"kod: 20YIL":                                      {"20YIL"}, // the colon says that it is the code
+		"kodunuz: 24SAAT":                                 {"24SAAT"},
+		"kod : 7gun":                                      {"7gun"},
+		"kod: 7gün":                                       {"7gün"},
+		"Not: kodu 3GÜN geçerli":                          nil,
+		"kod:KIS20, saat 10:30":                           {"KIS20"},
+		"kodu: SMS ile":                                   nil,
+		"SEPET10 KODU İLE %10 İNDİRİM":                    {"%10", "SEPET10"},
+		"KIS20 koduyla TÜM ürünlerde":                     {"KIS20"},
+		"kod 20AYRICALIK":                                 {"20AYRICALIK"}, // begins like "20 ay"
+		"kod 3GÜNEŞ":                                      {"3GÜNEŞ"},
+		"indirim kodunuz yaz20":                           {"yaz20"},
+		"kodun yaz20":                                     {"yaz20"},
+		"kodum: yaz20":                                    {"yaz20"},
+		"kuponumuz yaz20":                                 {"yaz20"},
+		"kuponunuz: yaz20":                                {"yaz20"},
+		"kuponumuz YAZLIK":                                {"YAZLIK"},
+		"kodunuz a50":                                     {"a50"},
+		"kuponunuz a50 modellerinde geçerli":              nil,
+		"kodunuz 3gün geçerli":                            nil,
+		"indirim kodunu yaz20 olarak duyuralım":           {"yaz20"},
+		"indirim kodunuzu yaz20 olarak duyuralım":         {"yaz20"},
+		"3gün kodunuz yaz20":                              {"yaz20"},
+		// The code stood in front of the word, so what follows is none.
+		"KIS20 kodunu iphone15 alanlara gönderelim":           {"KIS20"},
+		"KIS20 kodunuz iphone15 modellerinde geçerli":         {"KIS20"},
+		"KIS20 indirim kodunuz iphone15 modellerinde geçerli": {"KIS20"},
+		"KIS20 geçerli. Kodunuz yaz20":                        {"KIS20", "yaz20"},
+		"KIS20. Kodunuz YAZLIK":                               {"KIS20", "YAZLIK"},
+		"KIS20 kodunuz: YAZLIK":                               {"KIS20", "YAZLIK"},
+		"Kupon: %20lik indirim":                               {"%20"},
+		"İndirim kuponu: 50liralık":                           {"50 TL"},
+		"Not: YAZLIK ürünlerde %20":                           {"%20"},
+		"kod: 20lik":                                          nil,
+		"KIS20 kupon kodunuz iphone15 modellerinde geçerli":   {"KIS20"},
+		"KIS20 geldi, indirim kodunuz yaz20":                  {"KIS20", "yaz20"},
+		"KIS20 kodu A50 modellerinde geçerli":                 {"KIS20"},
+		"bu kupon koduyla iphone15 modellerinde %20 indirim":  {"%20"},
+		"iPhone15 kodu yaz20":                                 {"yaz20"},
+		"KIS20 ve kodunuz yaz20":                              {"KIS20", "yaz20"},
+		"kuponumuz kupon20 ile":                               {"kupon20"},
+		"şu kodla: YAZLIK":                                    {"YAZLIK"},
+		// A count, a channel, an amount or a percentage with an ending, also in capitals.
+		"KODU 24SAATLİĞİNE AÇTIK":             nil,
+		"KODU 3KEZLİĞİNE KULLANIN":            nil,
+		"KODU 3GÜNDÜR GEÇERLİ":                nil,
+		"KODU 5KİŞİYLE PAYLAŞIN":              nil,
+		"KODU 24SAATİN SONUNA KADAR KULLANIN": nil,
+		"KODU 3GÜNLERDE KULLANIN":             nil,
+		"kodu E-POSTAYLA gönderelim":          nil,
+		"KODU EPOSTADAN GÖNDERELİM":           nil,
+		"KODU SMSLE GÖNDERELİM":               nil,
+		"KODU 100LİRALIK ALIŞVERİŞTE":         {"100 TL"},
+		"KODU 100TLYE KADAR":                  {"100 TL"},
+		"KUPON %20LİK İNDİRİM":                {"%20"},
+		"kod 20AYDIN":                         {"20AYDIN"},
+		"kod 20GÜNDEM":                        {"20GÜNDEM"},
+		"kod EMAIL20":                         {"EMAIL20"},
+		// The colon is the one behind "kod", and a new line leaves it where it is.
+		"Kod:\n20YIL":                   {"20YIL"},
+		"Kodla indirim: 24SAAT geçerli": nil,
+		"İndirim kodla: 20YIL":          {"20YIL"},
+		// An amount with any word behind it is no code, as a count is none.
+		"Kod: 20LIKE":                             {"20LIKE"}, // "20lik" and an ending would be "20liğe"
+		"Kod 20LUKE":                              {"20LUKE"},
+		"KUPON 20LİKTE GEÇERLİ":                   nil,
+		"kod: 20LİK":                              nil,
+		"kuponu 20likte geçerli":                  nil,
+		"kodu 10ayse20 olarak duyuralım":          {"10ayse20"}, // begins like "10 ay", and ends in a number
+		"kuponun 100lirası bizden":                {"100 TL"},
+		"KUPONUN 100LİRASI BİZDEN":                {"100 TL"},
+		"KUPONUN 100LİRASINI BİZ ÖDÜYORUZ":        {"100 TL"},
+		"KUPONUN 100TLSİNDEN SONRASI":             {"100 TL"},
+		"kuponu 100tlüzeri alışverişte":           {"100 TL"},
+		"kodu 20likpaketlerde geçerli":            nil,
+		"kod: 100tlindirim":                       {"100 TL", "100tlindirim"}, // the colon says that it is the code
+		"kodunuz: 100lirası bizden":               {"100 TL"},
+		"kod 20AYSU":                              {"20AYSU"},
+		"(KIS20) koduyla TÜM ürünlerde":           {"KIS20"},
+		"PS5 (kodunuz YAZLIK)":                    {"PS5", "YAZLIK"},
+		"PS5 (kodunuz YAZLIK, kişi başı 1 kupon)": {"PS5", "YAZLIK"},
+		"PS5 (kodunuz YAZKUPON)":                  {"PS5", "YAZKUPON"},
+		"KIS20 (indirim koduyla) TÜM ürünlerde":   {"KIS20"},
+		"KIS20 (kodla) TÜM ürünlerde":             {"KIS20"},
+		"KIS20 (kuponunuz) TÜM ürünlerde":         {"KIS20"},
+		"KIS20 (kupon kodunuz) TÜM ürünlerde":     {"KIS20"},
+		"PS5 [kodunuz YAZLIK]":                    {"PS5", "YAZLIK"},
+		"PS5 – kodunuz yaz20":                     {"PS5", "yaz20"},
+		"PS5 — kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 - kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 -kodunuz YAZLIK":                     {"PS5", "YAZLIK"},
+		"PS5- kodunuz YAZLIK":                     {"PS5", "YAZLIK"},
+		"KIS-20 kodunuz iphone15 alanlara":        {"KIS-20"},
+		"kod: -yaz20-":                            {"yaz20"},
+		"KIS20 (indirim kodu) TÜM ürünlerde":      {"KIS20"},
+		"KIS20 [KODUNUZ] TÜM ürünlerde":           {"KIS20"},
+		"İndirim kodu (kupon) YAZLIK":             {"YAZLIK"},
+		"kodunuz (YAZLIK) TÜM ürünlerde":          {"YAZLIK"},
+		"PS5 | kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 / kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 • kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5… kodunuz YAZLIK":                     {"PS5", "YAZLIK"},
+		"PS5 👉 kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 * kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 ❤️ kodunuz YAZLIK":                   {"PS5", "YAZLIK"},
+		"“KIS20” kodunuz iphone15 modellerinde":   {"KIS20"},
+		"KIS20' kodunuz iphone15 modellerinde":    {"KIS20"},
+		"kod: 👉 20YIL":                            {"20YIL"},
+		"KODU 24SAATLIGINE ACTIK":                 nil,
+		"kod: (20YIL)":                            {"20YIL"}, // a bracket leaves the colon where it is
+		"kod: - 20YIL":                            {"20YIL"},
+		// Missed: "PS5" has the form of a code, so the one behind the word is not looked for. A colon helps.
+		"PS5 kodu yaz20":  {"PS5"},
+		"PS5 kodu: yaz20": {"PS5", "yaz20"},
 	} {
 		if got := offers(text); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", text, got, want)
@@ -180,5 +311,20 @@ func TestWordsOfTheAudienceAreNoOffer(t *testing.T) {
 	a.Offer = Offer{Discount: "%20 indirim ve ücretsiz kargo"}
 	if r, faults := check(a, who+" müşterilere %20 indirim"); len(faults) > 0 || !slices.Contains(kinds(r.Warnings), OfferInvented) {
 		t.Errorf("%v, %v; want the free shipping told as made up", faults, r.Warnings)
+	}
+}
+
+// A count right behind "kod" is no code, in small letters and in capitals, and is
+// one behind a colon.
+func TestACountIsNoCode(t *testing.T) {
+	for _, count := range strings.Fields("3gün 3hafta 3ay 3yıl 3sene 3saat 3dakika 3kez 3defa 3kişi 3adet") {
+		for _, c := range []string{count, strings.ToUpperSpecial(unicode.TurkishCase, count)} {
+			if got := offers("kodu " + c + " geçerli"); len(got) != 0 {
+				t.Errorf("kodu %s: %q, want no code", c, got)
+			}
+			if got := offers("kod: " + c); !slices.Equal(got, []string{c}) && len(c) > len("3ay") {
+				t.Errorf("kod: %s: %q, want it", c, got)
+			}
+		}
 	}
 }
