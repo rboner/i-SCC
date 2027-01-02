@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -47,8 +47,22 @@ it('lists the campaigns, and says when it is not Claude who answers', async () =
   expect(link).toHaveStyle({ overflow: 'hidden', minWidth: '220px' });
   const styles = Array.from(document.querySelectorAll('style'), (s) => s.textContent).join('');
   expect(styles).toMatch(/-webkit-line-clamp:\s*3/);
-  expect(screen.getByRole('cell', { name: '1.240' })).toBeInTheDocument();
+  const row = screen.getByRole('row', { name: /Konya/ });
+  expect(within(row).getByRole('cell', { name: 'Bitti' })).toBeInTheDocument();
+  expect(within(row).getByRole('cell', { name: '1.240' })).toBeInTheDocument();
+  expect(within(row).getByRole('cell', { name: /^30 Aralık/ })).toBeInTheDocument();
   expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
+});
+
+it('says why there is no list, until there is one', async () => {
+  const list = answers['GET /api/campaigns'];
+  delete answers['GET /api/campaigns'];
+  at('/');
+  const all = within(screen.getByRole('region', { name: 'Bütün kampanyalar' }));
+  expect(await all.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+  if (list) answers['GET /api/campaigns'] = list;
+  expect(await all.findByRole('link', { name: "Konya'dakilere" }, { timeout: 4000 })).toBeInTheDocument();
+  expect(all.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
 });
 
 it('says that there is no campaign yet, and that a long list is only the newest', async () => {
@@ -86,6 +100,16 @@ it('begins a campaign from an example and has its brief read', async () => {
   expect(asked.filter((c) => c.startsWith('POST'))).toEqual(['POST /api/campaigns', 'POST /api/campaigns/9/audience']);
 });
 
+it('says that a brief is too long also when the limit could not be loaded at first', async () => {
+  const catalog = answers['GET /api/catalog'];
+  delete answers['GET /api/catalog'];
+  at('/');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Brief' }), { target: { value: 'ş'.repeat(2001) } });
+  await waitFor(() => expect(asked).toContain('GET /api/catalog'));
+  if (catalog) answers['GET /api/catalog'] = catalog;
+  expect(await screen.findByText(/en fazla 2\.000 karakter olabilir/, {}, { timeout: 4000 })).toBeInTheDocument();
+});
+
 it('says that a brief is too long before it is sent', async () => {
   at('/');
   const brief = screen.getByRole('textbox', { name: 'Brief' });
@@ -114,8 +138,11 @@ it('takes no letters while a campaign begins, which would not be in it', async (
   );
   at('/');
   const box = screen.getByRole('textbox', { name: 'Brief' });
+  const begin = screen.getByRole('button', { name: 'Kitleyi bul' });
+  expect(begin).toBeDisabled();
   await userEvent.type(box, 'Herkese');
-  await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+  await userEvent.click(begin);
+  expect(begin).toBeDisabled();
   await userEvent.type(box, ' ek');
   expect(box).toHaveValue('Herkese');
   expect(screen.getByRole('button', { name: 'Terk edilen sepet' })).toHaveAttribute('aria-disabled', 'true');
