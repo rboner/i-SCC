@@ -175,6 +175,75 @@ it('says nothing about a rule that was not counted', async () => {
   expect(screen.getByText('Bu koşul olmasa 1.200 müşteri daha eklenirdi.')).toBeInTheDocument();
 });
 
+it('saves other values of a condition, and none only after there is one', async () => {
+  const inCity: Audience = {
+    ...audience,
+    segment: {
+      scope: 'filtered',
+      rule: {
+        match: 'all',
+        conditions: [{ id: 'c1', type: 'attribute', field: 'city', operator: 'in', values: ['Bursa'] }],
+      },
+    },
+  };
+  const onSave = vi.fn<(edit: Edit) => void>();
+  render(
+    <Conditions
+      audience={inCity}
+      reach={undefined}
+      catalog={{ ...catalog, values: { city: ['Bursa', 'Ankara'] } }}
+      typedIn={[]}
+      outdated={false}
+      focus={false}
+      busy={false}
+      onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
+      onSave={onSave}
+    />,
+  );
+  const values = screen.getByRole('combobox', { name: 'Değerler' });
+  const save = screen.getByRole('button', { name: 'Değişikliği kaydet' });
+  await userEvent.click(values);
+  await userEvent.click(screen.getByRole('option', { name: 'Ankara' }));
+  await userEvent.click(save);
+  expect(onSave.mock.lastCall?.[0].segment.rule?.conditions).toEqual([
+    { id: 'c1', type: 'attribute', field: 'city', operator: 'in', values: ['Bursa', 'Ankara'] },
+  ]);
+  await userEvent.type(values, '{Backspace}{Backspace}');
+  expect(save).toBeDisabled();
+});
+
+it('saves what is offered, each part in its place', async () => {
+  const { onSave, save } = open();
+  for (const [name, value] of [
+    ['İndirim', '50 TL'],
+    ['Kod', 'YAZ50'],
+    ['Son gün', '10 Ocak'],
+  ] as const) {
+    await userEvent.clear(screen.getByRole('textbox', { name }));
+    await userEvent.type(screen.getByRole('textbox', { name }), value);
+  }
+  await userEvent.click(save());
+  expect(onSave.mock.lastCall?.[0].offer).toEqual({ discount: '50 TL', code: 'YAZ50', ends: '10 Ocak' });
+});
+
+it('takes no number above the highest one, and says which that is', async () => {
+  open();
+  const days = screen.getByRole('textbox', { name: 'Son kaç gün' });
+  expect(screen.queryByText(/^En çok/)).not.toBeInTheDocument();
+  await userEvent.clear(days);
+  await userEvent.type(days, '999');
+  expect(days).toHaveValue('365');
+  expect(screen.getByText('En çok 365')).toBeInTheDocument();
+});
+
+it('says each condition in words', () => {
+  open();
+  expect(screen.getByText('yaşı en az 30 olanlar')).toBeInTheDocument();
+  expect(screen.getByText('son 30 günde alışveriş yapmayanlar')).toBeInTheDocument();
+});
+
 it('tells of every change, of a channel, a condition and the offer', async () => {
   const onEdit = vi.fn();
   render(
