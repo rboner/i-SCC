@@ -6,7 +6,8 @@ import type { WritingEvent } from './types/api';
 afterEach(() => vi.unstubAllGlobals());
 
 const delta = 'event: delta\ndata: {"field":"body","text":"Merhaba"}\n\n';
-const final = 'event: final\ndata: {"outcome":"ready","current":true,"subject":"","body":"Merhaba","problems":[]}\n\n';
+const final =
+  'event: final\ndata: {"outcome":"ready","version":1,"current":true,"subject":"","body":"Merhaba","problems":[]}\n\n';
 
 /** An answer whose body arrives in these pieces of bytes. */
 const streamed = (...pieces: Uint8Array[]) =>

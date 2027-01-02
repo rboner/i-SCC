@@ -38,9 +38,9 @@ export function Message({
   onRewrite: () => void;
   onSaved: () => Promise<void>;
 }) {
-  // The version somebody has saved over, and the one the campaign had then. The
-  // form begins again with the next one, and the keyboard goes back into it.
-  const [saved, setSaved] = useState<{ over: number; instead: number }>();
+  // The version somebody has saved over, and the one it became. The form begins
+  // again with that one, and the keyboard goes back into it.
+  const [saved, setSaved] = useState<{ over: number; as: number }>();
   // A text that failed is shown to be corrected, when there is no other one
   // or when it has just been written. One for another audience is over.
   const last = newest?.status === 'failed' && newest.stale ? null : newest;
@@ -55,11 +55,12 @@ export function Message({
   const [held, setHeld] = useState<{ text: Text | null }>();
   const mine = held?.text?.version ?? 0;
   const theirs = next?.version ?? 0;
-  const isSaved = saved?.over === mine && saved.instead !== theirs;
+  const isSaved = saved?.over === mine && theirs >= saved.as;
   const outdated = held !== undefined && mine !== theirs && !isSaved;
   if (typed && !generating && !held) setHeld({ text: next });
   if (held && (generating || (!typed && !outdated))) setHeld(undefined);
-  const shown = outdated ? held.text : next;
+  // As the campaign has it now, where it still names it: its warnings are about the offer of today.
+  const shown = outdated ? ([newest, current].find((t) => t?.version === mine) ?? held.text) : next;
   const version = shown?.version ?? 0;
   const onEdited = useCallback(
     (channel: Channel, is: boolean) => {
@@ -122,10 +123,13 @@ export function Message({
             onTyped={onEdited}
             outdated={outdated}
             onGivenUp={() => setHeld(undefined)}
-            onSaved={() => {
-              setSaved({ over: version, instead: theirs });
+            // What is typed after that was not saved with it.
+            onEdit={() => setSaved(undefined)}
+            onSaved={(as) => {
+              setSaved({ over: version, as });
               return onSaved();
             }}
+            onApproved={onSaved}
           />
         </>
       )}

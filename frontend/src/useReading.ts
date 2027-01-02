@@ -16,7 +16,9 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
   const navigate = useNavigate();
   const wanted = (location.state as { read?: boolean } | null)?.read === true && !campaign.audience;
   const [reading, setReading] = useState<Reading>();
-  const [asking, setAsking] = useState(() => wanted || readingOf(campaign.id) !== undefined);
+  // Taken when the page is drawn: a reading can end before the effect below runs, and nobody would ever say that it is over.
+  const [found] = useState(() => readingOf(campaign.id));
+  const [asking, setAsking] = useState(wanted || found !== undefined);
   const [error, setError] = useState<unknown>();
 
   const finish = useCallback(
@@ -38,11 +40,11 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
   };
 
   useEffect(() => {
-    const under = readingOf(campaign.id);
+    const under = found ?? readingOf(campaign.id);
     if (!wanted && !under) return;
     if (wanted) void navigate('.', { replace: true, state: null });
     void finish(under ?? readBrief(campaign.id, false));
-  }, [wanted, navigate, finish, campaign.id]);
+  }, [wanted, navigate, finish, found, campaign.id]);
 
   return { reading, asking, read, error, setError };
 }

@@ -75,7 +75,11 @@ export const api = {
     call<unknown>('PUT', `/campaigns/${id}/segment`, { ...segment, channels, offer }),
   reach: (id: number, signal?: AbortSignal) => call<Reach>('GET', `/campaigns/${id}/reach`, undefined, signal),
   setText: (id: number, channel: Channel, subject: string, body: string) =>
-    call<unknown>('PUT', `/campaigns/${id}/content/${channel}`, channel === 'email' ? { subject, body } : { body }),
+    call<{ version: number }>(
+      'PUT',
+      `/campaigns/${id}/content/${channel}`,
+      channel === 'email' ? { subject, body } : { body },
+    ),
   review: (id: number, everyone: boolean) => call<Review>('POST', `/campaigns/${id}/review`, { everyone }),
   /** `already` when somebody has approved it before. Then nothing was sent for this call. */
   approve: (id: number, review: number, accepted: boolean) =>

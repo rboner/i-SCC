@@ -161,6 +161,32 @@ describe('the brief', () => {
     expect(times('POST /api/campaigns/1/audience')).toBe(1);
   });
 
+  it('that has just been read when the page opens is not waited for', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      const response = others(path, init);
+      return path.endsWith('/audience') ? slow : response;
+    });
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({});
+    campaign = { ...campaign, audience: undefined, version: undefined };
+    const first = open({ read: true });
+    expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
+    first.unmount();
+    // The answer is here as soon as the page is drawn, before React runs its effects.
+    const drawn = new MutationObserver(() => {
+      if (!screen.queryByRole('progressbar', { name: 'Brief okunuyor' })) return;
+      drawn.disconnect();
+      campaign = { ...campaign, audience: { ...audience, criteria: [] }, version: 7 };
+      answer(Response.json({ ...audience, outcome: 'ready', current: true }));
+    });
+    drawn.observe(document.body, { childList: true, subtree: true });
+    open();
+    expect(await screen.findByText('12 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
+    expect(times('POST /api/campaigns/1/audience')).toBe(1);
+  });
+
   it('is read once when the list opens the page, and the page says what came out', async () => {
     campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
     answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...nothing, outcome: 'refused', current: true });
