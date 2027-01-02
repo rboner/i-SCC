@@ -385,6 +385,8 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"BEDAVA ile alın", audience.Offer{Code: "BEDAVA"}, nil},
 		{"KARGO BEDAVA! BEDAVA ile alın", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
 		{"KARGO BEDAVA! BEDAVA ile alın", audience.Offer{Discount: "KARGO BEDAVA", Code: "BEDAVA"}, nil},
+		// The price: the second one is taken for a promise.
+		{"BEDAVA ile alın, BEDAVA ile kazanın", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
 		// A code is called one before it and behind it, in any case of its letters,
 		// and in the offer as well as in the text. Without that it is a word.
 		{"%10 indirim, kod BEDAVA", audience.Offer{Discount: "%10 indirim, kod BEDAVA", Code: "BEDAVA"}, nil},
