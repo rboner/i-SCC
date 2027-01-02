@@ -33,6 +33,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether a call was refused because the campaign has been approved. */
+export const isApproved = (error: unknown) => error instanceof ApiError && error.code === 'approved';
+
 async function failure(response: Response): Promise<ApiError> {
   let body: { error?: string; code?: string; problems?: string[]; changed?: Changed } = {};
   try {
@@ -76,6 +79,7 @@ export const api = {
   /** The word for everyone is given for one version of the audience, so that goes along. */
   review: (id: number, version: number, everyone: boolean) =>
     call<Review>('POST', `/campaigns/${id}/review`, { version, everyone }),
+  /** A second answer to the same review is no mistake: the first one can have been lost. */
   approve: (id: number, review: number, accepted: boolean) =>
     call<unknown>('POST', `/campaigns/${id}/approve`, { review, accepted }),
   progress: (id: number, signal?: AbortSignal) => call<Progress>('GET', `/campaigns/${id}/progress`, undefined, signal),
