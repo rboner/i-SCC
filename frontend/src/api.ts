@@ -75,7 +75,11 @@ export const api = {
     call<unknown>('PUT', `/campaigns/${id}/segment`, { ...segment, channels, offer }),
   reach: (id: number, signal?: AbortSignal) => call<Reach>('GET', `/campaigns/${id}/reach`, undefined, signal),
   setText: (id: number, channel: Channel, subject: string, body: string) =>
-    call<unknown>('PUT', `/campaigns/${id}/content/${channel}`, channel === 'email' ? { subject, body } : { body }),
+    call<{ version: number }>(
+      'PUT',
+      `/campaigns/${id}/content/${channel}`,
+      channel === 'email' ? { subject, body } : { body },
+    ),
   /** The word for everyone is given for one version of the audience, so that goes along. */
   review: (id: number, version: number, everyone: boolean) =>
     call<Review>('POST', `/campaigns/${id}/review`, { version, everyone }),
