@@ -104,48 +104,33 @@ func Drop(r Reading, index int) (Reading, bool) {
 		})
 	}
 	after.Segment = without(r.Segment, only)
-	told := after.askAgain(r)
+	after.askAboutPeople()
 	if after.Segment.Scope == segment.Filtered && after.Segment.Rule == nil && len(Open(after.Phrases, after.Segment)) == 0 &&
 		slices.ContainsFunc(after.Phrases, func(q Phrase) bool { return q.Role == RoleAudience }) {
 		// Nothing is left to filter by, and nobody is asked any more. A brief
 		// that never named an audience still has to be given one.
 		after.Segment = segment.Segment{Scope: segment.Everyone}
 	}
-	// What was said about a phrase goes with the phrase, and when somebody is
-	// asked about it instead. The offer is the same, so Carry needs no brief.
-	after.Warnings = slices.DeleteFunc(Carry(r, after, ""), func(w Warning) bool {
-		return w.Kind == PeopleElsewhere && !slices.ContainsFunc(after.Phrases, func(q Phrase) bool {
-			return q.Text == w.Value && q.Resolution != Dropped && !notMapped(q)
-		})
-	})
-	after.Warnings = append(after.Warnings, told...)
+	after.Warnings = carry(r, after, "") // the offer is the same, so this needs no brief
 	return after, true
 }
 
-// askAgain looks at the phrases that are not about the audience once more, after
-// the rule has lost a condition. "Gold üyelere %20" was in order as an offer
-// while the rule had the gold members. Now it goes to more people, and somebody
-// is asked, or is told when the phrase only may name them.
-func (r *Reading) askAgain(before Reading) (told []Warning) {
-	for i, p := range r.Phrases {
-		if p.Resolution == Dropped {
-			continue
-		}
-		switch now := peopleIn(*r, p); {
-		case now == certainly:
-			r.Phrases[i].Verdict, r.Phrases[i].Note = Unclear, saysWho(p, r.Offer)
-		case now == perhaps && !slices.ContainsFunc(before.Warnings, func(w Warning) bool { return w.Kind == PeopleElsewhere && w.Value == p.Text }):
-			told = append(told, mayNameSomebody(p))
-		}
-	}
-	return told
+// Again returns a reading after a person has written another rule, other channels
+// or another offer into it. What its phrases say of people is looked at once more,
+// and the warnings that are still true go along.
+func Again(before, after Reading, brief string) Reading {
+	after.Phrases = clonePhrases(after.Phrases)
+	after.askAboutPeople()
+	after.Warnings = carry(before, after, brief)
+	return after
 }
 
-// Carry returns the warnings of a reading that are still true after a person has
+// carry returns the warnings of a reading that are still true after a person has
 // changed its rule or its offer. A warning about a condition goes when the
 // condition is gone or says something else now: whoever changed it has seen it.
-// The others stay, since nobody has answered them.
-func Carry(before, after Reading, brief string) []Warning {
+// Whether a phrase may name people who are not the audience depends on the rule,
+// so that is told anew. The others stay, since nobody has answered them.
+func carry(before, after Reading, brief string) []Warning {
 	says := func(s segment.Segment, id string) string {
 		for _, c := range contents(s.Rule) {
 			if c.id == id {
@@ -157,6 +142,7 @@ func Carry(before, after Reading, brief string) []Warning {
 	out := []Warning{}
 	for _, w := range before.Warnings {
 		switch {
+		case w.Kind == PeopleElsewhere:
 		case w.ConditionID != "" && (says(after.Segment, w.ConditionID) == "" || says(after.Segment, w.ConditionID) != says(before.Segment, w.ConditionID)):
 		case w.Kind == CartPair:
 			// It names the window, which may be another one now.
@@ -169,7 +155,7 @@ func Carry(before, after Reading, brief string) []Warning {
 			out = append(out, w)
 		}
 	}
-	return out
+	return append(out, after.mayNameOthers()...)
 }
 
 // stillWrong returns what is left of a warning about an offer now that there is

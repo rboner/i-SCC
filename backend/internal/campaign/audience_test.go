@@ -196,6 +196,32 @@ func TestAnEditKeepsWhatTheBriefSaid(t *testing.T) {
 	}
 }
 
+// The offer is for the gold members, and a person gives the rule another tier by
+// hand. Nobody else is sent an offer for gold members without having said so.
+func TestAnEditAsksAboutTheOffer(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	tiers := func(values ...string) segment.Segment {
+		return segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+			{ID: "c1", Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: values}}}}
+	}
+	id := draftWith(t, conn, "Gold üyelere yazalım. Gold üyelere %10 indirim")
+	readBrief(t, conn, answering(t, "filtered", tiers("gold").Rule, phrase("Gold üyelere yazalım", "audience", "mapped", "c1"), phrase("Gold üyelere %10 indirim", "offer", "mapped")), id)
+	for _, edit := range []struct {
+		values []string
+		asked  bool
+	}{{[]string{"gold"}, false}, {[]string{"silver"}, true}, {[]string{"gold", "silver"}, true}, {[]string{"gold"}, false}} {
+		if _, _, err := campaign.SetSegment(ctx, conn, id, tiers(edit.values...), both, nil, now); err != nil {
+			t.Fatal(err)
+		}
+		texts(t, conn, id)
+		_, err := campaign.OpenReview(ctx, conn, id, 0, true, now)
+		if asked := strings.Contains(problem(err), "Gold üyelere %10 indirim"); asked != edit.asked {
+			t.Errorf("a rule for %q: %v, want the offer to be asked about: %v", edit.values, err, edit.asked)
+		}
+	}
+}
+
 // The same edit is sent again and again, with an id that a phrase names, and
 // at last with one channel less. The rule is the same each time, so the
 // texts stay. The test is the Go reviewer's.
