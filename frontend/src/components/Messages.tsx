@@ -32,7 +32,8 @@ export function Messages({
   onChange: () => Promise<void>;
 }) {
   const { drafts, results, write, forget, busy } = useWriting(campaign, channels, onChange);
-  const [asking, setAsking] = useState<Channel[]>();
+  /** The channels to be written, and those of them whose text is from a person. */
+  const [asking, setAsking] = useState<{ all: Channel[]; mine: Channel[] }>();
   // Where somebody has typed something and not saved it.
   const typed = useRef<Partial<Record<Channel, boolean>>>({});
   const onTyped = useCallback(
@@ -52,8 +53,13 @@ export function Messages({
 
   const ask = (some: Channel[]) => {
     // What a person wrote is not written over without a word, saved or not.
-    if (some.some((c) => current(c)?.origin === 'human' || typed.current[c])) setAsking(some);
+    const mine = some.filter((c) => current(c)?.origin === 'human' || typed.current[c]);
+    if (mine.length > 0) setAsking({ all: some, mine });
     else some.forEach((c) => void write(c));
+  };
+  const answer = (some: Channel[] = []) => {
+    some.forEach((c) => void write(c));
+    setAsking(undefined);
   };
 
   return (
@@ -81,7 +87,7 @@ export function Messages({
             catalog={catalog}
             onTyped={onTyped}
             onRewrite={() => ask([channel])}
-            onSaved={() => {
+            onChange={() => {
               forget(channel);
               return onChange();
             }}
@@ -89,12 +95,10 @@ export function Messages({
         ))}
       </Box>
       <RewriteDialog
-        channels={asking}
-        onKeep={() => setAsking(undefined)}
-        onRewrite={() => {
-          asking?.forEach((c) => void write(c));
-          setAsking(undefined);
-        }}
+        channels={asking?.mine}
+        onClose={() => answer()}
+        onKeep={() => answer(asking?.all.filter((c) => !asking.mine.includes(c)))}
+        onRewrite={() => answer(asking?.all)}
       />
     </>
   );

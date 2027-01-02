@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react';
 
 import type { Catalog, Channel, Text } from '../types/api';
 import type { Draft, Result } from '../types/page';
+import { useHeld } from '../useHeld';
 import { CHANNEL } from '../words';
 import { Editor } from './Editor';
 import { MessageTrouble } from './MessageTrouble';
@@ -24,7 +25,7 @@ export function Message({
   catalog,
   onTyped,
   onRewrite,
-  onSaved,
+  onChange,
 }: {
   campaign: number;
   channel: Channel;
@@ -36,11 +37,10 @@ export function Message({
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
-  onSaved: () => Promise<void>;
+  onChange: () => Promise<void>;
 }) {
-  // The version somebody has saved over, and the one it became. The form begins
-  // again with that one, and the keyboard goes back into it.
-  const [saved, setSaved] = useState<{ over: number; as: number }>();
+  // The version that was saved here. Its form takes the keyboard, and no later one.
+  const [mine, setMine] = useState<number>();
   // A text that failed is shown to be corrected, when there is no other one
   // or when it has just been written. One for another audience is over.
   const last = newest?.status === 'failed' && newest.stale ? null : newest;
@@ -48,22 +48,18 @@ export function Message({
     last?.status === 'failed' && last.body !== '' && (!current || last.version > current.version) ? last : null;
   const next = failed ?? current;
 
-  // The text that somebody types into stays until they save it or give it up,
-  // whatever the campaign would show by now. Otherwise what is typed is gone.
   const [typed, setTyped] = useState(false);
   const generating = draft !== undefined || (last?.status === 'generating' && !typed);
-  const [held, setHeld] = useState<{ text: Text | null }>();
-  const mine = held?.text?.version ?? 0;
-  const theirs = next?.version ?? 0;
-  const isSaved = saved?.over === mine && theirs >= saved.as;
-  const outdated = held !== undefined && mine !== theirs && !isSaved;
-  if (typed && !generating && !held) setHeld({ text: next });
-  if (held && (generating || (!typed && !outdated))) setHeld(undefined);
-  // Its field has had the keyboard, and comes back without it.
-  if (saved && generating) setSaved(undefined);
+  const { held, outdated, isEdited, onEdit, onSaved, giveUp } = useHeld(
+    { version: next?.version ?? 0, value: next },
+    typed && !generating,
+  );
+  if (isEdited && generating) giveUp();
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
-  const shown = outdated ? ([newest, current].find((t) => t?.version === mine) ?? held.text) : next;
+  const shown = held ? ([newest, current].find((t) => t?.version === held.version) ?? held.value) : next;
   const version = shown?.version ?? 0;
+  // Its field has had the keyboard, and comes back without it.
+  if (mine !== undefined && (generating || version > mine)) setMine(undefined);
   const onEdited = useCallback(
     (channel: Channel, is: boolean) => {
       setTyped(is);
@@ -79,15 +75,7 @@ export function Message({
           {!generating && shown && (shown.origin === 'human' ? 'sizin metniniz' : 'model yazdı')}
         </Typography>
         {current && !generating && (
-          <Button
-            size="small"
-            disabled={waits}
-            onClick={() => {
-              setSaved(undefined);
-              onRewrite();
-            }}
-            sx={{ ml: 'auto' }}
-          >
+          <Button size="small" disabled={waits} onClick={onRewrite} sx={{ ml: 'auto' }}>
             Yeniden yazdır
           </Button>
         )}
@@ -96,25 +84,25 @@ export function Message({
         <MessageWriting draft={draft} channel={channel} />
       ) : (
         <>
-          <MessageTrouble result={result} last={outdated ? shown : last} />
-          {failed && current && !outdated && (
+          <MessageTrouble result={result} last={held ? shown : last} />
+          {failed && current && !held && (
             <Typography variant="body2" sx={{ mb: 1.5 }}>
               Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
             </Typography>
           )}
-          {outdated && (
+          {held && (
             <Alert severity="info" sx={{ mb: 1.5 }}>
               {next
                 ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
                 : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
             </Alert>
           )}
-          {current?.stale && !failed && !outdated && (
+          {current?.stale && !failed && !held && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Bu metin başka bir kitle ya da teklif için yazıldı.
             </Alert>
           )}
-          {!shown && !outdated && (
+          {!shown && !held && (
             <Typography color="textSecondary" sx={{ mb: 1.5 }}>
               Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
             </Typography>
@@ -122,21 +110,21 @@ export function Message({
           <Editor
             // Begins again with another version, and keeps what is typed until then.
             key={version}
-            focus={saved?.as === version}
+            focus={mine === version}
             campaign={campaign}
             channel={channel}
             text={shown ?? EMPTY}
             catalog={catalog}
             onTyped={onEdited}
             outdated={outdated}
-            onGivenUp={() => setHeld(undefined)}
-            // What is typed after that was not saved with it.
-            onEdit={() => setSaved(undefined)}
+            onGivenUp={giveUp}
+            onEdit={onEdit}
             onSaved={(as) => {
-              setSaved({ over: version, as });
-              return onSaved();
+              setMine(as);
+              onSaved(as);
+              return onChange();
             }}
-            onApproved={onSaved}
+            onApproved={onChange}
           />
         </>
       )}
