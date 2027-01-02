@@ -50,6 +50,8 @@ export function Approval({
   }
   const { everyone = false, asked = false, error }: Partial<Said> = said.version === version ? said : {};
   const say = (more: Partial<Said>) => setSaid((s) => ({ ...(s.version === version ? s : {}), ...more, version }));
+  // Somebody does something about it, or about something else.
+  if (unsaved && error !== undefined) say({ error: undefined });
 
   // Also when the server has just said so and the numbers could not be loaded.
   const needsWord = everybody || asked;
