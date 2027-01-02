@@ -57,6 +57,7 @@ func between(s, from, to string) string {
 }
 
 const (
+	or     = `(?:ya(?: )?da|ve(?: )?ya(?:hut)?|yahut)` // also as people misspell it
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
 	folks  = `(?:müşteri|üye|kullanıcı)(?:l[ae]r\p{L}*|[mydns]\p{L}*)?` // and not "üyelik"
@@ -75,7 +76,7 @@ const (
 
 var (
 	cartWords     = turkish(window + `sepet\p{L}*((?: \p{L}+){0,3}?) (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
-	purchaseWords = turkish(window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
+	purchaseWords = turkish(window + times + `(hiç |hiç(?: )?bir (?:şey |ürün )?|hiçbirşey )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = turkish(window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
 	notThem       = turkish(` olmayan`)
 	ageOver       = turkish(`(\d+) yaş(?: ve)? (?:üstü|üzeri)\p{L}*` + are)
@@ -99,19 +100,32 @@ var (
 	endWords      = turkish(`son gün (\d+ \p{L}+)`)
 	channelWords  = turkish(`(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = turkish(manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
-	orWords       = turkish(`(?:^|[^\p{L}])(?:ya da|veya)[^\p{L}\d]*$`) // right in front of a phrase
-	signalWords   = regexp.MustCompile(`mock:\p{L}+`)                   // goes on to the texts
-	peopleWords   = turkish(lately + `[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:` + folks + `|kişil[ae]r\p{L}*)`)
+	// An "or" in the same part of a sentence as the phrase behind it: "ya da son
+	// bir ayda alışveriş yapan". A mark or a new line ends what it is about.
+	orWords     = turkish(`(?:^|[^\p{L}])` + or + `(?:[^\p{L}\d]*$|[^\p{L}\d]+(?:[^,.;:!?\n]|\d[.,]\d)*$)`)
+	signalWords = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
+	peopleWords = turkish(lately + `[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:` + folks + `|kişil[ae]r\p{L}*)`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                         // "Samsun'dakilere"
-	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) hariç`) // "çalışanlarımız hariç"
-	asPeople       = turkish(`(?:[dt][ae]ki|ç(?:ı|i|u|ü))l[ae]r\p{L}* `)                 // "kampanyadakiler hariç", "kargocular hariç"
+	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                                               // "Samsun'dakilere"
+	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) (?:haricinde|hariç|dışında)`) // "çalışanlarımız hariç"
+	asPeople       = turkish(`(?:[dt][ae]ki|ç(?:ı|i|u|ü))l[ae]r\p{L}* `)                                       // "kampanyadakiler hariç", "kargocular hariç"
 	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
-	onlyPeople     = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* )*$`) // between a phrase and its "no"
-	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
-	goods          = turkish(`^(?:` + moments + ` |\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
+	// What can stand between a group and a verb about it: anything in the same part
+	// of a sentence.
+	samePart     = turkish(`^(?:[^,.;:!?\n]|\d[.,]\d)*$`)
+	sameSentence = turkish(`^(?:\s*|(?:[^.;:!?\n]|\d\.\d)*)$`)                       // also behind a comma
+	onlyPeople   = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
+	label        = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
+	// What joins a phrase with the one behind it, and how a phrase ends that says to
+	// whom: "müşterilere", "30 yaş üstüne". Any other one right in front of a group
+	// says more about that: "Bursa'daki", "30 yaş altı", "alışveriş yapan".
+	joins         = turkish(`^,? (?:ve|ile|` + or + `) $`)
+	toWhom        = turkish(`(?:l[ae]r|(?:ı|i|u|ü)(?:n|z)|['’]y?)[ae]$`)
+	categoryWords = turkish(strings.Join(everyName(catalog.Category), "|"))
+	// Of an offer, and no people: what it is not for, and when it does not hold.
+	goods = turkish(`^(?:` + moments + ` |bun|\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|` + strings.Join(everyName(catalog.Category), "|") + `)`)
 )
 
 // everyName returns the values of a field and their other names, ready to be
@@ -150,7 +164,7 @@ const (
 func names(field, ending string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
 	one := `(?:` + strings.Join(all, "|") + `)` + ending
-	return turkish(one + `(?:(?:,| ve| veya| ya da)? ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
+	return turkish(one + `(?:(?:,| ve| ` + or + `)? ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
 		turkish(`(?:` + strings.Join(all, "|") + `)`)
 }
 
@@ -208,8 +222,9 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
 var (
-	twiceNo             = turkish(` olmayan.*` + excluded + `$`)
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
+	excepts             = turkish(excluded + `$`)
+	leavesOut           = turkish(`(?:` + excluded + `| dahil değil\p{L}*)$`)
 	cityWords, cityName = names(catalog.City, townEnding)
 	tierWords, tierName = names(catalog.LoyaltyTier, ending)
 )

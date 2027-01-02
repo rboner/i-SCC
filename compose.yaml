@@ -36,7 +36,8 @@ services:
       - rabbitmq-data:/var/lib/rabbitmq
     ports:
       # The management UI, for this machine only. Log in as guest / guest.
-      - "127.0.0.1:15672:15672"
+      # RABBITMQ_UI_PORT chooses another port when 15672 is taken.
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
     healthcheck:
       # Fails while the node runs but its listeners are closed, which a plain
       # ping would report as healthy. It runs as the user of the broker: a

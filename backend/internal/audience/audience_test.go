@@ -330,6 +330,7 @@ func TestAWordThatBeginsWithADay(t *testing.T) {
 func TestTheNumbersOfAPhrase(t *testing.T) {
 	for phrase, want := range map[string][]int64{
 		"son 30 günde":             {30},
+		"1500.50 TL":               nil,
 		"en az 10.000 TL harcamış": {10000},
 		"iki haftadır":             {2, 14},
 		"son 3 ayda":               {3, 90},

@@ -333,7 +333,7 @@ func (r *Report) texts(p printer) {
 		list(p, notes)
 	}
 	if len(without) > 0 {
-		p("No text was written for %s: no reading was without an open question.\n", strings.Join(without, ", "))
+		p("No text was written for %s: no reading had a rule without an open question.\n", strings.Join(without, ", "))
 	}
 	if len(cut) > 0 {
 		p("The run ended before all the texts of %s were written.\n", strings.Join(cut, ", "))

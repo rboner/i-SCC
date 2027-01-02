@@ -1,6 +1,6 @@
 # Decisions
 
-The choices that shape this project: what else there was, why it is this way, what it costs, and the test that falls without it. Every smaller choice, what each review found and how it was checked is in `docs/decision-log.md`. The developer decided on the stack, the queues and the plan (`docs/design-plan.md`, in Turkish); an agent wrote the code and this page, and the developer decides at each merge.
+The choices that shape this project: what else there was, why it is this way, what it costs, and the test that falls without it, where a test can. Every smaller choice, what each review found and how it was checked is in `docs/decision-log.md`. The developer decided on the stack, the queues and the plan (`docs/design-plan.md`, in Turkish); an agent wrote the code and this page, and the developer decides at each merge.
 
 **The model proposes a rule, and code decides.** Claude turns a brief into JSON of a small rule language. Code checks it against a catalogue and builds the query from fixed pieces, with every value as an argument, and a role that can only read runs it. Instead of: SQL from the model, which nobody could check. Price: what the language cannot say, no campaign can have. `TestNoValueOfARuleIsInTheTextOfTheQuery`, `TestTheReaderRoleCannotWrite`.
 

@@ -207,6 +207,18 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+// What is taken out of a text leaves everything else at its place.
+func TestANumberIsTakenOutInPlace(t *testing.T) {
+	for text, want := range map[string]string{
+		"20 % 10 Ocak'a kadar": "#    10 Ocak'a kadar",
+		"10 Ocak % 20 indirim": "10 Ocak #    indirim",
+	} {
+		if got := audience.WithoutAmounts(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
 // The last day, an offer without a number, and a number to call.
 func TestCompareWhatHasNoValue(t *testing.T) {
 	until, free, sunday := audience.Offer{Ends: "10 Ocak"}, audience.Offer{Discount: "ücretsiz kargo"}, audience.Offer{Ends: "pazar günü"}
@@ -219,6 +231,89 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"10 OCAK'a kadar", until, nil},
 		{"10.01.2027 gününe kadar", until, nil},
 		{"10/1 son gün", until, nil},
+		{"Son gün 1/2.", audience.Offer{Ends: "1 Şubat"}, nil},
+		{"1/2'ye kadar", audience.Offer{}, []string{NotOffered + " 1 Şubat"}},
+		{"İkinci ürün 1/2 fiyatına", audience.Offer{}, nil},
+		{"Fiyatın 1/2'si bizden, 3/4 oranında", audience.Offer{}, nil},
+		{"500 TL indirim", audience.Offer{Discount: "500 TL indirim"}, nil},
+		{"1.500 TL indirim sizi bekliyor", audience.Offer{Discount: "500 TL indirim"}, []string{NotOffered + " 1500 TL", OfferLeft + " 500 TL"}},
+		{"%20,5 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " %20.5", OfferLeft + " %20"}},
+		{"yaz20 ile alın", audience.Offer{Code: "YAZ20"}, nil},
+		{"36 38 40 42 44 beden", audience.Offer{}, nil},
+		{"36-38-40-42-44 numaralar", audience.Offer{}, nil},
+		{"36/38/40/42/44/46", audience.Offer{}, nil},
+		{"98-104-110-116 beden", audience.Offer{}, nil},
+		{"104-110-116-122 beden", audience.Offer{}, nil},
+		{"5-6 7-8 9-10 11-12 yaş", audience.Offer{}, nil},
+		// A number to call stays one behind other numbers.
+		{"90 532 111 22 33", audience.Offer{}, []string{PhoneInIt + " 90 532 111 22 33"}},
+		{"90 0532 111 22 33", audience.Offer{}, []string{PhoneInIt + " 90 0532 111 22 33"}},
+		{"7/24 0850 123 45 67 numarasından", audience.Offer{}, []string{PhoneInIt + " 7/24 0850 123 45 67"}},
+		{"7/24 444 1 234", audience.Offer{}, []string{PhoneInIt + " 7/24 444 1 234"}},
+		{"Bağdat Cad. No: 12 0216 345 67 89", audience.Offer{}, []string{PhoneInIt + " 12 0216 345 67 89"}},
+		{"212 345 6789", audience.Offer{}, []string{PhoneInIt + " 212 345 6789"}},
+		{"+36 38 40 42 44", audience.Offer{}, []string{PhoneInIt + " +36 38 40 42 44"}},
+		// A part of something, and a day in front of words that begin like a price.
+		{"İKİNCİ ÜRÜN 1/2 FİYATINA", audience.Offer{}, nil},
+		{"Fiyatın 1/3'ü bizden, ücretin 1/4'ü de", audience.Offer{}, nil},
+		{"1/2 ücretine", audience.Offer{}, nil},
+		{"10/1 fiyatına son gün", audience.Offer{Ends: "10 Ocak"}, nil},
+		{"Son gün 5/12 fiyatlar artıyor", audience.Offer{Ends: "5 Aralık"}, nil},
+		{"1/2/2027 fiyatına son gün", audience.Offer{Ends: "1 Şubat"}, nil},
+		{"Son gün 5/12 ücretsiz kargo", audience.Offer{Discount: "ücretsiz kargo", Ends: "5 Aralık"}, nil},
+		{"Son gün: 5/12\nFiyatına KDV dahildir.", audience.Offer{Ends: "5 Aralık"}, nil},
+		{"1/3'e kadar, 2/3'te bitiyor", audience.Offer{}, []string{NotOffered + " 1 Mart", NotOffered + " 2 Mart"}},
+		{"3/6/9/12 taksit, 6/8/10/12 yaş", audience.Offer{}, nil},
+		// A point in front of the kuruş.
+		{"%12.5 indirim", audience.Offer{Discount: "%12,5 indirim"}, nil},
+		{"99.90 TL", audience.Offer{Discount: "99,90 TL"}, nil},
+		{"Sadece 29.10 TL", audience.Offer{Discount: "29,10 TL"}, nil}, // no 29th of October
+		{"1.500.50 TL", audience.Offer{Discount: "1.500,50 TL"}, nil},
+		{"Son gün 31.12 %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " 31 Aralık"}},
+		{"%20 indirim, KIS-20. Kodunuz: BAHAR", audience.Offer{Discount: "%20 indirim", Code: "KIS-20"}, []string{NotOffered + " BAHAR"}},
+		{"Son gün 10.01 %20 indirim", audience.Offer{Discount: "%20 indirim", Ends: "10 Ocak"}, nil},
+		{"Son gün 10.01 ₺500 indirim", audience.Offer{Discount: "500 TL indirim", Ends: "10 Ocak"}, nil},
+		{"Son gün 10.01 % 20 indirim", audience.Offer{Discount: "%20 indirim", Ends: "10 Ocak"}, nil},
+		{"12.5 % indirim, 7.5 %", audience.Offer{Discount: "%12,5 indirim ve %7,5"}, nil},
+		{"Sepette %12.5", audience.Offer{Discount: "%12,5"}, nil},
+		{"20% 10.01'e kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"20 % 10.01'e kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"20 % 10 Ocak'a kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"Son gün 10.01 % 20 indirim", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"20 % 10/1'e kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"20 % 10.1.2027'ye kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"12.5 % 10.01'e kadar", audience.Offer{Discount: "%12,5", Ends: "10 Ocak"}, nil},
+		{"12,5 % 10.01'e kadar", audience.Offer{Discount: "%12,5", Ends: "10 Ocak"}, nil},
+		{"12.5% 10.01'e kadar", audience.Offer{Discount: "%12,5", Ends: "10 Ocak"}, nil},
+		{"20\u00a0% 10 Ocak'a kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"20\u00a0%\u00a010\u00a0Ocak'a kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"Son gün 31.01 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "31 Ocak"}, nil},
+		{"Son gün 31.01.2027 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "31 Ocak"}, nil},
+		{"Son gün 31/1 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "31 Ocak"}, nil},
+		{"Son gün 10 Ocak 18:00 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "10 Ocak 18:00"}, nil},
+		{"İndirim:20 % 10 Ocak'a kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"KIS20 % 10 Ocak indirimi", audience.Offer{Discount: "%10", Code: "KIS20"}, nil},
+		{"KIS-20 % 10 Ocak indirimi", audience.Offer{Discount: "%10", Code: "KIS-20"}, nil},
+		{"Sepette % 12.5", audience.Offer{Discount: "%12,5"}, nil},
+		{"% 12.5 indirim", audience.Offer{Discount: "%12,5"}, nil},
+		{"Son gün 10.01 %12.5 indirim", audience.Offer{Discount: "%12,5", Ends: "10 Ocak"}, nil},
+		{"Bilgi 0212.345.67.89 %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{PhoneInIt + " 0212.345.67.89"}},
+		{"99.90 ₺ 3 taksit", audience.Offer{Discount: "99,90 TL"}, nil},
+		{"99.90₺ 3 taksit, 1.500.50 ₺ 5 taksit", audience.Offer{Discount: "99,90 TL ve 1.500,50 TL"}, nil},
+		{"149.05 ₺ 3 taksit", audience.Offer{Discount: "149,05 TL"}, nil}, // no day has the number 149
+		{"Sadece ₺99.90", audience.Offer{Discount: "99,90 TL"}, nil},
+		{"₺199.90 yerine ₺99.90", audience.Offer{Discount: "199,90 TL yerine 99,90 TL"}, nil},
+		{"₺1.500 indirim", audience.Offer{Discount: "1500 TL"}, nil},
+		{"500 ₺ 10.01'e kadar", audience.Offer{Discount: "500 TL", Ends: "10 Ocak"}, nil},
+		{"Son gün 31.12 ₺500 indirim", audience.Offer{Discount: "500 TL indirim", Ends: "31 Aralık"}, nil},
+		// A time of day, and the sign belongs to the number behind it.
+		{"Son gün 10 Ocak 18.30 ₺500 indirim", audience.Offer{Discount: "500 TL indirim", Ends: "10 Ocak 18:30"}, nil},
+		{"Son gün 10 Ocak saat 18.30 ₺500 indirim", audience.Offer{Discount: "500 TL indirim", Ends: "10 Ocak 18:00"}, []string{OfferLeft + " 18:00"}},
+		{"18.90₺ 3 taksit", audience.Offer{Discount: "18,90 TL"}, nil},
+		{"19.90 ₺ 29.90 ₺ 3 taksit", audience.Offer{Discount: "19,90 TL ve 29,90 TL"}, nil},
+		{"1.299.10 ₺ 3 taksit", audience.Offer{Discount: "1.299,10 TL"}, nil},
+		{"1.299.10 ₺ 149.05 ₺ 3 taksit", audience.Offer{Discount: "1.299,10 TL ve 149,05 TL"}, nil},
+		{"99.90₺", audience.Offer{Discount: "90 TL"}, []string{NotOffered + " 99.9 TL", OfferLeft + " 90 TL"}},
 		{"Son gün 20 Ocak.", until, []string{NotOffered + " 20 Ocak", OfferLeft + " 10 Ocak"}},
 		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 10 Ocak"}},
 		{"1.500 TL ve 3.5 puan", audience.Offer{Discount: "1.500 TL"}, nil},
@@ -343,27 +438,17 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Kargo ücreti 30 TL", audience.Offer{Discount: "30 TL"}, nil},
 		{"500 TL'lik alana 50 TL", audience.Offer{Discount: "500 TL'ye 50 TL"}, nil},
 		// A part of something is no day, and a row of sizes no number to call.
-		{"İkinci ürün 1/2 fiyatına", audience.Offer{}, nil},
-		{"Fiyatın 1/2'si bizden, 3/4 oranında", audience.Offer{}, nil},
 		{"1/2 porsiyon, 1/2 litre, 1/2 lt, 1/2 kg, 1/2 kilo, 1/2 bedeline, 1/2 ücretine, 1/2 tutarında", audience.Offer{}, nil},
 		{"fiyatın 1/2'sini, 1/3'üne, 1/4'ünü ödeyin", audience.Offer{}, nil},
 		{"3/6/9/12 taksit", audience.Offer{}, nil},
 		{"3/6/12 taksit, 6/12/24 taksit, 6/12/36 taksit", audience.Offer{}, nil},
 		{"10/1/27'ye kadar", until, nil},
-		{"Son gün 1/2.", audience.Offer{Ends: "1 Şubat"}, nil},
 		{"Son gün 10/1 fiyatına", until, nil},
-		{"1/2'ye kadar", audience.Offer{}, []string{NotOffered + " 1 Şubat"}},
-		{"Son gün 5/12 fiyatlar artıyor", audience.Offer{Ends: "5 Aralık"}, nil},
-		{"Son gün 5/12 ücretsiz kargo", audience.Offer{Discount: "ücretsiz kargo", Ends: "5 Aralık"}, nil},
 		{"4 ocaklı set", audience.Offer{}, nil},
 		{"3/4 kollu bluzlarda %20 indirim", audience.Offer{Discount: "%20 indirim"}, nil},
 		{"3/4 kolay taksit", audience.Offer{}, []string{NotOffered + " 3 Nisan"}},
 		{"10 Ocakta bitiyor", until, nil},
-		{"36 38 40 42 44 beden", audience.Offer{}, nil},
-		{"36-38-40-42-44 numaralar", audience.Offer{}, nil},
-		{"104-110-116-122 beden", audience.Offer{}, nil},
 		{"212 345 67 89", audience.Offer{}, []string{PhoneInIt + " 212 345 67 89"}},
-		{"+36 38 40 42 44", audience.Offer{}, []string{PhoneInIt + " +36 38 40 42 44"}},
 		{"10.500-15.000 adet stok", audience.Offer{}, nil},
 		// The year and the hour of the last day, when the offer names them.
 		{"Son gün 10 Ocak 2026.", audience.Offer{Ends: "10 Ocak 2027"}, []string{OfferLeft + " 10 Ocak 2027"}},

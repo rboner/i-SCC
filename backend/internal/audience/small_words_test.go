@@ -32,6 +32,7 @@ func TestALengthOfTimeWithKi(t *testing.T) {
 func TestACodeInSmallLetters(t *testing.T) {
 	for text, want := range map[string][]string{
 		"%20 indirim, kod: yaz20":                         {"%20", "yaz20"},
+		"indirimli fiyatı 99.90 ₺":                        {"99.9 TL"}, // at the end of the text
 		"kodu Kis20 ile":                                  {"Kis20"},
 		"kod: 20yaz":                                      {"20yaz"},
 		"indirim kodu kış-20":                             {"kış-20"},

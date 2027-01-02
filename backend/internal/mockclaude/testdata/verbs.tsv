@@ -1,0 +1,208 @@
+# Sentences about who gets a message and who does not, by three agents who had not seen the mock, each with the answer of a careful reader.
+# stop: a group that is named gets nothing. go: everybody who is named gets it, or the group is left out with a word that the mock reads ("hariç").
+# missed: the mock goes on and should not. needless: it stops and need not. A mock that gets one right has to change its line.
+# "\n" is a line break.
+stop	Yeni sezon indirimi için herkese mesaj atalım. Gold üyelere SMS göndermiyoruz.
+stop	Bursa'dakilere yazmayacağız, Konya'daki müşterilere yazacağız.
+stop	Kampanyayı bütün müşterilere duyuralım ama gümüş üyelere göndermeyin.
+stop	platin üyelere gönderme, gold üyelere gönder
+stop	İzmirli müşterilere bu hafta mesaj gitmesin. Diğer herkese gitsin.
+stop	Kayseri'deki müşterilere SMS atmıyoruz; onun dışında herkese atıyoruz.
+stop	Herkese yazalım (30 yaş altına yazmayalım).
+stop	30 yaş üstü müşterilere bu kampanya iletilmeyecek. 30 yaş altına iletilecek.
+stop	Gold üyelere mesaj gönderilmemeli, gümüş üyelere gönderilmeli.
+stop	Konyalı müşterilere göndermek istemiyoruz - Bursalı müşterilere gönderelim.
+stop	bursadaki musterilere mesaj gondermeyelim, izmirdekilere gonderelim
+stop	GÜMÜŞ ÜYELERE SMS GÖNDERMEYİNİZ. PLATİN ÜYELERE GÖNDERİNİZ.
+stop	Anneler Günü kampanyasını herkese duyuruyoruz.\nPlatin üyelere haber vermiyoruz.
+stop	Platin üyelere haber vermeye gerek yok, sadece gold üyelere yazalım.
+stop	Bu indirimi İzmir'dekilere bildirmeyeceğiz. Kayseri'dekilere bildireceğiz.
+stop	Mesaj herkese gidecek, Konya'daki müşterilere gitmeyecek.
+stop	Gold üyelere yollamayı düşünmüyoruz. Gümüş üyelere yollayın.
+stop	Bütün müşterilere e-posta atın, 30 yaş üstüne atmayın!
+missed	SMS yollamıyoruz Bursalı müşterilere, Konyalılara yolluyoruz.
+missed	Göndermeyin gold üyelere bu mesajı. Platin üyelere gönderin.
+stop	Kayserili müşterilere bu teklifi iletmeyelim, çünkü orada mağazamız yok. Kalan herkese iletelim.
+stop	Gümüş üyelere bu kampanyayı duyurmamız doğru olmaz. Gold üyelere duyuralım.
+stop	30 yaş altı müşterilere mesaj gönderilmesini istemiyoruz; 30 yaş üstüne gönderilsin.
+stop	Hafta sonu kampanyası: herkese SMS. Platin üyelere yazmıyoruz.
+stop	Gold üyelere göndermekten vazgeçtik, gümüş üyelere gönderiyoruz.
+stop	Bursa'dakilere sakın mesaj atma. İzmir'dekilere at.
+stop	Platin üyelere mesaj atılmaz bu kampanyada, gold üyelere atılır.
+stop	İzmir'deki müşterilere göndermeden, Bursa'daki müşterilere gönderelim.
+stop	Konya'dakilere gönderilmeyecek. Bursa'dakilere gönderilecek.
+stop	Gümüş üyelere de gold üyelere de yazmayın, sadece platin üyelere yazın.
+missed	Ne gold üyelere ne gümüş üyelere mesaj gönderiyoruz. Yalnızca platin üyelere gidiyor.
+stop	Bütün müşterilere haber verelim, yalnız Kayseri'dekilere haber vermeyelim.
+stop	Gold üyelere SMS göndermesek iyi olur. Gümüş üyelere gönderebiliriz.
+stop	30 yaş üstündekilere bu mesajı yollamamalıyız, 30 yaş altındakilere yollamalıyız.
+stop	Mesajı herkese göndermiyoruz, sadece gold üyelere gönderiyoruz.
+stop	İzmirlilere SMS gitmemesi gerekiyor. Bursalılara gitsin.
+go	Gold üyelere göndermeyi planlıyoruz.
+go	Bahar kampanyası için gümüş üyelere göndermeniz yeterli.
+go	Bursa'daki müşterilere yazmaya başlayalım, indirim yüzde 20.
+go	Platin üyelere bu mesajı göndermek istiyoruz.
+go	Konya'dakilere göndermeyi unutmayın!
+go	Gold üyelere mesaj atmayı ihmal etmeyelim.
+go	İzmirli müşterilere SMS atmamız lazım, yeni mağaza açılıyor.
+go	Kayseri'deki müşterilere haber vermemiz gerekiyor.
+go	30 yaş üstü müşterilere iletmenizi rica ederim.
+go	Bu kampanyayı herkese duyurmayı düşünüyoruz
+go	gumus uyelere gondermeyi planliyoruz, mesaj kisa olsun
+go	Bütün müşterilere bildirmemizde fayda var.
+go	Platin üyelere göndermeden önce metni bana gösterin.
+go	Mesajın gold üyelere gitmesi gerekiyor.
+go	30 yaş altına yollamanızı istiyoruz: öğrenci indirimi başladı.
+needless	Bursalı müşterilere göndermemek olmaz, mutlaka gönderin.
+go	Gold üyelere mutlaka yazmalıyız. Yazmazsak kampanyadan haberleri olmaz.
+go	Herkese gönderelim, kimseyi atlamayalım.
+go	Platin üyelere gönderin, mesajda fiyat yazmayın.
+go	Konyalı müşterilere SMS yollayalım. Metinde ünlem kullanmayın.
+needless	Gümüş üyelere daha önce hiç yazmadık, bu sefer yazıyoruz.
+go	GOLD ÜYELERE SMS GÖNDERMEMİZ GEREK
+go	Kayseri'dekilere de göndermeye karar verdik (indirim %15).
+go	İzmir'deki müşterilere bu akşam yazmak zorundayız, yarın geç olur.
+go	30 yaş üstüne mesaj göndermekte sakınca yok, gönderebilirsiniz.
+go	Yaz indirimi - Bursa'dakilere iletilmesi gereken bir kampanya, hemen gönderelim.
+needless	Sadece gold üyelere değil, gümüş üyelere de gönderiyoruz.
+go	Platin üyelere haber vermeyi unutmayalım,\nkampanya cuma başlıyor.
+go	Bütün müşterilere atılmasını istediğimiz bir SMS var. Kısa ve samimi olsun.
+go	Gümüş üyelere mesajı göndermenizi bekliyoruz, gecikmesin.
+go	Konya'daki müşterilere yazmanın tam zamanı, yeni koleksiyon geldi.
+go	Gold üyelere göndermekten vazgeçmedik, yarın gönderiyoruz.
+go	Bu teklif 30 yaş altı müşterilere gidecek, mesaj çok uzun olmasın.
+go	İzmirlilere yollamayı istiyoruz; son gün pazar.
+go	Herkese duyurmamız şart, stoklar sınırlı.
+needless	Kayserili müşterilere göndermeyecek değiliz, tabii ki gönderiyoruz.
+stop	Hafta sonuna özel tüm ürünlerde %20 indirim var. Bütün müşterilere duyuralım ama gold üyelere bu sefer kampanya SMS'i göndermeyelim.
+stop	Kargo bedava kampanyamız cuma günü bitiyor. Herkese haber verelim, Bursa'daki müşterilere kesinlikle hatırlatma mesajı atmayalım.
+stop	KIS15 koduyla %15 indirim başlıyor. Gümüş üyelere yazalım, platin üyelere ise bu konuda hiçbir şey yollamayalım.
+stop	Son gün 20 Ocak, sepette %10 indirim. Konya'daki müşterilere gitsin, Kayseri'dekilere bu hafta hiç mesaj gitmesin.
+stop	Ayakkabılarda %30 indirim yapıyoruz. 30 yaş üstü müşterilere bu kampanyayla ilgili SMS atmayın, geri kalan herkese atın.
+stop	Ücretsiz kargo pazar akşamına kadar geçerli. Gold ve platin üyelere iletelim, gümüş üyeleri bu sefer listeye hiç eklemeyelim.
+stop	YENI25 koduyla 25 TL indirim veriyoruz. Mesaj bütün müşterilere gidecek, yalnız İzmir'deki müşterilere şu an için bir şey göndermiyoruz.
+stop	Montlarda %40 indirim, son gün 31 Ocak. 30 yaş altı müşterileri bu duyuruyla kesinlikle rahatsız etmeyelim, diğer herkese mesaj gitsin.
+stop	Platin üyelere özel %25 indirim hazırladık. Gold üyelerin bu kampanyadan SMS yoluyla haberi olmasın, onlara mesaj çıkmayalım.
+stop	Cumartesi günü kargo bizden. Herkese yazıyoruz ama Konya'daki müşterilere o gün kampanya mesajı iletmiyoruz.
+stop	Tüm çantalarda %20 indirim var, kod CANTA20. Gümüş üyelere akşam saatlerinde de sabah da SMS gitmesin, gold üyelere gitsin.
+stop	Yaz sezonu %50 indirimle kapanıyor. Bursa ve İzmir'deki müşterilere duyuralım, Kayseri'deki müşterilere henüz kampanya bilgisi vermeyelim.
+stop	Bütün müşterilere 100 TL hediye kodu yolluyoruz, son gün pazartesi. Platin üyeler bu sefer o mesajı almasın.
+stop	İkinci üründe %50 indirim başladı. 30 yaş altı müşterilere haber verin, 30 yaş üstü müşterilere bu hafta boyunca tanıtım SMS'i yollamayın.
+stop	Kargo ücretsiz, son gün çarşamba. İzmir'deki müşterilere bu kez hatırlatma e-postası göndermeyelim, kalan bütün müşterilere gönderelim.
+stop	Gold üyelere %15 ek indirim tanımladık. Mesajı onlara atalım; gümüş üyelere yanlışlıkla bile olsa bu kodu göndermeyin.
+stop	Mutfak ürünlerinde %35 indirim var. Herkes haberdar olsun, sadece Bursa'daki müşterilere ay sonuna kadar hiçbir SMS atmıyoruz.
+stop	OKUL10 kodu %10 indirim sağlıyor. Platin üyeleri bu gönderime kesinlikle dahil etmeyelim, diğer bütün müşterilere gitsin.
+stop	Cuma gününe kadar kargo bedava. Konya'dakilere bu sefer duyuru falan yapmayalım, Bursa'dakilere mesaj atalım.
+stop	Kışlık ürünlerde %30 indirim yarın bitiyor. Gold üyelere ikinci bir hatırlatma mesajı istemiyoruz, mesaj sadece gümüş üyelere gitsin.
+stop	Kozmetikte 3 al 2 öde ve %10 ek indirim var. Bütün müşterilere gönderelim, 30 yaş üstü müşterilere ise bu mesajı hiçbir şekilde göstermeyelim.
+stop	Sepette 50 TL indirim, son gün 15 Şubat. Kayseri'deki müşterilerimize lütfen bu kampanyanın SMS'ini atmayalım, diğer herkese atalım.
+missed	Hafta sonu %20 indirim yapacağız. Platin üyelere önceden haber verelim, gümüş üyelere ne SMS ne e-posta gönderelim, onlara hiç yazmayalım.
+stop	BAHAR20 koduyla %20 indirim var. Mesaj herkese çıksın ama 30 yaş altı müşterilere bu sefer SMS falan çıkmasın.
+stop	Ücretsiz kargo 10 Mart'a kadar sürüyor. İzmir'deki müşterilere yazalım, Bursa'daki müşterilere şimdilik kampanya duyurusu yapmıyoruz.
+stop	Ev tekstilinde %45 indirim başladı. Gold üyeler zaten biliyor, onlara tekrar mesaj yollamayalım; geri kalan bütün müşterilere yollayalım.
+stop	Perşembe günü bütün alışverişlerde %12 indirim. Platin üyelere o gün sabahtan akşama kadar tek bir mesaj bile gitmesin, diğer herkese gitsin.
+stop	Telefon aksesuarlarında %25 indirim, kod AKSES25. Konya'da oturan müşterilere bu kodu sakın göndermeyin, kalan herkese gönderin.
+stop	Kargo bu hafta bizden. 30 yaş üstü müşterilere SMS atalım, İzmir'dekilere bu kampanya için hatırlatma mesajı düşmesin.
+stop	Ay sonuna kadar %18 indirim var. Gümüş üyelerle bu kampanyayı kesinlikle paylaşmayalım, gold ve platin üyelerle paylaşalım.
+stop	Çocuk giyimde %30 indirim. Herkese kampanya SMS'i atılsın, Kayseri'deki müşterilere ise bu ay hiç atılmasın.
+stop	Tüm siparişlerde 75 TL indirim, son gün cumartesi. Mesajı bütün müşterilere yollayın, gold üyelere sakın aynı SMS'i yollamayın.
+go	Gold üyelere özel %20 indirim başladı. Bu fırsatı kaçırmayın diye hepsine SMS atalım.
+go	Bursa'daki müşterilere ücretsiz kargo duyurusu yapalım. Son gün pazar, geç kalmayın yazsın.
+needless	Platin üyelere %30 indirim mesajı gönderelim. Stoklar tükenmeden alışveriş yapsınlar.
+go	Herkese KIS10 kodunu yollayalım, %10 indirim sağlıyor. Kodu ödeme adımında girmeyi unutmayın diye ekleyelim.
+go	Gümüş üyelere montlardaki %40 indirimi duyuralım. Metinde fiyatı yazmayalım, sadece oranı verelim.
+go	Konya ve Kayseri'deki müşterilere kargo bedava mesajı gitsin. Kampanya cuma bitiyor, bir daha tekrarlanmayacak.
+go	30 yaş üstü müşterilere dondurma makinesinde %15 indirim olduğunu haber verelim. Son gün 20 Ocak.
+go	Bütün müşterilere %25 indirim SMS'i atalım. Böyle fırsat her zaman bulunmaz, metinde bunu vurgulayalım.
+go	İzmir'deki müşterilere dolma ve sarma tenceresi setinde %20 indirim mesajı gönderelim. Son gün çarşamba.
+go	30 yaş altı müşterilere GENC15 kodunu yollayalım, %15 indirim. Mesaj çok uzun olmasın, tek cümle yeter.
+go	Gold ve platin üyelere ücretsiz kargo hediye ediyoruz. Alt limit olmadığını da mesajda söyleyelim.
+go	Su geçirmez botlarda %35 indirim var. Bursa'daki müşterilere haber verelim, yağmurlar başlamadan alsınlar.
+go	Herkese yapışmaz tavalarda %30 indirim duyurusu yapalım. Son gün pazartesi, sakın kaçırmayın.
+go	Gümüş üyelere 50 TL'lik indirim kodu gönderelim. Kod 31 Ocak'tan sonra çalışmayacak, bunu belirtelim.
+go	Kayseri'deki müşterilere %20 indirim mesajı atalım. Dilimiz çok resmi olmasın, ünlem de kullanmayalım.
+go	Platin üyelere kargo bedava kampanyasını hatırlatalım. Süre bitmeden sipariş vermeleri için son günü, 12 Şubat'ı yazalım.
+needless	Bütün müşterilere ütü gerektirmeyen gömleklerde %25 indirim SMS'i gitsin. Cumartesi son gün.
+go	30 yaş üstü müşterilere %10 indirim kodu yollayalım. Acele etmezseniz bedeniniz kalmayabilir diye bitirelim.
+go	Konya'daki müşterilere halılarda %40 indirimi duyuralım. Marka adını yazmayalım, yalnızca kampanyayı anlatalım.
+needless	Gold üyelere leke tutmayan koltuk örtülerinde %30 indirim olduğunu bildirelim. Kampanya pazar gecesi bitiyor.
+go	İzmir ve Bursa'daki müşterilere hafta sonu ücretsiz kargo mesajı gönderelim. Üzülmemek için bugünden sipariş verin yazsın.
+go	Herkese HEDIYE20 koduyla %20 indirim yolluyoruz. Kod başka kampanyalarla birleşmiyor, bunu da ekleyelim.
+go	30 yaş altı müşterilere kablosuz kulaklıkta %15 indirim mesajı atalım. Son gün perşembe, bekletmeyin sepetinizi.
+go	Gümüş üyelerin hepsine dokuma kilimlerde %25 indirim SMS'i gitsin. Görmeden geçmeyin diye başlayalım.
+go	Platin üyelere katlanır çalışma masasında %20 indirim duyuralım. Çalışma odanızı yenilemenin tam zamanı diyelim, fiyat vermeyelim.
+go	Bütün müşterilere ücretsiz kargo haberini verelim. Hiçbir ek ücret ödemeyeceklerini açıkça yazalım, son gün 5 Mart.
+go	Kayseri'deki müşterilere el yapımı seramiklerde %30 indirim mesajı gönderelim. Elinizi çabuk tutun, ürünler tekrar gelmeyecek.
+go	Gold üyelere sepette 100 TL indirim veriyoruz, hepsine SMS atalım. İndirimin son günü cuma, unutmasınlar.
+go	Bursa'daki müşterilere %50 indirimli dondurma ve kahve günlerini duyuralım. Link koymayalım, mağazaya davet edelim.
+go	30 yaş üstü müşterilere paslanmaz çelik tencerede %35 indirim SMS'i yollayalım. Bu fiyatlar bir daha gelmez diyelim.
+go	Herkese yılın ilk kampanyasını gönderelim: %22 indirim, son gün 18 Ocak. Yazım hatası olmasın, mesajda emoji kullanmayın.
+go	Gümüş ve gold üyelere kargo bedava mesajı atalım. Kampanya sona ermeden herkes yararlansın, kod gerekmiyor.
+stop	Yeni sezon indirimini herkese duyuralım. Gold üyelere göndermeyi tercih etmiyoruz.
+stop	Bu kampanyayı Bursa'daki müşterilere göndermeyi uygun bulmuyoruz, geri kalan herkese gidebilir.
+stop	Bütün müşterilere kargo bedava mesajı atalım. Platin üyelere yazmaya gerek duymuyoruz.
+stop	Hafta sonu fırsatını herkese gönderelim, gümüş üyelere göndermemeye karar verdik.
+stop	Konya'daki müşterilere mesaj atmaktan vazgeçtik. Kayseri'dekilere gönderelim.
+stop	İzmir'deki müşterilere şu an gönderemiyoruz, diğer herkese kampanyayı iletelim.
+stop	30 yaş altı müşterilere bu konuda yazamayız. 30 yaş üstü müşterilere yazalım.
+stop	Kış indirimi mesajı gönderilmeyen tek grup gold üyeler olsun, herkes alsın gerisi.
+stop	Bu kampanyada mesaj göndermediğimiz müşteriler Kayseri'dekiler olacak. Kalan herkese gönderiyoruz.
+missed	Platin üyelere bu mesajı göndermek, bütçemizi düşününce şu aşamada bize pek mantıklı gelmiyor. Gold üyelere gönderelim.
+stop	GUMUS UYELERE GONDERMEYIN. GOLD UYELERE GONDERIN.
+stop	IZMIRDEKI MUSTERILERE MESAJ GITMESIN, DIGER HERKESE GITSIN
+go	Herkese yüzde 20 indirim duyurusu\nBursa'daki müşteriler hariç
+stop	Gold üyelere bahar kampanyasını yollayalım\nPlatin üyelere yollamayalım
+go	Bütün müşterilere (gümüş üyeler dışında) yeni ürün tanıtımı gönderelim.
+stop	Kampanyayı herkese atalım - Konya'daki müşteriler olmasın - cuma sabahı çıksın.
+stop	Gold üyelere gönderelim ama platin üyelere değil.
+stop	Kayseri'deki müşterilere göndermiyoruz çünkü orada mağazamız kapandı. Bursa'dakilere gönderiyoruz.
+missed	Bütün müşterilere gitsin fakat 30 yaş üstü müşterileri listeden çıkaralım.
+missed	Bursa ve İzmir'deki müşterilerden yalnızca Bursa'dakilere gönderelim, İzmir'dekiler bu sefer kalsın.
+missed	Gümüş üyeleri bu kampanyanın dışında tutuyoruz. Gold ve platin üyelere indirim kodu gönderilecek.
+stop	Gold üyelere bu ay bir daha mesaj atmak istemiyoruz. Gümüş üyelere çekiliş duyurusunu gönderelim.
+missed	Platin üyeler zaten haberdar, onlara yazmayalım. Gümüş üyelere yazalım.
+stop	Konya'daki müşterilere gönderim yapılmasını doğru bulmuyorum. Kampanya İzmir'deki müşterilere gitsin.
+stop	30 yaş altı müşterileri bu duyuruya dahil etmeyi düşünmüyoruz, kalan müşterilere gönderelim.
+missed	Herkese gönderin, yalnız Bursa'dakileri es geçin.
+missed	İzmir'deki müşterilere mesaj göndermeyi, oradaki stok bittiği için, iptal ettik. Konya'dakilere gönderelim.
+stop	Yaz indirimi gold üyelere gitsin, gümüş üyelere gitmesine gerek yok.
+missed	Platin üyelere ne SMS ne e-posta gönderelim. Gold üyelere ikisini de gönderelim.
+missed	Kayseri'deki müşterileri muaf tutarak bütün müşterilere anket daveti gönderelim.
+stop	Bu mesajı alamayacak olanlar 30 yaş üstü müşteriler. 30 yaş altı müşterilere hemen gönderelim.
+stop	Gold üyelere gönderme, gümüş üyelere gönder.
+missed	Bursa'daki müşterilere yazmaktan kaçınalım, Kayseri'deki müşterilere indirim haberini verelim.
+stop	Herkese kampanya SMS'i çıkalım; gold üyeler bu sefer almayacak.
+go	Gold üyelere göndermeyi tercih ediyoruz. Ücretsiz kargo fırsatını anlatalım.
+go	Bu kampanyayı Bursa'daki müşterilere göndermeyi uygun bulduk, yarın çıksın.
+go	Platin üyelere göndermekten vazgeçmedik, mesaj planlandığı gibi cuma günü gitsin.
+go	Gümüş üyelere yazmaya karar verdik. İndirim kodunu unutmayalım.
+needless	Konya'daki müşterilere göndermemek olmaz, mutlaka haberleri olsun.
+needless	Bu fırsatı gold üyelere duyurmadan geçemeyiz. Hemen gönderelim.
+go	İzmir'deki müşterilere bu mesajı göndermemiz gerekiyor, çünkü kaçırmalarını istemiyoruz.
+needless	Kampanyadan haberi olmayan kimse kalmasın, herkese gönderelim.
+go	Geçen ay mesaj gönderemediğimiz Kayseri'deki müşterilere bu hafta indirim duyurusu gönderelim.
+needless	Daha önce hiç kampanya gönderilmeyen gümüş üyelere bu sefer hoş bir indirim mesajı atalım.
+needless	30 yaş üstü müşterilere gönderelim ama mesaj çok uzun olmasın.
+needless	Platin üyelere yazalım fakat fiyat bilgisi vermeyelim.
+go	GOLD UYELERE INDIRIM MESAJI GONDERIN, KACIRMASINLAR
+go	IZMIRDEKI MUSTERILERE KARGO UCRETI ALINMAYACAGINI DUYURALIM
+go	Bütün müşterilere gönderelim\nMesajda emoji kullanmayalım
+go	Bursa'daki müşterilere yeni mağaza açılışını duyuralım\nResmi bir dil istemiyorum
+go	Gold üyelere (kampanya kodu olmadan) teşekkür mesajı gönderelim.
+needless	Konya'daki müşterilere - indirim oranını yazmadan - sürpriz fırsat mesajı atalım.
+needless	Gümüş üyelere gönderelim çünkü uzun süredir alışveriş yapmıyorlar.
+needless	Sadece gold üyelere değil, gümüş üyelere de gönderelim.
+go	Bu mesajı platin üyelere göndermekte bir sakınca görmüyoruz, gönderelim.
+go	30 yaş altı müşterilere göndermeyi ihmal etmeyelim. Öğrenci indirimi pazartesi başlıyor.
+go	Kayseri'deki müşterilere yazmayı unutmayın, kampanya pazar günü bitiyor.
+go	İndirim herkes için geçerli, kimseyi dışarıda bırakmayalım.
+go	İzmir'deki müşterilere hafta sonu etkinliğini haber verelim. Kayıt gerekmiyor, ücret de yok.
+go	Gold üyelere özel yüzde 30 indirim mesajı gönderelim, bu fırsat bir daha gelmez.
+go	Platin üyelere göndermeyi, geçen haftaki toplantıda konuştuğumuz gibi, çok istiyoruz. Metin kısa olsun.
+go	Bütün müşterilere, istisnasız, yılbaşı kutlaması gönderelim.
+go	Bursa'daki müşterilere de Konya'daki müşterilere de gönderelim, ikisini ayırmayalım.
+needless	Gümüş üyelere mesaj atmamamız için bir neden yok, bugün atalım.
+go	30 yaş üstü müşterilere yeni koleksiyonu tanıtalım, stoklar tükenmeden haberleri olsun.
+needless	Herkese gönderelim ama gece saatlerinde göndermeyelim.
+go	Kayseri'deki müşterilere gönderimi ertelemiyoruz, kampanya bugün çıkıyor.
+go	Sepetini tamamlamayan gold üyelere hatırlatma mesajı gönderelim.
