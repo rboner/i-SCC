@@ -76,7 +76,7 @@ export function ChannelTracking({
             Sağlayıcı ara verilmesini istedi, {count(waits)} saniye sonra sürecek.
           </Typography>
         )}
-        {of.failing > 0 && (
+        {done < of.planned && of.failing > 0 && (
           <Typography variant="body2">
             Sağlayıcı son on saniyede {count(of.failing)} mesaja hata verdi. Bir mesaj en çok altı kez denenir.
           </Typography>

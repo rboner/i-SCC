@@ -30,7 +30,8 @@ const written = (rest: Partial<Text>): Text => ({
   warnings: [],
   ...rest,
 });
-const withText = (current: Text | null, last = current): Campaign => ({
+// The API names a text as the last one only when it is not the current one.
+const withText = (current: Text | null, last: Text | null = null): Campaign => ({
   id: 1,
   brief: 'b',
   status: 'draft',
@@ -42,8 +43,12 @@ const withText = (current: Text | null, last = current): Campaign => ({
 let send: (event: string, data: unknown) => void;
 let end: () => void;
 const asked = vi.fn();
+/** Whether the page is told that something is typed and not saved. */
+const onTyped = vi.fn();
 /** What the last text was saved as. */
 let stored: unknown;
+/** The version that a saved text gets. */
+let becomes: number;
 /** What the API has against a text that is saved. */
 let faults: string[];
 /** The API says that another page has the text written. */
@@ -51,7 +56,9 @@ let writing: boolean;
 
 beforeEach(() => {
   asked.mockClear();
+  onTyped.mockClear();
   stored = undefined;
+  becomes = 2;
   faults = [];
   writing = false;
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
@@ -62,7 +69,7 @@ beforeEach(() => {
         return Promise.resolve(Response.json(body, { status: 422 }));
       }
       stored = JSON.parse(init.body as string);
-      return Promise.resolve(Response.json({}));
+      return Promise.resolve(Response.json({ version: becomes }));
     }
     if (writing) return Promise.resolve(Response.json({ error: 'x', code: 'writing' }, { status: 409 }));
     const body = new ReadableStream<Uint8Array>({
@@ -85,12 +92,13 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
       channels={['sms']}
       waits={waits}
       catalog={catalog}
-      onTyped={vi.fn()}
+      onTyped={onTyped}
       onChange={onChange}
     />,
   );
   return {
     onChange,
+    unmount: page.unmount,
     again: (next: Campaign) =>
       page.rerender(
         <Messages
@@ -98,7 +106,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
           channels={['sms']}
           waits={false}
           catalog={catalog}
-          onTyped={vi.fn()}
+          onTyped={onTyped}
           onChange={onChange}
         />,
       ),
@@ -115,7 +123,7 @@ it('shows a text while it arrives, why it is written again, and then the one of 
   expect(await screen.findByText(/Yeniden yazılıyor\. SMS çok uzun\./)).toBeInTheDocument();
   // Of the first try nothing is left.
   expect(screen.queryByText('Merhaba uzun')).not.toBeInTheDocument();
-  act(() => send('final', { version: 1, outcome: 'ready', current: true, subject: '', body: 'Merhaba', problems: [] }));
+  act(() => send('final', { outcome: 'ready', version: 1, current: true, subject: '', body: 'Merhaba', problems: [] }));
   act(() => end());
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   again(withText(written({ body: 'Merhaba {{first_name}}, kısa' })));
@@ -306,7 +314,7 @@ it('says that a text came too late, after the change that it was too late for', 
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
   again({ ...withText(null), version: 3 });
   act(() =>
-    send('final', { version: 1, outcome: 'ready', current: false, subject: '', body: 'Merhaba', problems: [] }),
+    send('final', { outcome: 'ready', version: 1, current: false, subject: '', body: 'Merhaba', problems: [] }),
   );
   act(() => end());
   await waitFor(() => expect(onChange).toHaveBeenCalled());
@@ -353,11 +361,295 @@ it('leaves out a text that failed for another audience', () => {
   expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
 });
 
+it('forgets the problems of a text once there is a good one from somewhere else', async () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  const { onChange, again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() => send('final', { outcome: 'faulty', version: 1, current: true, subject: '', body: 'eski', problems }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(null, written({ status: 'failed', body: 'eski', problems })));
+  expect(await screen.findByText('SMS çok uzun.')).toBeInTheDocument();
+  again(withText(written({ version: 2, origin: 'human', body: 'kısa' })));
+  expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('kısa');
+});
+
+it('keeps what is typed into a text that failed, also when the audience is another one', async () => {
+  const failed = written({ status: 'failed', body: 'eski', problems: [{ code: 'too_long', text: 'SMS çok uzun.' }] });
+  const { again } = show(withText(null, failed));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ', düzeltildi');
+  again({ ...withText(null, { ...failed, stale: true }), version: 3 });
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('eski, düzeltildi');
+  expect(screen.getByText('SMS çok uzun.')).toBeInTheDocument();
+  // It stays while somebody takes letters back, and goes when they give it up.
+  const box = screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box, '{Backspace>12/}');
+  expect(box).toHaveValue('eski');
+  await userEvent.type(box, '!');
+  expect(box).toHaveValue('eski!');
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+  // What is written in its place is another text.
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'Yeni');
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Yeni');
+});
+
+it('lets a text be written next to one that failed for another audience', async () => {
+  const failed = written({ version: 2, status: 'failed', stale: true, body: 'eski metin' });
+  const page = show(withText(null, failed));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  expect(box()).toHaveValue('Merhaba');
+  page.unmount();
+  show(withText(written({ stale: true }), failed));
+  await userEvent.type(box(), ', selam');
+  expect(box()).toHaveValue('Merhaba {{first_name}}, selam');
+});
+
+it('says what became of a text whose connection was lost, next to an older one', async () => {
+  const old = written({ version: 5, stale: true });
+  const { again } = show(withText(old));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() => end());
+  expect(await screen.findByText(/Bağlantı koptu/)).toBeInTheDocument();
+  again(withText(old));
+  expect(screen.getByText(/Bağlantı koptu/)).toBeInTheDocument();
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  again(withText(old, written({ version: 6, status: 'failed', body: 'uzun', problems })));
+  expect(screen.getByText('SMS çok uzun.')).toBeInTheDocument();
+  expect(screen.queryByText(/Bağlantı koptu/)).not.toBeInTheDocument();
+});
+
+it('keeps what is written by hand when the audience of a failed text comes back', async () => {
+  const failed = written({ status: 'failed', body: 'eski' });
+  const { again } = show(withText(null, { ...failed, stale: true }));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  again({ ...withText(null, failed), version: 3 });
+  expect(box()).toHaveValue('Merhaba');
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(box()).toHaveValue('eski');
+});
+
+it('keeps what is typed when another tab saves a text, and can give it up without a change too', async () => {
+  const { again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  await userEvent.type(box(), '{Backspace}');
+  expect(box()).toHaveValue('Merhaba {{first_name}}');
+  expect(screen.queryByRole('button', { name: 'Metni kaydet' })).not.toBeInTheDocument();
+  // What is sent is not what stands here, so the page waits for a decision.
+  expect(screen.getByText(/başka bir metni var/)).toBeInTheDocument();
+  expect(onTyped).toHaveBeenLastCalledWith('sms', true);
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(box()).toHaveValue('Öbür sekmeden');
+  expect(onTyped).toHaveBeenLastCalledWith('sms', false);
+  expect(screen.queryByText(/başka bir metni var/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
+it('does not show the text of another tab while the own one is saved', async () => {
+  becomes = 3;
+  let loaded = () => {};
+  const { again } = show(
+    withText(written({})),
+    vi.fn(() => new Promise<void>((done) => (loaded = done))),
+  );
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await userEvent.type(box(), ' ek');
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  again(withText(written({ version: 3, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+  loaded();
+  await waitFor(() => expect(screen.queryByText(/başka bir metni var/)).not.toBeInTheDocument());
+  await userEvent.type(box(), '?');
+  expect(box()).toHaveValue('Merhaba {{first_name}}!?');
+});
+
+it('does not show the text of another tab that comes while the own one is on its way', async () => {
+  let answer: (response: Response) => void = () => undefined;
+  const slow = new Promise<Response>((done) => (answer = done));
+  const others = fetch;
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) => (init?.method === 'PUT' ? slow : others(path, init)));
+  let loaded = () => {};
+  const onChange = vi.fn(() => new Promise<void>((done) => (loaded = done)));
+  const { again } = show(withText(written({})), onChange);
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  answer(Response.json({ version: 3 }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  again(withText(written({ version: 3, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+  loaded();
+  await waitFor(() => expect(screen.queryByText(/başka bir metni var/)).not.toBeInTheDocument());
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+});
+
+it('keeps what is typed after a save when the campaign could not be loaded', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+  await userEvent.type(box(), '?');
+  again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!?');
+});
+
+it('shows the warnings of the present offer next to a text that is held', async () => {
+  const warnings = [{ code: 'not_in_offer', value: '%20', text: 'Metinde var ama teklifte yok: %20' }];
+  const failed = written({ status: 'failed', body: 'Size %20', warnings });
+  const { again } = show(withText(null, failed));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+  again({ ...withText(null, { ...failed, stale: true, warnings: [] }), version: 3 });
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Size %20!');
+  expect(screen.queryByText('Metinde var ama teklifte yok: %20')).not.toBeInTheDocument();
+});
+
+it('forgets a refused call when the text of another page is there at once', async () => {
+  writing = true;
+  const { again } = show(withText(written({})));
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  expect(await screen.findByText(/zaten yazılıyor/)).toBeInTheDocument();
+  again(withText(written({ version: 2 })));
+  expect(screen.queryByText(/zaten yazılıyor/)).not.toBeInTheDocument();
+});
+
+it('shows the problems of a newer failed text and not an older refusal', async () => {
+  writing = true;
+  const { again } = show(withText(written({})));
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  expect(await screen.findByText(/zaten yazılıyor/)).toBeInTheDocument();
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  again(withText(written({}), written({ version: 2, status: 'failed', body: 'uzun', problems })));
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('uzun');
+  expect(screen.getByText('SMS çok uzun.')).toBeInTheDocument();
+  expect(screen.queryByText(/zaten yazılıyor/)).not.toBeInTheDocument();
+});
+
+it('says that a new text was not used because somebody wrote another one meanwhile', async () => {
+  const { onChange, again } = show(withText(written({ stale: true })));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() => send('final', { outcome: 'ready', version: 2, current: false, subject: '', body: 'Geç', problems: [] }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(written({ version: 3, origin: 'human', body: 'Öbür sekmeden' })));
+  expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Öbür sekmeden');
+});
+
+it('shows the problems of the newer failed text and not those of the call', async () => {
+  const because = (text: string) => [{ code: 'x', text }];
+  const { onChange, again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  const old = { body: 'eski', problems: because('SMS çok uzun.') };
+  act(() => send('final', { outcome: 'faulty', version: 1, current: false, subject: '', ...old }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(null, written({ status: 'failed', ...old })));
+  again(withText(null, written({ version: 2, status: 'failed', body: 'öbür', problems: because('Bağlantı var.') })));
+  expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('öbür');
+  expect(screen.getByText('Bağlantı var.')).toBeInTheDocument();
+  expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
+});
+
+it('does not show the problems of a failed text above one written by hand', async () => {
+  const failed = written({ status: 'failed', body: 'eski', problems: [{ code: 'too_long', text: 'SMS çok uzun.' }] });
+  const { again } = show(withText(null, { ...failed, stale: true }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'Merhaba');
+  again({ ...withText(null, failed), version: 3 });
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba');
+  expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Henüz metin yok/)).not.toBeInTheDocument();
+});
+
+it('shows the warnings of the present offer once nothing is typed any more', async () => {
+  const { again } = show(withText(written({})));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+  const warnings = [{ code: 'x', value: '', text: 'Teklifte %10 var.' }];
+  again({ ...withText(written({ stale: true, warnings })), version: 3 });
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '{Backspace}');
+  expect(screen.getByText('Teklifte %10 var.')).toBeInTheDocument();
+  expect(screen.getByText(/başka bir kitle ya da teklif için yazıldı/)).toBeInTheDocument();
+});
+
+it('keeps what is typed while another tab has the text written', async () => {
+  const { again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({}), written({ version: 2, status: 'generating', body: '' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  again(withText(written({ version: 2, body: 'Öbür sekmeden' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  expect(screen.getByText(/başka bir metni var/)).toBeInTheDocument();
+});
+
+it('does not keep a text that failed because something was typed into it once', async () => {
+  const failed = written({ status: 'failed', body: 'eski' });
+  const { again } = show(withText(null, failed));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'x{Backspace}');
+  again({ ...withText(null, { ...failed, stale: true }), version: 3 });
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+});
+
+it('shows the new text after somebody had typed into the old one and had it written anew', async () => {
+  let loaded = () => {};
+  const onChange = vi.fn(() => new Promise<void>((done) => (loaded = done)));
+  const { again } = show(withText(written({})), onChange);
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Yenisini yazdır' }));
+  act(() =>
+    send('final', { outcome: 'ready', version: 2, current: true, subject: '', body: 'Yeni metin', problems: [] }),
+  );
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  // The new text is here before the writing is over on the page.
+  again(withText(written({ version: 2, body: 'Yeni metin' })));
+  loaded();
+  expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Yeni metin');
+});
+
+it('does not take an older good text for an answer to a call that failed', async () => {
+  const { again } = show(withText(written({ version: 5, stale: true })));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() =>
+    send('final', { outcome: 'refused', version: 6, current: true, subject: '', body: '', problems: [], refused: 'x' }),
+  );
+  act(() => end());
+  expect(await screen.findByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
+  again(withText(written({ version: 5, stale: true })));
+  expect(screen.getByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
+});
+
+it('says that Claude did not want to write a text, and leaves room for one', async () => {
+  const { onChange, again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() =>
+    send('final', { outcome: 'refused', version: 1, current: true, subject: '', body: '', problems: [], refused: 'x' }),
+  );
+  act(() => end());
+  expect(await screen.findByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+  // The campaign only knows that there is no text, and not why.
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(null, written({ status: 'failed', body: '' })));
+  expect(screen.getByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
+});
+
 it('forgets the problems of a text once the audience is another one', async () => {
   const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
   const { onChange, again } = show(withText(null));
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
-  act(() => send('final', { version: 1, outcome: 'faulty', current: true, subject: '', body: 'eski', problems }));
+  act(() => send('final', { outcome: 'faulty', version: 1, current: true, subject: '', body: 'eski', problems }));
   act(() => end());
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   const failed = written({ status: 'failed', body: 'eski', problems });
@@ -385,7 +677,7 @@ it('asks before it throws away what was typed and not saved', async () => {
 
 it('saves nothing when nothing was changed, and shows the subject with a name', async () => {
   const mail = written({ channel: 'email', subject: '{{first_name}}, merhaba', stale: true });
-  const campaign: Campaign = { ...withText(null), texts: { email: { current: mail, last: mail } } };
+  const campaign: Campaign = { ...withText(null), texts: { email: { current: mail, last: null } } };
   render(
     <Messages
       campaign={campaign}

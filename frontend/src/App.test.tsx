@@ -75,6 +75,15 @@ it('says that a brief is too long before it is sent', async () => {
   expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
 });
 
+it('says why a campaign could not begin, and lets somebody try again', async () => {
+  answers['POST /api/campaigns'] = () => Response.json({ error: 'x', code: 'not_ready' }, { status: 503 });
+  at('/');
+  await userEvent.click(screen.getByRole('button', { name: 'Terk edilen sepet' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+  expect(await screen.findByText(/Sunucu henüz hazır değil/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
+});
+
 it('has a word for an address that is none', async () => {
   at('/kampanya/dokuz');
   expect(await screen.findByText('Böyle bir kampanya yok.')).toBeInTheDocument();
