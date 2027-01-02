@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import type { Audience, Catalog, Reach } from '../types/api';
 import type { Edit } from '../types/page';
 import { Conditions } from './Conditions';
+import { WholeNumber } from './WholeNumber';
 
 const audience: Audience = {
   rule: '',
@@ -192,6 +193,7 @@ it('saves other values of a condition, and none only after there is one', async 
     />,
   );
   const values = screen.getByRole('combobox', { name: 'Değerler' });
+  expect(screen.queryByText(/Bu koşul/)).not.toBeInTheDocument();
   const save = screen.getByRole('button', { name: 'Değişikliği kaydet' });
   await userEvent.click(values);
   await userEvent.click(screen.getByRole('option', { name: 'Ankara' }));
@@ -227,8 +229,17 @@ it('takes no number above the highest one, and says which that is', async () => 
   expect(screen.getByText('En çok 365')).toBeInTheDocument();
 });
 
+it('names no highest number where there is none', () => {
+  render(<WholeNumber label="Tutar (TL)" value={undefined} most={undefined} onChange={vi.fn()} />);
+  expect(screen.queryByText(/En çok/)).not.toBeInTheDocument();
+});
+
 it('says each condition in words', () => {
   open();
+  expect(screen.getByText('Bu koşulların hepsi aranır.')).toBeInTheDocument();
+  // Only what belongs to these two.
+  expect(screen.queryByRole('textbox', { name: 'En az kaç kez' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/metnindeki değişikliği/)).not.toBeInTheDocument();
   expect(screen.getByText('yaşı en az 30 olanlar')).toBeInTheDocument();
   expect(screen.getByText('son 30 günde alışveriş yapmayanlar')).toBeInTheDocument();
 });

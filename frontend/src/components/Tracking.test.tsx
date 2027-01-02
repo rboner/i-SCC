@@ -52,6 +52,8 @@ it('asks every second, and stops when the campaign has ended', async () => {
   expect(screen.getByRole('heading', { name: 'SMS' })).toBeInTheDocument();
   expect(screen.getByText('4 / 10')).toBeInTheDocument();
   expect(screen.getByText('Saniyede 1,5 mesaj')).toBeInTheDocument();
+  // Nothing was given up, and no answer was lost.
+  expect(screen.queryByText(/Gitmeyenler saklandı|cevabı kayboldu/)).not.toBeInTheDocument();
   expect(onEnd).not.toHaveBeenCalled();
   await pass(1000);
   expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
@@ -152,12 +154,13 @@ it('says in words what the provider does', async () => {
 
 it('says nothing of the last mistakes and of a break when it has ended', async () => {
   const paused_until = '2026-12-30T10:00:12Z';
-  answers = [says(progress('completed', { failing: 3, paused_until, states: { sent: 10 } }))];
+  answers = [says(progress('completed', { failing: 3, paused_until, oldest_due_seconds: 300, states: { sent: 10 } }))];
   render(<Tracking id={1} ended={false} focus={false} onEnd={() => Promise.resolve()} />);
   await pass(0);
   expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
   expect(screen.queryByText(/mesaja hata verdi/)).not.toBeInTheDocument();
   expect(screen.queryByText(/ara verilmesini istedi/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/dakikadır bekliyor/)).not.toBeInTheDocument();
 });
 
 it('does not call a campaign that has ended one that is being sent, before it has an answer and without one', async () => {
