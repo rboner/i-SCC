@@ -512,7 +512,7 @@ func codes(text string) []string {
 const (
 	aCount   = `g[üu]n|hafta|ay|yil|sene|saat|dakika|kez|defa|ki[şs]i|adet`
 	anAmount = `tl|try|lira`
-	aShare   = `l[iuü]k` // "20lik", in front of "indirim"
+	aShare   = `l[iuü]k` // "20lik" and "20likte", and not "20LIKE"
 	// anEnding is what stands behind a noun: "24saatliğine", "3günden", "smsle".
 	anEnding = `(?:l[iuü][kğ]?|l[ae]r|y?l[ae]|[dt][ae]n?|[dt][iuü]r|n?[iuü]n|y?[aeiuü])*`
 )
@@ -525,13 +525,13 @@ var (
 	// What can come right after the word "kod" and is none: a channel, or an
 	// amount or a percentage without a space, "100liralık" and "20lik". Like the
 	// counts below it is looked for in what plain makes of a word.
-	noCode = regexp.MustCompile(`^(?:sms|e-?(?:posta|mail)|\d*(?:` + anAmount + `)(?:s[iuü]n?)?|\d+` + aShare + `)` + anEnding + `$`)
+	noCode = regexp.MustCompile(`^(?:sms|e-?(?:posta|mail)|\d*(?:` + anAmount + `)(?:s[iuü]n?)?|\d+` + aShare + `(?:l[ae]r?|[dt][ae]n?|[dt][iuü]r|$))` + anEnding + `$`)
 	// A length of time or a count, "3GÜN" in "kodu 3GÜN geçerli". Behind a colon,
 	// "kod: 20YIL", it is a code all the same. "20AYRICALIK" only begins like one:
 	// in capitals it is a code, in small letters, as "5yıldızlı", it is none. The
-	// same goes for an amount: "100tlüzeri".
+	// same goes for an amount: "100tlüzeri". "10ayse20" ends in a number and is one.
 	oneCount       = regexp.MustCompile(`^\d+(?:` + aCount + `)` + anEnding + `$`)
-	beginsAsACount = regexp.MustCompile(`^\d+(?:` + aCount + `|` + anAmount + `|` + aShare + `)`)
+	beginsAsACount = regexp.MustCompile(`^\d+(?:` + aCount + `|` + anAmount + `|` + aShare + `)\pL*$`)
 	// "Ki" makes "the last month's" of a month: "geçen ayki", "son 3 aydakilere". What
 	// follows it is an ending of its own, so that "aykırı" is no month.
 	withKi = regexp.MustCompile(`^(.+?)ki(?:(?:ler|n).*)?$`)
