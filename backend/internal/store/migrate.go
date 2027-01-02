@@ -40,22 +40,11 @@ func Migrate(ctx context.Context, conn *pgx.Conn) error {
 }
 
 func migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) (err error) {
-	// Several processes start at once and each calls Migrate. The lock belongs
-	// to this connection and makes the others wait here until it is released.
-	if _, err := conn.Exec(ctx, "select pg_advisory_lock($1)", migrationLock); err != nil {
-		return fmt.Errorf("take the migration lock: %w", err)
+	unlock, err := lockMigrations(ctx, conn)
+	if err != nil {
+		return err
 	}
-	defer func() {
-		// The caller's context may have ended by now, and a call with an ended
-		// context is refused before it is sent. The lock has to go all the
-		// same, or everyone else waits until this connection is closed. So
-		// the unlock gets a context that the caller cannot end.
-		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, unlockErr := conn.Exec(unlockCtx, "select pg_advisory_unlock($1)", migrationLock); unlockErr != nil {
-			err = errors.Join(err, fmt.Errorf("release the migration lock: %w", unlockErr))
-		}
-	}()
+	defer func() { err = errors.Join(err, unlock()) }()
 
 	_, err = conn.Exec(ctx, `
 		create table if not exists schema_migrations (
@@ -71,48 +60,89 @@ func migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) (err error) {
 	if err != nil {
 		return err
 	}
-	names, err := fs.Glob(files, "*.sql")
+	build, err := readMigrations(files)
 	if err != nil {
-		return fmt.Errorf("list the migrations: %w", err)
+		return err
 	}
-	sort.Strings(names)
-
-	inBuild := make(map[string]bool, len(names))
-	for _, name := range names {
-		inBuild[name] = true
+	lastApplied, err := checkApplied(applied, build)
+	if err != nil {
+		return err
 	}
-	lastApplied := ""
-	for name := range applied {
-		if !inBuild[name] {
-			return fmt.Errorf("migration %s was applied to this database but is not in this build", name)
-		}
-		if name > lastApplied {
-			lastApplied = name
-		}
-	}
-
-	for _, name := range names {
-		body, err := fs.ReadFile(files, name)
-		if err != nil {
-			return fmt.Errorf("read migration %s: %w", name, err)
-		}
-		sum := sha256.Sum256(body)
-		checksum := hex.EncodeToString(sum[:])
-
-		if was, done := applied[name]; done {
-			if was != checksum {
-				return fmt.Errorf("migration %s was changed after it was applied; add a new file instead", name)
-			}
+	for _, m := range build {
+		if _, done := applied[m.name]; done {
 			continue
 		}
-		if name < lastApplied {
-			return fmt.Errorf("migration %s is new but sorts before %s, which was already applied", name, lastApplied)
+		if m.name < lastApplied {
+			return fmt.Errorf("migration %s is new but sorts before %s, which was already applied", m.name, lastApplied)
 		}
-		if err := applyMigration(ctx, conn, name, string(body), checksum); err != nil {
+		if err := applyMigration(ctx, conn, m.name, m.body, m.checksum); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// lockMigrations waits for its turn. Several processes start at once and each
+// calls Migrate. The lock belongs to this connection and makes the others wait
+// until it is released.
+func lockMigrations(ctx context.Context, conn *pgx.Conn) (unlock func() error, err error) {
+	if _, err := conn.Exec(ctx, "select pg_advisory_lock($1)", migrationLock); err != nil {
+		return nil, fmt.Errorf("take the migration lock: %w", err)
+	}
+	return func() error {
+		// The caller's context may have ended by now, and a call with an ended
+		// context is refused before it is sent. The lock has to go all the
+		// same, or everyone else waits until this connection is closed. So
+		// the unlock gets a context that the caller cannot end.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(ctx, "select pg_advisory_unlock($1)", migrationLock); err != nil {
+			return fmt.Errorf("release the migration lock: %w", err)
+		}
+		return nil
+	}, nil
+}
+
+type migration struct{ name, body, checksum string }
+
+// readMigrations returns the migrations of this build in their order.
+func readMigrations(files fs.FS) ([]migration, error) {
+	names, err := fs.Glob(files, "*.sql")
+	if err != nil {
+		return nil, fmt.Errorf("list the migrations: %w", err)
+	}
+	sort.Strings(names)
+	all := make([]migration, len(names))
+	for i, name := range names {
+		body, err := fs.ReadFile(files, name)
+		if err != nil {
+			return nil, fmt.Errorf("read migration %s: %w", name, err)
+		}
+		sum := sha256.Sum256(body)
+		all[i] = migration{name, string(body), hex.EncodeToString(sum[:])}
+	}
+	return all, nil
+}
+
+// checkApplied compares what was applied to the database with this build, and
+// returns the last migration that was applied.
+func checkApplied(applied map[string]string, build []migration) (last string, err error) {
+	checksums := map[string]string{}
+	for _, m := range build {
+		checksums[m.name] = m.checksum
+	}
+	for name := range applied {
+		if _, there := checksums[name]; !there {
+			return "", fmt.Errorf("migration %s was applied to this database but is not in this build", name)
+		}
+		last = max(last, name)
+	}
+	for _, m := range build {
+		if was, done := applied[m.name]; done && was != m.checksum {
+			return "", fmt.Errorf("migration %s was changed after it was applied; add a new file instead", m.name)
+		}
+	}
+	return last, nil
 }
 
 // Querier is a connection or a pool.

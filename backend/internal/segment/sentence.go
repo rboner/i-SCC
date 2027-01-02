@@ -41,83 +41,96 @@ func Sentence(s Segment, asOf time.Time) string {
 func ConditionSentence(c Condition, asOf time.Time) string { return conditionSentence(c, asOf) }
 
 func conditionSentence(c Condition, asOf time.Time) string {
-	switch c.Type {
-	case Attribute:
-		ending := "olanlar"
-		if c.Operator == NotIn {
-			ending = "olmayanlar"
-		}
-		switch c.Field {
-		case catalog.City:
-			return "şehri " + orList(c.Values) + " " + ending + " (şehri kayıtlı olmayan müşteri bu koşula uymaz)"
-		case catalog.Language:
-			names := make([]string, len(c.Values))
-			for i, value := range c.Values {
-				names[i] = languageName(value)
-			}
-			return "dili " + orList(names) + " " + ending
-		case catalog.LoyaltyTier:
-			return "sadakat seviyesi " + orList(c.Values) + " " + ending
-		}
-
-	case Number:
-		bound := "en az"
-		if c.Operator == AtMost {
-			bound = "en çok"
-		}
-		if c.Value == nil {
-			break
-		}
-		switch c.Field {
-		case Age:
-			return fmt.Sprintf("yaşı %s %d olanlar (%d dahil)", bound, *c.Value, *c.Value)
-		case LifetimeSpend:
-			return fmt.Sprintf("toplam harcaması %s %s TL olanlar (%s TL dahil)", bound, thousands(*c.Value), thousands(*c.Value))
-		}
-
-	case Event:
-		if c.WithinDays == nil {
-			break
-		}
-		where := window(c, asOf)
-		if c.Category != "" {
-			where += " " + c.Category + " kategorisinde"
-		}
-		if c.Operator == NotHappened {
-			switch c.Event {
-			case Visit:
-				return where + " hiç ziyaret etmeyenler"
-			case CartAdd:
-				return where + " sepete hiç ürün eklemeyenler"
-			case Purchase:
-				return where + " hiç satın alma yapmayanlar"
-			}
-			break
-		}
-		count := 1
-		if c.MinCount != nil {
-			count = *c.MinCount
-		}
-		times := fmt.Sprintf(" en az %d kez", count)
-		switch c.Event {
-		case Visit:
-			return where + times + " ziyaret edenler"
-		case CartAdd:
-			return where + times + " sepete ürün ekleyenler"
-		case Purchase:
-			return where + times + " satın alma yapanlar"
-		}
-
-	case CartAbandoned:
-		if c.WithinDays == nil {
-			break
-		}
-		return window(c, asOf) + " sepete ürün ekleyip sonrasında satın almayanlar" +
+	said := ""
+	switch {
+	case c.Type == Attribute:
+		said = attributeSentence(c)
+	case c.Type == Number && c.Value != nil:
+		said = numberSentence(c)
+	case c.Type == Event && c.WithinDays != nil:
+		said = eventSentence(c, asOf)
+	case c.Type == CartAbandoned && c.WithinDays != nil:
+		said = window(c, asOf) + " sepete ürün ekleyip sonrasında satın almayanlar" +
 			" (son sepete eklemeden sonra satın alma yok; daha eski bir satın alma kişiyi dışlamaz)"
 	}
-	// Check lets nothing through that ends here. If it ever does, the
-	// marketer must not read a sentence that looks complete.
-	return "anlaşılamayan koşul (" + c.ID + ")"
+	if said == "" {
+		// Check lets nothing through that ends here. If it ever does, the
+		// marketer must not read a sentence that looks complete.
+		return "anlaşılamayan koşul (" + c.ID + ")"
+	}
+	return said
+}
+
+// attributeSentence, like the two below, is empty for what the rule language does
+// not have.
+func attributeSentence(c Condition) string {
+	ending := "olanlar"
+	if c.Operator == NotIn {
+		ending = "olmayanlar"
+	}
+	switch c.Field {
+	case catalog.City:
+		return "şehri " + orList(c.Values) + " " + ending + " (şehri kayıtlı olmayan müşteri bu koşula uymaz)"
+	case catalog.Language:
+		names := make([]string, len(c.Values))
+		for i, value := range c.Values {
+			names[i] = languageName(value)
+		}
+		return "dili " + orList(names) + " " + ending
+	case catalog.LoyaltyTier:
+		return "sadakat seviyesi " + orList(c.Values) + " " + ending
+	}
+	return ""
+}
+
+func numberSentence(c Condition) string {
+	bound := "en az"
+	if c.Operator == AtMost {
+		bound = "en çok"
+	}
+	switch c.Field {
+	case Age:
+		return fmt.Sprintf("yaşı %s %d olanlar (%d dahil)", bound, *c.Value, *c.Value)
+	case LifetimeSpend:
+		return fmt.Sprintf("toplam harcaması %s %s TL olanlar (%s TL dahil)", bound, thousands(*c.Value), thousands(*c.Value))
+	}
+	return ""
+}
+
+func eventSentence(c Condition, asOf time.Time) string {
+	where := window(c, asOf)
+	if c.Category != "" {
+		where += " " + c.Category + " kategorisinde"
+	}
+	if c.Operator == NotHappened {
+		return neverSentence(c.Event, where)
+	}
+	count := 1
+	if c.MinCount != nil {
+		count = *c.MinCount
+	}
+	times := fmt.Sprintf(" en az %d kez", count)
+	switch c.Event {
+	case Visit:
+		return where + times + " ziyaret edenler"
+	case CartAdd:
+		return where + times + " sepete ürün ekleyenler"
+	case Purchase:
+		return where + times + " satın alma yapanlar"
+	}
+	return ""
+}
+
+func neverSentence(event, where string) string {
+	switch event {
+	case Visit:
+		return where + " hiç ziyaret etmeyenler"
+	case CartAdd:
+		return where + " sepete hiç ürün eklemeyenler"
+	case Purchase:
+		return where + " hiç satın alma yapmayanlar"
+	}
+	return ""
 }
 
 // window says which days a condition looks at: their number, the date of the

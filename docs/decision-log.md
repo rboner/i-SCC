@@ -956,6 +956,25 @@ The first two had come through another session before and were not carried out o
 - **The session that wrote a change decides about a finding.** Until now the developer decided about each blocking finding before code was changed. In practice that had stopped with step 2: the agent fixed first, on its reading of the developer's word to go on without a stop, and left the decision to the merge. The answer confirms it. `docs/triage.md` and `CLAUDE.md` say it now, and so do the three places that repeat it: `docs/harness.md`, `docs/review-contract.md` and the `review-change` skill. Alternative: the old rule, in which every finding waits for a person. Price: whoever wrote the code judges the criticism of it. Against that stand four things: the replies are published unchanged, a finding is verified before it is judged, each decision is written under the reply, and one that is right and not fixed stays open for the developer.
 - **The stack goes into `main` one pull request at a time.** The agent had proposed one pull request with all of it, because the pull requests that had been merged so far had gone into the branch below them and not into `main`. The developer said no: they read along behind, and would not catch everything in one.
 
+### 2026-12-31 The code is taken apart, in every pull request that is open
+
+The developer wrote under #13: "apply clean code principles in general code is becoming hard to read", and named two files. The two files were not the only ones: at the top of the stack 44 functions had more than 55 lines, the longest 199, and `main_test.go` had 1,954.
+
+- **Each pull request takes its own code apart, and the change is carried upward by merges.** So whoever reads them in order never meets the long form. Alternative: one pull request at the top with all of it, which is less work and leaves seventeen pull requests as hard to read as they were. The steps that are merged already are the exception; the last pull request has theirs.
+- **A file has one subject, and a function is the list of its steps.** `claim.go` is the way into sending and `result.go` the way out of it; `Once` of the relay reads as: take a batch, publish it, wait, mark. State that was kept in closures became a type with methods (`correction`, `reading`, `writing`). No package was added, and no interface: nothing here has a second implementation.
+- **What the code does stays the same**, and that was tried and not only meant. The tests were moved and not written anew; a script compared each declaration before and after. Where a function only works something out, the old and the new one ran side by side on made-up input: 90,000 corrections of a model, 65,000 briefs for the mock, 200,000 conditions, the whole seed. Everything else has two reviewers who were given the old file next to the new one and asked for a difference. The next entry under "Agent mistakes" has what they found. One thing is another one on purpose: of two faults in the migrations, a file that was changed is told before a new file that comes too early, because all applied files are now compared before any new one is looked at. Neither order applies anything.
+- The page has a file for each part of it, and two hooks: `useReading` and `useWriting`.
+
+Not taken apart: functions that are a list already, such as `Server.fail`, and tests that are one long table.
+
+### 2026-12-31 What a busy machine and a review showed
+
+`make check` ran dozens of times in one night, on a machine with a load of 50 and more, and failed now and then for a reason that was not in the change. Two of the reasons are known and have an entry: a message that comes a moment early, and the limit of a round of the relay. Two were new.
+
+- **A wait for a paused channel ends by the clock of the worker.** The clock of a virtual machine is set back now and then; a program saw it twice in 50 seconds, by 0.45 ms at most. The wait ended by a timer, before the moment, and the worker asked the database once more for nothing. The test expects three looks and saw four. The wait now goes on until the clock says so. Alternative: a test that allows four, which would hide a worker that asks again and again.
+- **The PostgreSQL of the tests takes 300 connections** and not the 100 of its default. The packages run at the same time and every test has a database of its own; two runs ended in "too many clients already". Alternative: fewer packages at a time, which makes every run longer.
+- From the review: **PostgreSQL and RabbitMQ start again with Docker**, like the API and the worker. An AI review of #13 saw it for the database of the provider: its reader came back after a restart of Docker, and the database did not. For the tests both have it switched off, or a run that was killed would come back with every start of the machine.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -1068,3 +1087,40 @@ A break says something only when the same tests pass without it, and when the te
 The agent wrote a rule that stops a campaign when a phrase that is called a part of the offer names a group of people. It tried the rule with sentences it had thought of for the rule, twenty of them, and all passed. The page offers seven briefs to begin with, and one of them has the code HERKES10. The rule read that as "herkes", everybody, and would have stopped it for whoever tries the system first. None of the seven was in a test. An agent that was told to attack the change found it, before the pull request was opened.
 
 A rule for words is tried with the sentences that are there already, the examples of the page and the briefs of the eval, and not only with those that were made up for it. `TestTheExamplesOfThePage` has the seven.
+
+### 2026-12-31 What the AI reviews of the split branches changed
+
+- A relay whose channel closes in the middle of a round marks none of its rows, also those the broker had confirmed, and publishes them again. The reviewer proposed to mark them. It stays: this happens when an exchange is missing, which is a broken installation and not a moment; the relay ends with an error either way, and a second message is dropped at the claim.
+- Two redrives at the same time can leave a stale message behind, which the next one finds. The reviewer proposed a lock in PostgreSQL. The comment on `Clear` names the case, and there is no lock: the rows are right, and such a message is dropped at the claim when it is given back.
+- A row whose last call gave no reason has the kind of its result as the reason, and not the reason of the call before.
+
+### 2026-12-31 Taking code apart changed what it does, four times
+
+The agent split long functions and meant to change nothing. Four times it did, and every test that was there passed three of them.
+
+- The mock provider asked whether a request names a channel after the text had been cleaned, and not before: a channel with a NUL got a 503 in an outage and not a 400.
+- It looked at a throttle twice, once whether it is on and once for how long. A command that ends it in between made the sender wait a minute.
+- The writing of a text asked whether a text had come after it had been cleaned: a first answer of nothing but a NUL was called failed and not faulty.
+- The reconciliation read two columns into a type whose fields `pgx` cannot fill, and failed for every campaign that had sent something.
+
+Two of the first three are the same mistake: a question moved to the other side of a step that changes its answer. The old tests did not have those inputs, and 35 guards that were broken on purpose had not either, because both look for what somebody has thought of. The reviewers found all four by reading the old code next to the new. So a change that promises to change nothing is given to a reviewer with the old file and that one question, and what can be run side by side is run side by side.
+
+### 2026-12-31 Reviewers were started before the check had ended
+
+`review-change` begins with `make check`, and the reviewers come after it. For #20, #21, #22, #24 and #25 the agent started both at once, to save time, and wrote "`make check` runs now" into the packet. In #25 the check failed three minutes later, for the reason that both reviewers had written down in the meantime. The time of two reviewers went into what a machine had already found. The order of the skill is the cheaper one.
+
+### 2026-12-31 The agent called a pull request done without looking at it
+
+The developer asked whether everything in #13 was answered. The agent said yes, and that it had not looked at the CI since the last push. After that push two AI reviews had come, with six findings, five of them open. The agent found them a minute later, when it looked, and took the answer back. "Done" is said after a look at the checks and at the comments since the last push, and a sentence that begins with "I have not looked" is a reason to look, not to answer.
+
+### 2026-12-31 A merge lost a test, and nobody missed it
+
+Carrying the change upward meant to put what a branch had added to an old file into the new ones. A script did it, file by file. For #24 it stopped at a file it could not read; the agent repaired the script and ran it again for three files, and not for the fourth, the tests of the audience. `TestTheSameEditKeepsTheTexts` and a change to another test were gone in #24 and in the seven pull requests above it. `make check` passed: a test that is not there does not fail. The reviewers said that they had no tests to compare with, and the agent looked only then.
+
+A script now compares every declaration of every test file, and every line a branch had added to production code, before and after, for each branch. It found that one test and nothing else. After a merge by hand the question is not only "does it pass" but "is everything still here", and that one has to be asked separately.
+
+### 2026-12-31 The agent fixed what was fixed already, and overloaded the machine it measured on
+
+Each push of the split branches brought an AI review, and most of their findings were gaps in the tests, or faults that a pull request higher up had closed already. For those of #19 and #20 the agent ran the proposed tests on the top branch first, and changed nothing. For one of #22 it looked at one file only and wrote a second list into the report of the eval, which #24 and #27 had in two parts. The merge upward showed it. There is one list now.
+
+The agent also ran checks, tests and breaks at the same time, next to two programs of the developer that copy files to a cloud. The load reached 104 on ten cores, and tests with a time limit failed that had passed before. Three rounds of checks were lost to that. The whole `make check` of each branch now runs on GitHub, and here only what a change touches.

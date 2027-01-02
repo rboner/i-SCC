@@ -109,68 +109,93 @@ func generate(now time.Time) rows {
 	// events have a generator of their own, so that a change to how events
 	// are made does not change who the customers are. One column still
 	// follows the events: what a customer has spent includes what they paid.
-	r := rand.New(rand.NewPCG(2026, 1229))
+	m := maker{r: rand.New(rand.NewPCG(2026, 1229)), seenPhone: map[string]bool{}}
 	eventNumbers := rand.New(rand.NewPCG(2026, 1230))
 	now = now.UTC().Truncate(time.Second)
-
-	var out rows
-	seenPhone := map[string]bool{}
-	previousPhone := ""
 	for id := 1; id <= Customers; id++ {
-		var first any = pick(r, firstNames)
-		last := pick(r, lastNames)
-		switch n := r.IntN(100); {
-		case n < 3:
-			first = nil // some customers have no first name
-		case n < 4:
-			first = pick(r, LongFirstNames)
-			last = pick(r, longLastNames)
-		}
-
-		var city any = weighted(r, catalog.Cities, cityShare)
-		if r.IntN(100) < 4 {
-			city = nil // some have no city
-		}
-		tierIndex := weightedIndex(r, tierShare)
+		// The order is the order of the random numbers: another one makes other
+		// customers.
+		first, last := m.name()
+		city := m.city()
+		tierIndex := weightedIndex(m.r, tierShare)
 		language := catalog.Languages[0]
-		if r.IntN(100) < 12 {
+		if m.r.IntN(100) < 12 {
 			language = catalog.Languages[1]
 		}
-		birth := fixedDay.AddDate(-(18 + r.IntN(58)), 0, -r.IntN(365))
-
-		var email any
-		if r.IntN(100) < 95 {
-			local := "musteri"
-			if name, ok := first.(string); ok {
-				local = ascii(name) + "." + ascii(last)
-			}
-			email = mustEmail(fmt.Sprintf("%s%d@example.com", local, id))
-			out.consents = appendConsent(out.consents, r, "email", email.(string), 80, 12)
-		}
-
-		var phone any
-		if r.IntN(100) < 95 {
-			// The id makes the number unique.
-			number := mustPhone(fmt.Sprintf("+90 5%02d %07d", 30+r.IntN(30), 1000000+id))
-			// About one customer in a hundred shares the phone of the customer before.
-			if previousPhone != "" && r.IntN(100) < 1 {
-				number = previousPhone
-			}
-			phone = number
-			previousPhone = number
-			if !seenPhone[number] {
-				seenPhone[number] = true
-				out.consents = appendConsent(out.consents, r, "sms", number, 82, 10)
-			}
-		}
-
+		birth := fixedDay.AddDate(-(18 + m.r.IntN(58)), 0, -m.r.IntN(365))
+		email := m.email(id, first, last)
+		phone := m.phone(id)
 		var paid int64
-		out.events, paid = appendEvents(out.events, eventNumbers, id, now)
-		out.customers = append(out.customers, []any{
-			id, first, last, email, phone, city, birth, language, catalog.LoyaltyTiers[tierIndex], spend(r, tierIndex, paid),
+		m.out.events, paid = appendEvents(m.out.events, eventNumbers, id, now)
+		m.out.customers = append(m.out.customers, []any{
+			id, first, last, email, phone, city, birth, language, catalog.LoyaltyTiers[tierIndex], spend(m.r, tierIndex, paid),
 		})
 	}
-	return out
+	return m.out
+}
+
+// maker makes one customer after the other.
+type maker struct {
+	r             *rand.Rand
+	out           rows
+	seenPhone     map[string]bool
+	previousPhone string
+}
+
+// name returns nothing as the first name of some customers.
+func (m *maker) name() (first any, last string) {
+	first = pick(m.r, firstNames)
+	last = pick(m.r, lastNames)
+	switch n := m.r.IntN(100); {
+	case n < 3:
+		first = nil
+	case n < 4:
+		first = pick(m.r, LongFirstNames)
+		last = pick(m.r, longLastNames)
+	}
+	return first, last
+}
+
+// city returns nothing for some customers.
+func (m *maker) city() any {
+	city := weighted(m.r, catalog.Cities, cityShare)
+	if m.r.IntN(100) < 4 {
+		return nil
+	}
+	return city
+}
+
+// email makes an address and its consent, or nothing.
+func (m *maker) email(id int, first any, last string) any {
+	if m.r.IntN(100) >= 95 {
+		return nil
+	}
+	local := "musteri"
+	if name, ok := first.(string); ok {
+		local = ascii(name) + "." + ascii(last)
+	}
+	address := mustEmail(fmt.Sprintf("%s%d@example.com", local, id))
+	m.out.consents = appendConsent(m.out.consents, m.r, "email", address, 80, 12)
+	return address
+}
+
+// phone makes a number and its consent, or nothing. About one customer in a
+// hundred shares the phone of the customer before.
+func (m *maker) phone(id int) any {
+	if m.r.IntN(100) >= 95 {
+		return nil
+	}
+	// The id makes the number unique.
+	number := mustPhone(fmt.Sprintf("+90 5%02d %07d", 30+m.r.IntN(30), 1000000+id))
+	if m.previousPhone != "" && m.r.IntN(100) < 1 {
+		number = m.previousPhone
+	}
+	m.previousPhone = number
+	if !m.seenPhone[number] {
+		m.seenPhone[number] = true
+		m.out.consents = appendConsent(m.out.consents, m.r, "sms", number, 82, 10)
+	}
+	return number
 }
 
 // appendConsent adds the consent row of an address: allowed for allowedShare

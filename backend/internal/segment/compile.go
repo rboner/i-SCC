@@ -90,67 +90,80 @@ func (b *builder) arg(value any) string {
 func (b *builder) condition(c Condition) (string, error) {
 	switch c.Type {
 	case Attribute:
-		var column string
-		switch c.Field {
-		case catalog.City:
-			column = "c.city"
-		case catalog.Language:
-			column = "c.language"
-		case catalog.LoyaltyTier:
-			column = "c.loyalty_tier"
-		default:
-			return "", fmt.Errorf("condition %s: no column for the attribute %q", c.ID, c.Field)
-		}
-		values := b.arg(c.Values)
-		if c.Operator == In {
-			return column + " = any(" + values + ")", nil
-		}
-		// A customer without a city is in neither list. SQL would say so by
-		// itself, because a comparison with nothing is not true; it is
-		// written out so that nobody has to know that.
-		return column + " is not null and " + column + " <> all(" + values + ")", nil
-
+		return b.attribute(c)
 	case Number:
-		comparison := " >= "
-		if c.Operator == AtMost {
-			comparison = " <= "
-		}
-		switch c.Field {
-		case Age:
-			// Whole years on the day of asOf, in Turkey.
-			year, month, day := b.asOf.In(zone()).Date()
-			today := b.arg(time.Date(year, month, day, 0, 0, 0, 0, time.UTC))
-			return "extract(year from age(" + today + "::date, c.birth_date))" + comparison + b.arg(*c.Value), nil
-		case LifetimeSpend:
-			return "c.lifetime_spend_try" + comparison + b.arg(*c.Value), nil
-		}
-		return "", fmt.Errorf("condition %s: no column for the number %q", c.ID, c.Field)
-
+		return b.number(c)
 	case Event:
-		events := b.events("e", c.Event, *c.WithinDays)
-		if c.Category != "" {
-			events += " and e.category = " + b.arg(c.Category)
-		}
-		if c.Operator == NotHappened {
-			return "not exists (select 1 from customer_events e where " + events + ")", nil
-		}
-		count := 1
-		if c.MinCount != nil {
-			count = *c.MinCount
-		}
-		return "(select count(*) from customer_events e where " + events + ") >= " + b.arg(count), nil
-
+		return b.event(c), nil
 	case CartAbandoned:
-		// The one definition of an abandoned cart: inside the window something
-		// was added to the cart, and nothing was bought at or after the last
-		// time that happened. An older purchase does not count against it,
-		// also when it lies inside the window.
-		return "exists (select 1 from customer_events a where " + b.events("a", CartAdd, *c.WithinDays) +
-			" and not exists (select 1 from customer_events p where p.customer_id = c.id" +
-			" and p.type = " + b.arg(Purchase) +
-			" and p.occurred_at >= a.occurred_at and p.occurred_at <= " + b.arg(b.asOf) + "))", nil
+		return b.cart(c), nil
 	}
 	return "", fmt.Errorf("condition %s: no SQL for the type %q", c.ID, c.Type)
+}
+
+func (b *builder) attribute(c Condition) (string, error) {
+	var column string
+	switch c.Field {
+	case catalog.City:
+		column = "c.city"
+	case catalog.Language:
+		column = "c.language"
+	case catalog.LoyaltyTier:
+		column = "c.loyalty_tier"
+	default:
+		return "", fmt.Errorf("condition %s: no column for the attribute %q", c.ID, c.Field)
+	}
+	values := b.arg(c.Values)
+	if c.Operator == In {
+		return column + " = any(" + values + ")", nil
+	}
+	// A customer without a city is in neither list. SQL would say so by
+	// itself, because a comparison with nothing is not true; it is
+	// written out so that nobody has to know that.
+	return column + " is not null and " + column + " <> all(" + values + ")", nil
+}
+
+func (b *builder) number(c Condition) (string, error) {
+	comparison := " >= "
+	if c.Operator == AtMost {
+		comparison = " <= "
+	}
+	switch c.Field {
+	case Age:
+		// Whole years on the day of asOf, in Turkey.
+		year, month, day := b.asOf.In(zone()).Date()
+		today := b.arg(time.Date(year, month, day, 0, 0, 0, 0, time.UTC))
+		return "extract(year from age(" + today + "::date, c.birth_date))" + comparison + b.arg(*c.Value), nil
+	case LifetimeSpend:
+		return "c.lifetime_spend_try" + comparison + b.arg(*c.Value), nil
+	}
+	return "", fmt.Errorf("condition %s: no column for the number %q", c.ID, c.Field)
+}
+
+func (b *builder) event(c Condition) string {
+	events := b.events("e", c.Event, *c.WithinDays)
+	if c.Category != "" {
+		events += " and e.category = " + b.arg(c.Category)
+	}
+	if c.Operator == NotHappened {
+		return "not exists (select 1 from customer_events e where " + events + ")"
+	}
+	count := 1
+	if c.MinCount != nil {
+		count = *c.MinCount
+	}
+	return "(select count(*) from customer_events e where " + events + ") >= " + b.arg(count)
+}
+
+// cart is the one definition of an abandoned cart: inside the window something
+// was added to the cart, and nothing was bought at or after the last time that
+// happened. An older purchase does not count against it, also when it lies
+// inside the window.
+func (b *builder) cart(c Condition) string {
+	return "exists (select 1 from customer_events a where " + b.events("a", CartAdd, *c.WithinDays) +
+		" and not exists (select 1 from customer_events p where p.customer_id = c.id" +
+		" and p.type = " + b.arg(Purchase) +
+		" and p.occurred_at >= a.occurred_at and p.occurred_at <= " + b.arg(b.asOf) + "))"
 }
 
 // events returns the part of a where clause that picks the events of one type
