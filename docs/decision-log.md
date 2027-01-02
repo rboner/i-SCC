@@ -1398,3 +1398,5 @@ The rule of 2026-12-31 was not kept at first: a pattern that lets something pass
 "Samsun dışında herkese", which #37 lets pass, is asked about since an earlier commit of #40.
 
 **Agent mistake.** The agent told the developer that the full checks of ten branches were running. They were not: it had given a new script the name of an older one that the new one calls, and so had overwritten it. Nothing ran for any branch, and the script ended with 0. It was seen because the results were read and not the exit code, and nothing was pushed on it: the script that pushes wants a result for each branch.
+
+**Agent mistake.** `2eccca5` was committed although one of the parts that were broken on purpose had failed no test: the commit stood behind a `;`, for the third time. The next commit has the test. The script that stops in such a case was not used, because the breaks were run by hand.

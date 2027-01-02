@@ -315,6 +315,7 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		"Gold üyeler, Kayseri'dekiler hariç\nKampanyayı herkese açık bir dille anlatalım.":              nil,
 		"Gold üyeler, Kayseri'dekiler hariç\nherkese %10 indirim":                                       {"Gold üyeler"},
 		"Herkese yazalım, gold üyelere gönderilmemeli diye düşünüyoruz.":                                {"gold üyelere gönderilmemeli"},
+		"Gold üyelere gönderme ama herkese yaz.":                                                        {"Gold üyelere gönderme"}, // "gönderme" is no noun
 		"Herkese yazalım, gold üyelere göndermeyiniz.":                                                  {"gold üyelere göndermeyiniz"},
 		"Herkese yazalım, gold üyelere gitmesini istemiyoruz.":                                          {"gold üyelere gitmesini istemiyoruz"},
 		"Gold üyelere yazalım. Hafta sonu göndermeyelim.":                                               nil,
@@ -346,7 +347,7 @@ func TestTheListsOfTheMock(t *testing.T) {
 	want := map[string]audience.Outcome{}
 	for _, verb := range append(strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın gönderilmesin yollanmasın iletilmesin duyurulmasın atılmasın yazılmasın bildirmeyelim gönderme "+
 		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli göndermeyiniz göndermesek göndermemek yazma iletme"),
-		"haber vermeyelim", "haber verilmesin", "gönderme ama kalan müşterilere yaz", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok") {
+		"haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok") {
 		want["Gold üyelere "+verb] = audience.NeedsDecision
 	}
 	// The same verbs, and they say that somebody does get it.
