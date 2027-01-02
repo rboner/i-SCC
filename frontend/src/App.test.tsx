@@ -21,7 +21,8 @@ beforeEach(() => {
       }),
     'GET /api/campaigns/9': () => Response.json({ id: 9, brief: 'yeni', status: 'draft', rule: '', texts: {} }),
     'POST /api/campaigns': () => Response.json({ id: 9 }, { status: 201 }),
-    'POST /api/campaigns/9/audience': () => Response.json({ outcome: 'unusable', current: true, criteria: [] }),
+    'POST /api/campaigns/9/audience': () =>
+      Response.json({ outcome: 'unusable', current: true, criteria: [], brief: 'yeni' }),
   };
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
     const call = `${init?.method ?? 'GET'} ${path}`;
