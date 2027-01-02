@@ -36,7 +36,7 @@ export function Who({
   onChange: (what: () => Promise<unknown>) => void;
 }) {
   const version = campaign.version ?? 0;
-  // The version somebody has saved over.
+  // The version that was saved here. Its form takes the keyboard, and no later one.
   const [saved, setSaved] = useState<number>();
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
@@ -93,7 +93,6 @@ export function Who({
           audience={audience}
           busy={busy || typed}
           onDrop={(index) => {
-            setSaved(undefined);
             onChange(() => api.dropPhrase(campaign.id, index, version));
           }}
         />
@@ -106,12 +105,14 @@ export function Who({
               audience={audience}
               reach={reach}
               catalog={catalog}
-              focus={saved !== undefined && saved !== version}
+              focus={saved === version}
               busy={busy}
               onTyped={onTyped}
               onSave={(edit) => {
-                setSaved(version);
-                onChange(() => api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer));
+                onChange(async () => {
+                  const answer = await api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer);
+                  setSaved(answer.version);
+                });
               }}
             />
           ) : (

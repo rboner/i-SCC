@@ -23,7 +23,6 @@ export function Approval({
   everybody,
   reach,
   onRefused,
-  onChanged,
   onApproved,
   onElsewhere,
 }: {
@@ -33,10 +32,8 @@ export function Approval({
   /** The audience is every customer or nearly: by its scope, or because the rule leaves hardly anybody out. */
   everybody: boolean;
   reach: Reach | undefined;
-  /** The customers can be others than when they were counted, and then everybody needs the word. */
-  onRefused: () => void;
-  /** What the page shows is not what the campaign has any more, and why nothing was sent. */
-  onChanged: (why: unknown) => Promise<void>;
+  /** The customers can be others than when they were counted, and the campaign another one than it was. */
+  onRefused: (why: ApiError) => Promise<void>;
   onApproved: () => void;
   onElsewhere: () => void;
 }) {
@@ -76,9 +73,8 @@ export function Approval({
       setReview(undefined);
       const code = e instanceof ApiError ? e.code : undefined;
       say({ error: e, ...(code === 'everyone' && { asked: true }) });
-      if (code === 'approved' || code === 'moved') await onChanged(e);
       // Without an answer there is nothing new to load.
-      else if (code !== undefined) onRefused();
+      if (e instanceof ApiError) await onRefused(e);
     }
     setBusy(false);
   };
@@ -119,7 +115,7 @@ export function Approval({
           campaign={campaign.id}
           review={review}
           onAgain={() => void open()}
-          onEdited={(why) => void onChanged(why)}
+          onRefused={(why) => void onRefused(why)}
           onClose={() => setReview(undefined)}
           onApproved={onApproved}
           onElsewhere={onElsewhere}
