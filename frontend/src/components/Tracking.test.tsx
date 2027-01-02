@@ -145,10 +145,12 @@ it('says in words what the provider does', async () => {
   expect(screen.getByText(/2 mesajda sağlayıcının cevabı kayboldu/)).toBeInTheDocument();
 });
 
-it('says nothing of mistakes that were the last ones when it has ended', async () => {
-  answers = [says(progress('completed', { failing: 3, states: { sent: 10 } }))];
+it('says nothing of the last mistakes and of a break when it has ended', async () => {
+  const paused_until = '2026-12-30T10:00:12Z';
+  answers = [says(progress('completed', { failing: 3, paused_until, states: { sent: 10 } }))];
   render(<Tracking id={1} focus={false} onEnd={() => Promise.resolve()} />);
   await pass(0);
   expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
   expect(screen.queryByText(/mesaja hata verdi/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/ara verilmesini istedi/)).not.toBeInTheDocument();
 });
