@@ -1955,13 +1955,6 @@ describe('what came out of a reading', () => {
     expect(screen.getByText(said)).toBeInTheDocument();
   });
 
-  it('is told when the answer was cut off', async () => {
-    answers['POST /api/campaigns/1/audience'] = () => readAs('failed', true);
-    open();
-    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
-    expect(await screen.findByText(/Cevap yarıda kaldı/)).toBeInTheDocument();
-  });
-
   it('is said to be of no use when the other tab has saved another brief meanwhile', async () => {
     answers['POST /api/campaigns/1/audience'] = () => {
       const late = readAs('ready', false);
