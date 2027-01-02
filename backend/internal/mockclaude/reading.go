@@ -22,7 +22,7 @@ type found struct {
 	note       string
 	conditions []segment.Condition // without an id
 	everyone   bool
-	unsent     bool // the group is named and gets nothing
+	unsent     int // where the group ends that is named and gets nothing, and 0 for any other
 }
 
 // reading is a brief that the mock reads: what it found so far.
@@ -45,6 +45,7 @@ func readBrief(brief string) string {
 	r.turnedAround()
 	r.offer()
 	r.channelsAndTone()
+	r.offerInside()
 	r.unknown()
 	slices.SortFunc(r.all, func(a, b found) int { return a.from - b.from })
 	r.askAboutOr()
@@ -171,7 +172,7 @@ func (r *reading) turnedAround() {
 	}
 	r.getsNothing()
 	for _, last := range slices.Clone(r.all) {
-		if !last.unsent && !leavesOut.MatchString(r.brief[last.from:last.to]) {
+		if last.unsent == 0 && !leavesOut.MatchString(r.brief[last.from:last.to]) {
 			continue
 		}
 		// A comma lists groups only when everybody else is named: "Gold üyeler,
