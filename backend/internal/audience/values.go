@@ -102,7 +102,7 @@ var (
 	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo|kollu))`)
 	// hourInFront is what makes "18.10" an hour: "10 Ocak saat 18.10'a kadar". A "saat"
 	// behind any other word can be a watch, "akıllı saat", or a count, "son 24 saat".
-	hourInFront = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}\s\p{Zs}]|\d[./]\d+|gün(?:ü|den)?|yar[ıi]n|akşam[ıi]?|gece|sabah|öğlen|geç)[\t\p{Zs}]*\bsaat[\t\p{Zs}]*$`)
+	hourInFront = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}\s\p{Zs}]|20[2-9]\d|gün(?:ü|den)?|yar[ıi]n|akşam[ıi]?|gece|sabah|öğlen|geç)[\t\p{Zs}]*\bsaat[\t\p{Zs}]*$`)
 	// inARow is the rest of "3/6/9/12 taksit".
 	inARow = regexp.MustCompile(`^/\d`)
 	// yearBehind is the year of "10 Ocak 2027", right behind the day.
