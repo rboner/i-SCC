@@ -18,6 +18,7 @@ export function Editor({
   text,
   focus,
   catalog,
+  isGone,
   outdated,
   onTyped,
   onEdit,
@@ -31,6 +32,8 @@ export function Editor({
   /** Takes the keyboard when it appears, if nobody has it. */
   focus: boolean;
   catalog: Catalog | undefined;
+  /** The campaign no longer goes out by this channel. The server takes no text for it. */
+  isGone: boolean;
   /** The campaign has another text by now. This one can take its place as it is, or be given up. */
   outdated: boolean;
   onTyped: (channel: Channel, is: boolean) => void;
@@ -128,7 +131,7 @@ export function Editor({
             >
               Vazgeç
             </Button>
-            <Button type="submit" variant="outlined" size="small" disabled={saving}>
+            <Button type="submit" variant="outlined" size="small" disabled={saving || isGone}>
               Metni kaydet
             </Button>
           </Stack>
