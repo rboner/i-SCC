@@ -1549,6 +1549,61 @@ it('says that there is no connection, and not that there is no campaign', async 
   expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
 });
 
+describe('what was saved, but whose answer was lost', () => {
+  const lost = () => {
+    throw new TypeError('lost');
+  };
+  // A server that stops in the middle says nothing about it either.
+  const broken = () => Response.json({ error: 'x', code: 'failed' }, { status: 500 });
+
+  it.each([
+    ['no answer', lost],
+    ['a mistake of the server', broken],
+  ])('is the text of the campaign after %s', async (_, end) => {
+    answers['PUT /api/campaigns/1/content/sms'] = () => {
+      const saved: Text = { ...text, version: 4, origin: 'human', body: `${text.body}!` };
+      campaign = { ...campaign, texts: { sms: { current: saved, last: null } } };
+      return end();
+    };
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'SMS metni' }), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+    expect(await screen.findByText(/Kampanyanın bu arada başka bir metni var/)).toBeInTheDocument();
+    const sms = within(screen.getByRole('region', { name: 'SMS' }));
+    await waitFor(() => expect(sms.getByRole('button', { name: 'Vazgeç' })).toBeEnabled());
+    await userEvent.click(sms.getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}!');
+  });
+
+  it('is the brief of the campaign', async () => {
+    answers['PUT /api/campaigns/1/brief'] = () => {
+      campaign = {
+        ...campaign,
+        brief: 'Başka bir brief',
+        rule: '',
+        version: undefined,
+        audience: undefined,
+        texts: {},
+      };
+      return lost();
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    const box = screen.getByRole('textbox', { name: 'Brief' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Başka bir brief');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    // The form has nothing left to save, and the brief is there to be read.
+    await waitFor(() => expect(box).not.toBeInTheDocument());
+    expect(screen.getByText('Başka bir brief')).toBeInTheDocument();
+    expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: "Brief'i değiştir" }));
+    expect(screen.getByRole('textbox', { name: 'Brief' })).toHaveValue('Başka bir brief');
+    expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
+  });
+});
+
 describe('what was saved and is loaded later', () => {
   const back = async () => {
     answers['GET /api/campaigns/1'] = () => Response.json(campaign);
