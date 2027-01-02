@@ -430,6 +430,31 @@ describe('the approval', () => {
     expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
   });
 
+  it('of everybody is meant for one audience, and asked for again when another one is everybody too', async () => {
+    const everybody = (is: boolean) => {
+      answers['GET /api/campaigns/1/reach'] = () =>
+        Response.json(is ? { ...reach, matched: 400, everyone: true } : reach);
+    };
+    let everyone = true;
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      everyone = !everyone;
+      everybody(everyone);
+      campaign = { ...campaign, version: (campaign.version ?? 0) + 1 };
+      return Response.json({});
+    };
+    everybody(true);
+    open();
+    const name = 'Kitle bütün müşteriler, bunu istiyorum';
+    await userEvent.click(await screen.findByRole('checkbox', { name }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name })).not.toBeInTheDocument());
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    expect(await screen.findByRole('checkbox', { name })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+  });
+
   it('waits for the texts, and says so', async () => {
     campaign.texts = {};
     open();

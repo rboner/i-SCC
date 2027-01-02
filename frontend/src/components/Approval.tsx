@@ -31,7 +31,9 @@ export function Approval({
   onApproved: () => void;
 }) {
   const [review, setReview] = useState<Review>();
-  const [everyone, setEveryone] = useState(false);
+  // The version of the audience that somebody meant everybody by. Another one is asked about again.
+  const [meant, setMeant] = useState<number>();
+  const everyone = meant !== undefined && meant === campaign.version;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
 
@@ -68,7 +70,12 @@ export function Approval({
       {everybody && (
         <Box>
           <FormControlLabel
-            control={<Checkbox checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />}
+            control={
+              <Checkbox
+                checked={everyone}
+                onChange={(e) => setMeant(e.target.checked ? campaign.version : undefined)}
+              />
+            }
             label="Kitle bütün müşteriler, bunu istiyorum"
           />
         </Box>
