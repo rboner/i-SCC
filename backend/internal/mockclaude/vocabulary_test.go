@@ -389,6 +389,12 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		// Behind it, when it waits for somebody.
 		"Bursa'daki öğrencilere %10 indirim.":                "öğrencilere",
 		"30 yaş üstü kadınlara %10 indirim.":                 "kadınlara",
+		"Bursalı öğrencilere %10 indirim.":                   "öğrencilere",
+		"İstanbullu kadınlara %10 indirim.":                  "kadınlara",
+		"ANKARALI EMEKLİLERE %10 indirim.":                   "EMEKLİLERE",
+		"Ankaralı emeklilere %10 indirim.":                   "emeklilere",
+		"Bursalı ve Ankaralı gençlere %10 indirim.":          "gençlere",
+		"Ankaralı olanlara %10 indirim.":                     "olanlara", // for nothing, but "annesi Ankaralı olanlara" is not
 		"25 yaş altı öğrencilere %10 indirim.":               "öğrencilere",
 		"30 yaşından büyük kadınlara %10 indirim.":           "kadınlara",
 		"30 yaşından küçük öğrencilere %10 indirim.":         "öğrencilere",
@@ -484,6 +490,10 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Kampanyayı hazırlayalım ve İzmir'deki müşterilere duyuralım.",
 		"İzmir'deki değerli müşterilerimize %10 indirim.",
 		"İzmir'deki tüm gold üyelere %10 indirim.",
+		"İzmirli müşterilere %10 indirim.",
+		"İzmirli gold üyelere %10 indirim.",
+		"İzmirli tüm üyelerimize %10 indirim.",
+		"İzmirlilere %10 indirim.",
 		"İzmir'deki, 30 yaş üstü gold üyelere %10 indirim.",
 		"30 yaş üstü ve son 10 günde siteye giren müşterilere %10 indirim.",
 		"30 yaş üstü olup son 10 günde siteye girenlere %10 indirim.",
