@@ -20,18 +20,25 @@ export function SentCampaign({
   approved: 'here' | 'meanwhile' | undefined;
   onEnd: () => Promise<void>;
 }) {
+  // What was sent is what the preview had. The draft that this page still has can be another one.
+  const isKnown = campaign.status !== 'draft';
   return (
     <>
       <Hidden component="h1">Kampanya {campaign.id}</Hidden>
-      <AnnotatedBrief brief={campaign.brief} phrases={campaign.audience?.criteria ?? []} />
+      {isKnown && <AnnotatedBrief brief={campaign.brief} phrases={campaign.audience?.criteria ?? []} />}
       {approved === 'meanwhile' && (
         <Alert severity="warning">
-          Bu kampanya bu arada onaylandı. Kaydetmediğiniz değişiklikler gönderilmedi. Giden kural ve metinler aşağıda.
+          Bu kampanya bu arada onaylandı. Kaydetmediğiniz değişiklikler gönderilmedi.
+          {isKnown && ' Giden kural ve metinler aşağıda.'}
         </Alert>
       )}
       <Tracking id={campaign.id} ended={campaign.status === 'completed'} focus={approved !== undefined} onEnd={onEnd} />
-      <SentAudience rule={campaign.rule} />
-      <SentMessages campaign={campaign} catalog={catalog} />
+      {isKnown && (
+        <>
+          <SentAudience rule={campaign.rule} />
+          <SentMessages campaign={campaign} catalog={catalog} />
+        </>
+      )}
     </>
   );
 }

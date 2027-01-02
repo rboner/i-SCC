@@ -25,6 +25,7 @@ export function Who({
   typed,
   typedIn,
   onTyped,
+  onGivenUp,
   onChange,
 }: {
   campaign: Campaign;
@@ -37,6 +38,7 @@ export function Who({
   /** The channels whose text is typed and not saved. */
   typedIn: Channel[];
   onTyped: (is: boolean) => void;
+  onGivenUp: () => void;
   onChange: (what: () => Promise<unknown>) => void;
 }) {
   const version = campaign.version ?? 0;
@@ -113,7 +115,10 @@ export function Who({
               busy={busy}
               onTyped={onTyped}
               onEdit={onEdit}
-              onGivenUp={giveUp}
+              onGivenUp={() => {
+                giveUp();
+                onGivenUp();
+              }}
               onSave={(edit) => {
                 onChange(async () => {
                   const answer = await api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer);

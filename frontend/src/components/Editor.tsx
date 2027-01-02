@@ -122,6 +122,7 @@ export function Editor({
               onClick={() => {
                 setSubject(text.subject);
                 setBody(text.body);
+                setError(undefined);
                 onGivenUp();
               }}
             >
