@@ -8,7 +8,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { api } from '../api';
-import { useAgain } from '../useAgain';
 import { useLoaded } from '../useLoaded';
 import { EXAMPLES, tooLong } from '../words';
 import { Failure } from './Failure';
@@ -19,8 +18,7 @@ export function NewCampaign() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const navigate = useNavigate();
-  const { value: catalog, error: noCatalog, reload } = useLoaded(api.catalog, 'catalog');
-  useAgain(noCatalog, reload);
+  const { value: catalog } = useLoaded(api.catalog, 'catalog');
   const length = tooLong(brief, catalog);
 
   const start = async () => {
