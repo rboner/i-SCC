@@ -5,12 +5,14 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, type Audience, type Campaign, type Catalog, CHANNELS, type Reach } from '../api';
-import type { Loaded } from '../useLoaded';
-import { CHANNEL, count, messages, ruled } from '../words';
+import { api } from '../api';
+import type { Audience, Campaign, Catalog, Reach } from '../types/api';
+import type { Loaded } from '../types/page';
+import { count, messages, ruled } from '../words';
 import { Conditions } from './Conditions';
 import { Failure } from './Failure';
 import { Phrases } from './Phrases';
+import { Unreachable } from './Unreachable';
 
 /** Who gets the campaign: the phrases of the brief next to the rule. */
 export function Who({
@@ -120,29 +122,6 @@ export function Who({
           )}
         </Paper>
       </Box>
-    </Box>
-  );
-}
-
-/** Why some of the audience get no message. */
-function Unreachable({ reach }: { reach: NonNullable<Awaited<ReturnType<typeof api.reach>>> }) {
-  const lines = CHANNELS.flatMap((channel) => {
-    const n = reach.channels[channel];
-    if (!n || n.matched === n.sending) return [];
-    const why = [
-      n.no_consent > 0 && `${count(n.no_consent)} kişinin izni yok`,
-      n.no_address > 0 && `${count(n.no_address)} kişinin adresi yok`,
-      n.duplicate > 0 && `${count(n.duplicate)} kişi adresini başka biriyle paylaşıyor`,
-    ].filter(Boolean);
-    return [`${CHANNEL[channel]}: ${why.join(', ')}.`];
-  });
-  return lines.length === 0 ? null : (
-    <Box sx={{ mb: 2 }}>
-      {lines.map((l) => (
-        <Typography key={l} variant="body2" color="textSecondary">
-          {l}
-        </Typography>
-      ))}
     </Box>
   );
 }

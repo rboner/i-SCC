@@ -1,26 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, type Campaign, type Channel, generate, type Text, type Written } from './api';
-
-/** What a text is made of while it is written. */
-export interface Draft {
-  subject: string;
-  body: string;
-  /** Why the text is written again. */
-  reasons: string[];
-}
-
-/** What the last call for a text ended with. */
-export interface Result {
-  written?: Written;
-  /** Why it was written again, once for each time; empty when it was not. */
-  reasons?: string[];
-  error?: unknown;
-  /** The newest version there was before it. */
-  before: number;
-  /** The version of the audience it was made for. */
-  audience: number | undefined;
-}
+import { ApiError, generate } from './api';
+import type { Campaign, Channel, Text } from './types/api';
+import type { Draft, Result } from './types/page';
 
 /**
  * Whether the campaign, as it is loaded now, says more about a text than the

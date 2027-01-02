@@ -75,7 +75,7 @@ func runEval(ctx context.Context, getenv func(string) string, out io.Writer, ask
 	if err != nil {
 		return err
 	}
-	folder := filepath.Join(results, time.Now().UTC().Format("2006-01-02-1504")+"-"+by.Mode.LLM)
+	folder := filepath.Join(results, folderOf(time.Now(), by.Mode.LLM))
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		return fmt.Errorf("a folder for the results: %w", err)
 	}
@@ -185,6 +185,13 @@ func writeReport(folder string, report, before *evalrun.Report) error {
 		}
 	}
 	return nil
+}
+
+// folderOf is the name of the folder of a run. It begins with its time, to the
+// second: a run of the mock takes less than a minute, and the next may begin in
+// the same one.
+func folderOf(at time.Time, mode string) string {
+	return at.UTC().Format("2006-01-02-150405") + "-" + mode
 }
 
 // lastReport returns the newest whole report of a mode in a folder, or nil.

@@ -69,6 +69,7 @@ The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a 
 - #7 replaced Claude Code by one request to the Messages API without tools. By its description the monthly API credit of the plan pays for such a request and not for Claude Code. The reviewer gets the review contract, the title and description of the pull request, and the diff, cut off at 600,000 bytes; it cannot open a file, run a command or post, and the job posts its reply as one comment. So the lines above about turns, the permission mode, the tool list and the scrub setting no longer apply, the job does have the `id-token` permission now, which the line on the workflow token says it does not need, and the installation of #5 is gone again. The price: the reviewer no longer reads the code around the diff.
 - The job ran to the end for the first time on #7, where it reviewed its own pull request.
 - #8 added a step to `docs/triage.md`: the comment of a finding is marked as resolved when its fix is pushed.
+- #10 moved the job's script to `scripts/ai-review.sh`, with a test that `make check` runs. A reply may have 40,000 tokens now and not 16,000: a review of #21 had used all of them for thinking and ended without a comment. And the job checks out the merge that GitHub makes, because the workflow file comes from there too and the script has to fit it. So the line above about the head of the branch no longer applies.
 
 For a few minutes `step-1` had a step of its own for the installation (`3d67e41`), written at the same time as #5 and replaced by a merge of #5. The agent of this session also recorded a cause for the failures before a run had shown one; that is under "Agent mistakes".
 
@@ -638,7 +639,14 @@ The AI review of the fixes found four more places where they let too much throug
 
 One run of `make check` failed on the way, in a test of the relay that waited one second for a message the broker had held back, while an image was being built on the same machine. Eight runs of that test on a busy machine did not show it again, so the cause is likely and not proven. It waits ten seconds now; that the message does not come too early is another check, and is as it was.
 
-Twelve guards of these were broken on purpose, and a test failed for each. Not changed: an offer that has a number from the brief and other words that are not in it, such as "%20 indirim ve ücretsiz kargo", gets no warning. The words of a discount are not compared, because a model may say "indirim" for "indirimli fiyat"; the README names it.
+Twelve guards of these were broken on purpose, and a test failed for each. Not changed in that round: an offer that has a number from the brief and other words that are not in it, such as "%20 indirim ve ücretsiz kargo", got no warning, because a model may say "indirim" for "indirimli fiyat". Since then the words are compared one by one, and that offer is told.
+
+On 1 January the pull requests below this one went into `main` one by one, each with its own findings fixed in it. Most of what is listed here came with them: the ids and the capitals with #20, the corrections with #19, the last day and the offer with #19 and #20, the limit of a run between two briefs with #22, and the tests of the provider with #13. The description of this pull request says what is left in it.
+
+Two choices of that day:
+
+- A correction that turns a group without its condition into other text is accepted, and the person is told its words. To refuse it would refuse the same for a word that says nothing about the audience, and the code cannot tell the two apart.
+- Two numbers of an offer are compared as numbers and never by their letters, and a number of several words is read where the words of a text are, not by each caller. The first version, which stood further up the stack already, joined the words for one comparison and compared letters in the other, so "yirmi beş" passed for "yirmi". The two reviewers of this pull request found it. Four agents then wrote 160 pairs of a brief and an offer without seeing the code: 103 were judged as they expected on `main`, 118 are now, and none that was right before is wrong. What is left is in the README, as a limit. Most of it tells a person too much; with "bin", or an ending on a number in words, a wrong number can pass. The same reviewers found two more places where numbers that stood apart were read as one, and those are fixed: in a warning that is compared again after an edit ("on" and "beş" were kept as "on beş"), and where an amount was taken out between them ("yirmi 500 TL altı" was 26).
 
 ### 2026-12-30 Numbers: the progress of a campaign, metrics and reconcile
 
@@ -775,7 +783,13 @@ The AI review of these fixes was cut off at the 16,000 tokens a reply may have: 
 
 Eight guards of these were broken on purpose, and each was caught.
 
-Whether a reply may be longer than 16,000 tokens is the developer's to say: it is one of the three limits on what a run of that job costs.
+That limit is 40,000 tokens since the developer merged #10 on the same day. A review of #21 had used all 16,000 for thinking and ended without a comment. Alternative: a lower effort, which would make every review think less.
+
+Three choices of 2 January about what a text says of the last day, each open to change:
+
+- **"1/2" is a day unless the words behind it say that it is a part**: "1/2 fiyatına", "fiyatın 1/3'ünü", "1/2 porsiyon". Alternative: a day only next to "son gün" or "kadar", which would lose days that are read now.
+- **A year of two digits behind slashes lies between 25 and 35.** "3/6/12 taksit" and "6/12/36 taksit" are rows, and "10/1/27" is a day. Alternative: no year of two digits at all, and "10/1/27" would be told as a day without its year.
+- **What only the text has is not told**: a year, or an hour such as "23:59". When the offer names one, the text has to have the same; an hour has to be there at all, because an offer until 18:00 is another one than an offer until the end of the day. Alternative: to tell every difference, which would warn at most texts.
 
 ### 2026-12-30 The page
 
@@ -792,6 +806,16 @@ Whether a reply may be longer than 16,000 tokens is the developer's to say: it i
 - A campaign that has ended is asked about every five seconds as long as some of its messages were given up, because `make dlq-redrive` can start it again. Without such messages nothing is asked after the end.
 
 The page was gone through in a browser against the whole stack, with the mock in the place of Claude: the brief of the task, a phrase that waits, a brief without an audience, everybody, a text that stays too long, each way in which Claude can fail, a consent taken back between the review and the approval, an outage of the provider until every message was given up, and the redrive. What that found, and no test had: texts could be asked for while a phrase waited or when there was no audience, and the API then refused; a brief without an audience said so only until the page was opened again; the page stopped looking at a campaign that had ended, so a redrive was not seen; and on a phone the column with the number of messages lay outside of the dialog. Each but the last has a test now. The page was looked at with a width of 375.
+
+**The order of the files, 2027-01-02.** The developer reviewed the page and asked for the addresses in `routes.ts`, for the interfaces of `api.ts` in another file, and for three components in files of their own. They added that the same root causes are in other files of this change. Choices, each open to change:
+
+- **Root causes.** More than one component in a file, a section with a heading of its own inside of a page or of a large component, types next to the code that uses them, and functions that draw nothing in the file of a component. Every file of the page was gone through for these four. 26 components and two files of functions are new, and no file is longer than 160 lines but for the types and the tests.
+- **`routes.ts` and not `routes.tsx`.** A route can name its component and needs no element, so the file holds no JSX.
+- **Two files of types**, `src/types/api.ts` for the JSON of the API and `src/types/page.ts` for what the page makes of it. The list of parameters of a component stays with the component.
+- **The folder of the components stays flat.** Folders by subject would be the next step; the names begin with the subject instead (`ReviewCounts`, `MessageTrouble`).
+- **Three lint rules hold it**, written with the rule of ESLint that the colours have already. `eslint-plugin-react` has one of the three and would be a package more.
+
+It was a move and no change: the code was cut out and not written again, and the tests stayed as they were but for their import lines. Every state of the DOM that the page goes through in the 88 tests was recorded, in the old and in the new code, six times each. There are about 450, and the new page shows none that the old one does not.
 
 The packages were confirmed by the five points of `docs/dependencies.md` on 2026-12-30, in the npm registry: name, repository, licence (MIT, and Apache-2.0 for TypeScript), a release within the last months or a project that is done, and a use for each. They were chosen as of 2026-12-23, a week back, so that a bad release has had time to be noticed (`npm install --before`). Two are older than the newest: TypeScript is 6.0.3 because `typescript-eslint` takes nothing from 6.1 on, and `typescript-eslint` is 8.77.0. `eslint-plugin-jsx-a11y` is not used: it does not take ESLint 10. The tests ask for elements by role and name instead, which fails for a field without a label.
 
@@ -908,6 +932,12 @@ The auditor also saw that "teşekkür hediyemiz: 250 TL" cost a right text a poi
 
 Broken on purpose, each once: 100 guards of the Go code that this change adds or touches, and 119 of the page, which are all it has. In the end each was caught by a test about it. That was not so at first. One of the page passed: that the customers are counted again after a refusal, because this change had made the test for it say less. One of the Go code passed after the fixes: that a gift of the offer is missed in the text, because the fix had given it a second way. Two more were caught only by the test of the version of the checks, which falls whenever one of those files changes. All four have a test of their own now. So have six of the new rule for people, which the same test alone had caught; one of them was code that did nothing, and is gone.
 
+**Three choices of 2027-01-02, from the open reviews of this step**
+
+- Two names of different fields side by side, "Bursa'daki gold üyelere", are fewer people than a rule takes that wants one or the other, so the campaign stops. With "veya" or a comma between them they are two groups. The other way, to read every list of names as one group, had let an offer for the gold members of Bursa go to all of Bursa.
+- The sentence about nearly everyone is kept with the review, as the first item of the column `to_accept`, and is taken out again when the review is read: nobody ticks it, and the API does not send it. A column of its own would have been cleaner and a migration for one sentence. Until now the approval worked out the numbers anew and wrote down some that nobody had seen.
+- "Saat" makes an hour of "18.10" only behind a day, a mark or a word like "gün" and "akşam". Everywhere else a day is read, "akıllı saat 18.10'a kadar": a needless warning costs a look, and a day that is taken for an hour is told to nobody. The first version took any "saat", and all three reviewers found it. They also found "3/4 kol saati" and "bu kodla bedava kargo".
+
 ### 2026-12-31 Three answers of the developer
 
 The first two had come through another session before and were not carried out on its word, because one loosens a check and the other a rule for agents. The developer was asked directly and said yes to both.
@@ -943,7 +973,7 @@ The session that wrote the plan ran the top of the stack in a browser and over t
 - **How good that is was measured with briefs of others.** The first version was tried with 74 briefs, 60 of them by the agent that wrote the rule, and looked right. Two reviewers then named fifteen that it got wrong, in both directions. So six agents who had a list of the words and not the code wrote 300 briefs with the right answer for each. They are a test now, with those that the mock gets wrong marked.
 - **The rule is the short one of two.** A second version went from word to word with the endings of Turkish, and each review found more to add: 231 lines of code, and 5 of the 150 briefs that have to stop went on. The session that wrote the plan proposed to throw most of it away, and that was right. This one looks at one word on each side and at a name before "ve": 72 lines, and 10 of the 150 go on, where 38 did without a rule. Of the 150 that may go on it stops 10, the long one stopped 12, and without a rule it was 14. The plan wants a small vocabulary, the developer asked for code that can be read, and this is the stand-in for Claude and not the product. More briefs of the kinds that the README names are a known limit and no reason to let it grow again.
 - Every pattern of the mock takes capitals, "uyelere" and two spaces in a row, and ends at the end of a line.
-- **The code does not do the same for the answer of a real model.** It was proposed, and would go by the ends of words. "The rule for people was taken back" above is about such a rule: it stopped ordinary offers. What no phrase takes is listed, and whoever approves has to have seen the list. How often Claude leaves such a word out is not known before the eval has run with a key; that is the time to look at it again.
+- **The code does not do the same for the answer of a real model.** It was proposed, and would go by the ends of words. "The rule for people was taken back" above is about such a rule: it stopped ordinary offers. What no phrase takes is listed, and whoever approves has to have seen the list. How often Claude leaves such a word out is not known before the eval has run with a key; that is the time to look at it again. It has run once since: in its 42 answers a word was left out seven times, "var" six times and "hatırlatma" once. Neither says who is meant, and no brief was written to provoke it, so the question stays open.
 - **The texts of the mock take a second or more.** An SMS was there after 0.06 seconds, so the default mode did not show that a text streams. The running mock waits 120 ms between two pieces, and the tests ask it without a wait. The eval with the mock takes 8 seconds. Alternative: a setting for it, which nobody needs yet.
 - **Why a text was written again stays with it** until the next one. It stood on the page only while the second one was written. It goes by the version of the text, so it is gone when another page has saved one since, and it names every reason when there was more than one. It is not stored: after the page is loaded again it is gone. A repeat has three reasons and not one: the answer was cut off, was not in its form, or did not come whole.
 - **A brief has at most 2,000 characters.** There was no limit. A brief of 180,023 was taken and had not been read after 40 seconds; the work grows with the square of the length when phrases repeat, and with a key each character is paid for in every call. The longest brief of the eval has about 200. Alternative: work that does not grow like that, for texts nobody writes. The list shows three lines of a brief.

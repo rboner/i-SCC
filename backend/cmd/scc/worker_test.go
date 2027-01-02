@@ -171,12 +171,25 @@ func TestAStuckWriteDoesNotKeepTheWorkerAlive(t *testing.T) {
 }
 
 // The broker stops reading, and the worker is told to stop. Everything it
-// would say to the broker now waits: the relay is in the middle of a write
-// of more than the connection takes, the consumers wait for the answer to
+// would say to the broker now waits: the consumers wait for the answer to
 // their cancelling, and the closing of each connection for an answer too.
 // The worker ends all the same, twelve seconds after the stop at the
 // latest, and says that it left something behind.
+//
+// The relay is in the middle of a write of more than the connection takes, or
+// it has nothing to do. A write that waits runs into a limit of its own and
+// takes the connection with it, so only the second case shows that the worker
+// does not wait for the closing of the relay's connection.
 func TestTheWorkerStopsAlthoughTheBrokerNoLongerAnswers(t *testing.T) {
+	for what, writing := range map[string]bool{"the relay writes": true, "the relay has nothing to do": false} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			stopWithoutTheBroker(t, writing)
+		})
+	}
+}
+
+func stopWithoutTheBroker(t *testing.T, writing bool) {
 	ctx := context.Background()
 	s := newStage(t)
 	address, deaf, hangUp := testbroker.Deaf(t, s.vhost)
@@ -196,15 +209,17 @@ func TestTheWorkerStopsAlthoughTheBrokerNoLongerAnswers(t *testing.T) {
 	}
 	deaf.Store(true)
 	time.Sleep(100 * time.Millisecond)
-	// Sixteen messages of a megabyte each: more than the buffers between the
-	// worker and the stand-in hold, so the relay's write waits.
-	if _, err := s.conn.Exec(ctx,
-		`insert into outbox (delivery_id, exchange, routing_key, payload)
-		 select d.id, 'notifications', 'send.sms', jsonb_build_object('pad', repeat('x', 1048576))
-		 from deliveries d, generate_series(1, 16) where d.campaign_id = $1 and d.channel = 'sms'`, campaign); err != nil {
-		t.Fatal(err)
+	if writing {
+		// Sixteen messages of a megabyte each: more than the buffers between
+		// the worker and the stand-in hold, so the relay's write waits.
+		if _, err := s.conn.Exec(ctx,
+			`insert into outbox (delivery_id, exchange, routing_key, payload)
+			 select d.id, 'notifications', 'send.sms', jsonb_build_object('pad', repeat('x', 1048576))
+			 from deliveries d, generate_series(1, 16) where d.campaign_id = $1 and d.channel = 'sms'`, campaign); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second) // the relay has found the rows and is in its write
 	}
-	time.Sleep(time.Second) // the relay has found the rows and is in its write
 	stopped := time.Now()
 	stop()
 	select {
