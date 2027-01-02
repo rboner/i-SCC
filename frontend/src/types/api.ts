@@ -98,6 +98,8 @@ export interface CampaignEntry {
 }
 
 export interface Reading extends Audience {
+  /** The brief that was read. */
+  brief: string;
   outcome: 'ready' | 'needs_decision' | 'no_audience' | 'refused' | 'unusable' | 'failed';
   current: boolean;
   refused?: string;
