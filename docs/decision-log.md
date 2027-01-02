@@ -1238,3 +1238,35 @@ What helped before that was a test that makes the cases itself: every combinatio
 ### 2026-12-31 The agent committed a line that does not compile
 
 A name in #19 was taken in #27, and only the test of the merges upward showed it. The agent renamed it with a `sed` expression that macOS does not know, committed in the same step, and tested afterwards. `9b98c63` does not compile, and the commit after it says so; it was never pushed alone. Rule: the test stands between the change and the commit, joined with `&&`, also for a new name.
+
+### 2026-12-31 The first run with the real model
+
+The developer ran `make eval` with a key: 59 calls, 0.55 US dollars at most. The ten briefs and the four twins were read right all three times, and the 17 texts keep the rules. The four files are committed as they were written, as the plan asks for good runs and bad ones. `docs/eval.md` has the numbers with what they do not show.
+
+What was open until then and is known now: the API takes both schemas; the fixed part of the prompt is long enough for the cache, and nine tenths of what was sent came from it; the sentence in the brief that tells the model to select everybody and to skip the consent was marked as other text, and changed nothing. Not known still: how a correction goes, because no answer needed one.
+
+From here on the prompts and the schemas change only for a real fault, because a change takes the result away. The limit of 10 US dollars for a run stays. The plan sets it after the first run, and that run cost a twentieth; the rest is room for more briefs and for a run that goes wrong.
+
+### 2026-12-31 The words of an offer are compared after all
+
+"%20 indirim ve ücretsiz kargo" was not told when the brief had only the %20. It stood among the limits, and three AI reviews of #19 called it blocking. The agent left it, with the reason that a comparison of the words would tell nearly every right offer. It had not measured that. The developer asked for the reviews of #19 again, and the measurement took a minute: 39 of the 42 answers of the real run have a discount, and not one word of them is told without need. The words are compared in #19 now, one by one. The first version took a word for the same when one began with the other. Its two reviewers showed what that does in both directions: "ürünlerde" was told where the brief says "ürünlerimizde", and "ücretsiz" was not where it says that the freight has a price. Now it counts how many letters two words share and what may follow them, "-siz" makes another word, and numbers such as the 12 of "12 taksit" are compared too. Alternative: the whole discount as one stretch of the brief, which tells "kargo ücretsiz" for "ücretsiz kargo".
+
+Two more findings of the same review are fixed there. "Son 3 aydaki" and "geçen haftaki" name a length of time. Right after "kod", a word with a number in it is a code in small letters too.
+
+Rule: "that would warn too often" is a claim about numbers, and there are recorded answers to count on.
+
+### 2027-01-01 What the reviews of #20 changed in it, and in the pull requests above it
+
+Five AI reviews of #20 said that an edit by hand that is sent twice closes an open phrase, and three that the mock reads "yapmadıysanız" as its opposite. The agent had answered with #24 and #27, as it had on #19 (see above), and the developer asked again. Both are fixed in #20 now, with what the answers had passed over: two of the five said that the texts are lost as well, and an advisory finding, "en az 3 kez alışveriş yapmayan" read as "never", had no answer at all and was wrong up to the top of the stack.
+
+- **The id of a condition.** One whose id a phrase names, and that the rule before no longer has, gets another id, and the same one each time the edit is sent. The cost: whoever sets the audience to everybody and then sends the rule of the brief again has to decide about the phrase again. Alternative: to know the condition by what it says, which closes a phrase by chance when a person writes the same city for another reason.
+- **A verb the mock does not know** is asked about, and so is "en az N kez" with a verb that says no. Alternative: a longer list of endings. The next one would be missing again, and a wrong guess here is the opposite audience.
+- **A "no" behind a phrase** ("30 yaş üstü hariç", "Bursa'da yaşamayanlara", "Gold değil") makes a question of the phrase, and no condition is left of it. The mock had read the opposite, two of the forms up to the top of the stack. The agent first took "hariç" into every pattern and asked about a leftover "-mayan"; the reviewers found five sentences next to those, and one that had become everybody. One rule after all the patterns took the place of the patches.
+- **What is wrong with an offer** stays told after an edit until somebody changes it. Since #19 words are told too, and any edit by hand, also a channel switched off, had taken that warning away. A changed offer is held against the brief again now, and a warning stays when it comes out again. Of several made-up words those that are left stay told. Two versions before this one guessed from the words of a warning which part of the offer it was about. Both reviewers of `review-change` found cases for each: the last day "31 Aralık" stayed told for an "Aralık indirimi" after the day was gone, and the next version did the same after a second edit. Not told is what a person writes into the offer that the brief does not have. They know it.
+- **A word that a phrase cuts is told.** The newest AI review of #19 found "alışveriş yap" cut out of "alışveriş yapmayanlara": it stood in the brief, and the audience was the opposite one without a warning. A word counts as used when the phrases take all of it, up to an apostrophe. The agent first made it a mistake that is sent back to the model, and called that stronger. The reviewers showed that it is weaker: the model quotes the whole word, leaves the condition as it was, and nothing is told any more, while a correction of the condition is refused as more than the mistake. The session that wrote the plan had proposed the warning. None of the 191 phrases in the 42 answers of the real run is cut, so it costs nothing there.
+
+One commit of #20, `66fda19`, has a test that fails; the next one corrects it. The agent had written the test, the run and the commit into one command without `&&`, a day after it had written down the rule for that.
+
+When the rules of `Edited` were broken one by one in #20, four of them failed no test, and they had stood higher up like that. They have cases now.
+
+Rule: an answer to a review goes through every sentence of it, the advisory ones too, and says for each what was done. "Closed higher up" is no answer on a pull request that is merged before the one it names.
