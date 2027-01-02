@@ -77,7 +77,8 @@ export function Approval({
       const code = e instanceof ApiError ? e.code : undefined;
       say({ error: e, ...(code === 'everyone' && { asked: true }) });
       if (code === 'approved' || code === 'moved') await onChanged(e);
-      else onRefused();
+      // Without an answer there is nothing new to load.
+      else if (code !== undefined) onRefused();
     }
     setBusy(false);
   };
