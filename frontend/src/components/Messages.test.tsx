@@ -141,6 +141,8 @@ it('asks before it writes over what a person wrote', async () => {
 
 it('leaves a text alone that is up to date', () => {
   show(withText(written({})));
+  expect(screen.queryByRole('textbox', { name: 'Konu' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/bir önceki metin gönderilir|ücretlenir|Henüz metin yok/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /metinleri/i })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Yeniden yazdır' })).toBeInTheDocument();
 });
@@ -679,6 +681,7 @@ it('shows the new text after somebody had typed into the old one and had it writ
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
   await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Yenisini yazdır' }));
+  expect(screen.queryByText('model yazdı')).not.toBeInTheDocument();
   act(() =>
     send('final', { outcome: 'ready', version: 2, current: true, subject: '', body: 'Yeni metin', problems: [] }),
   );
@@ -835,6 +838,7 @@ it('shows an e-mail with its subject while it is written, and saves another subj
   const { rerender } = render(page({}));
   expect(screen.getByRole('heading', { name: 'E-posta' })).toBeInTheDocument();
   expect(screen.getByText(/Henüz metin yok/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Yeniden yazdır' })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
   expect(await screen.findByText('E-posta metni yazılıyor')).toBeInTheDocument();
   act(() => send('delta', { field: 'subject', text: 'Yeni sezon' }));
