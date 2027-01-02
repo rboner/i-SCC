@@ -290,6 +290,7 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Son gün 31.01 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "31 Ocak"}, nil},
 		{"Son gün 31.01.2027 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "31 Ocak"}, nil},
 		{"Son gün 31/1 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "31 Ocak"}, nil},
+		{"Son gün 10 Ocak 18:00 % 20 Ocak indirimi", audience.Offer{Discount: "%20", Ends: "10 Ocak 18:00"}, nil},
 		{"KIS20 % 10 Ocak indirimi", audience.Offer{Discount: "%10", Code: "KIS20"}, nil},
 		{"KIS-20 % 10 Ocak indirimi", audience.Offer{Discount: "%10", Code: "KIS-20"}, nil},
 		{"Sepette % 12.5", audience.Offer{Discount: "%12,5"}, nil},

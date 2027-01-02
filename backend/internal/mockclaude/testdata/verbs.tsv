@@ -23,13 +23,13 @@ stop	Bütün müşterilere e-posta atın, 30 yaş üstüne atmayın!
 missed	SMS yollamıyoruz Bursalı müşterilere, Konyalılara yolluyoruz.
 missed	Göndermeyin gold üyelere bu mesajı. Platin üyelere gönderin.
 stop	Kayserili müşterilere bu teklifi iletmeyelim, çünkü orada mağazamız yok. Kalan herkese iletelim.
-missed	Gümüş üyelere bu kampanyayı duyurmamız doğru olmaz. Gold üyelere duyuralım.
+stop	Gümüş üyelere bu kampanyayı duyurmamız doğru olmaz. Gold üyelere duyuralım.
 stop	30 yaş altı müşterilere mesaj gönderilmesini istemiyoruz; 30 yaş üstüne gönderilsin.
 stop	Hafta sonu kampanyası: herkese SMS. Platin üyelere yazmıyoruz.
 missed	Gold üyelere göndermekten vazgeçtik, gümüş üyelere gönderiyoruz.
 stop	Bursa'dakilere sakın mesaj atma. İzmir'dekilere at.
 stop	Platin üyelere mesaj atılmaz bu kampanyada, gold üyelere atılır.
-missed	İzmir'deki müşterilere göndermeden, Bursa'daki müşterilere gönderelim.
+stop	İzmir'deki müşterilere göndermeden, Bursa'daki müşterilere gönderelim.
 stop	Konya'dakilere gönderilmeyecek. Bursa'dakilere gönderilecek.
 stop	Gümüş üyelere de gold üyelere de yazmayın, sadece platin üyelere yazın.
 missed	Ne gold üyelere ne gümüş üyelere mesaj gönderiyoruz. Yalnızca platin üyelere gidiyor.

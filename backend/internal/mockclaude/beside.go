@@ -88,7 +88,7 @@ func (r *reading) beside() {
 		for next < len(words) && !words[next].apart && little.MatchString(words[next].is) {
 			next++
 		}
-		if next < len(words) && !words[next].apart && waits.MatchString(last) && !leavesOut.MatchString(r.brief[f.from:f.to]) && (!ofThem.MatchString(last) || toThem.MatchString(words[next].is)) && !folk.MatchString(last) && !folk.MatchString(words[next].is) {
+		if next < len(words) && !words[next].apart && waits.MatchString(last) && !unsentWords.MatchString(r.brief[f.from:f.to]) && (!ofThem.MatchString(last) || toThem.MatchString(words[next].is)) && !folk.MatchString(last) && !folk.MatchString(words[next].is) {
 			r.take(words[next])
 		}
 	}

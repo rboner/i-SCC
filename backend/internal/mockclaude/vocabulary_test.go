@@ -315,7 +315,9 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		"Gold üyeler, Kayseri'dekiler hariç\nKampanyayı herkese açık bir dille anlatalım.":              nil,
 		"Gold üyeler, Kayseri'dekiler hariç\nherkese %10 indirim":                                       {"Gold üyeler"},
 		"Herkese yazalım, gold üyelere gönderilmemeli diye düşünüyoruz.":                                {"gold üyelere gönderilmemeli"},
-		"Gold üyelere gönderme ama herkese yaz.":                                                        {"Gold üyelere gönderme"}, // "gönderme" is no noun
+		"Gold üyelere yazma ama herkese yaz.":                                                           {"Gold üyelere yazma"},
+		"Herkese yaz ama gold üyelere mesaj atma lütfen.":                                               {"gold üyelere mesaj atma"},
+		"Gold üyelere gönderme ama herkese yaz.":                                                        {"Gold üyelere gönderme"},
 		"Herkese yazalım, gold üyelere göndermeyiniz.":                                                  {"gold üyelere göndermeyiniz"},
 		"Herkese yazalım, gold üyelere gitmesini istemiyoruz.":                                          {"gold üyelere gitmesini istemiyoruz"},
 		"Gold üyelere yazalım. Hafta sonu göndermeyelim.":                                               nil,
@@ -346,14 +348,14 @@ func TestAChannelThatSomebodyDoesNotGet(t *testing.T) {
 func TestTheListsOfTheMock(t *testing.T) {
 	want := map[string]audience.Outcome{}
 	for _, verb := range append(strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın gönderilmesin yollanmasın iletilmesin duyurulmasın atılmasın yazılmasın bildirmeyelim gönderme "+
-		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli göndermeyiniz göndermesek göndermemek yazma iletme"),
-		"haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok") {
+		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli göndermeyiniz göndermesek göndermemek yazma iletme gönderemiyoruz yazamayız gönderilemez gidemez göndermeden"),
+		"haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok", "yazmaya hiç gerek yok", "göndermeyi bu ay hiç düşünmüyoruz", "gitmesini istemem", "duyurmamız doğru olmaz", "iletmek istemedik", "yazmaya değmez", "göndermeyi düşünmezdik") {
 		want["Gold üyelere "+verb] = audience.NeedsDecision
 	}
 	// The same verbs, and they say that somebody does get it.
 	for _, verb := range append(strings.Fields("göndermeliyiz yazmalı gönderiyoruz yazacağız gönderilmeli"),
 		"göndermeyi planlıyoruz", "yazmaya karar verdik", "göndermek istiyoruz", "göndermemiz gerekiyor", "göndermeniz gerekiyor", "gönderilmesi gerekiyor", "gönderilmesini istiyoruz", "gönderilmesine karar verdik",
-		"göndermenin zamanı", "göndermeden önce bana sorun", "göndermeyi unutmayalım", "haber vermek istiyoruz", "haber verme zamanı", "iletme zamanı", "yazma 2 gün sürer", "atmaları gerekiyor") {
+		"göndermenin zamanı", "göndermeden önce bana sorun", "göndermeyi unutmayalım", "haber vermek istiyoruz", "haber verme zamanı", "iletme zamanı", "gönderme zamanı geldi", "göndermeni istiyorum", "göndermen gerekiyor", "göndermeyi Ramazan'da planlıyoruz", "atmaları gerekiyor") {
 		want["Gold üyelere "+verb] = audience.Ready
 	}
 	for _, time := range strings.Split("pazar,pazartesi,salı,çarşamba,perşembe,cuma,cumartesi,cumartesileri,ocak,şubat,mart,nisan,mayıs,haziran,temmuz,ağustos,eylül,ekim,kasım,aralık,"+
@@ -407,6 +409,7 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		// Behind it, when it waits for somebody.
 		"Bursa'daki öğrencilere %10 indirim.":                "öğrencilere",
 		"30 yaş üstü kadınlara %10 indirim.":                 "kadınlara",
+		"Kayseri dışındaki öğrencilere %10 indirim.":         "öğrencilere",
 		"Bursalı öğrencilere %10 indirim.":                   "öğrencilere",
 		"İstanbullu kadınlara %10 indirim.":                  "kadınlara",
 		"ANKARALI EMEKLİLERE %10 indirim.":                   "EMEKLİLERE",

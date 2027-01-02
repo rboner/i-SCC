@@ -49,8 +49,8 @@ var (
 	}
 	// "20 % 10.01'e kadar" and "20 % 10 Ocak'a kadar": of two numbers the sign
 	// belongs to the one in front when the one behind is a day, unless the one in
-	// front is the end of a day or of a code itself: "31.01 % 20 Ocak indirimi".
-	behindIsADay = regexp.MustCompile(`(?i)((?:^|[^\pL\d.,/_-])\d{1,3}(?:,\d{1,2}|\.\d)?)` + aSpace + `%` + aSpace +
+	// front is the end of a day, an hour or a code itself: "31.01 % 20 Ocak indirimi".
+	behindIsADay = regexp.MustCompile(`(?i)((?:^|[^\pL\d.,:/_-])\d{1,3}(?:,\d{1,2}|\.\d)?)` + aSpace + `%` + aSpace +
 		`(\d{1,2}(?:\.(?:0[1-9]|1[0-2])(?:\D|$)|\.\d{1,2}\.\d{2,4}|/\d{1,2}|` + aSpace + `(?:` + strings.Join(months, "|") + `)))`)
 	anyMark = regexp.MustCompile(`[^\pL\pN\s'’]`)
 )
