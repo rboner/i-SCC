@@ -99,6 +99,11 @@ export function Message({
         <>
           <MessageTrouble result={result} last={outdated ? shown : last} />
           <MessageCorrected result={result} shown={version} />
+          {failed && current && !outdated && (
+            <Typography variant="body2" sx={{ mb: 1.5 }}>
+              Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
+            </Typography>
+          )}
           {outdated && (
             <Alert severity="info" sx={{ mb: 1.5 }}>
               {next
