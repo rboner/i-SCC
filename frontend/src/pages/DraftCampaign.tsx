@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box';
 import { useCallback, useState } from 'react';
 
-import { api, CHANNELS } from '../api';
+import { api, CHANNELS, isApproved } from '../api';
 import { Approval } from '../components/Approval';
 import { Brief } from '../components/Brief';
 import { Failure } from '../components/Failure';
@@ -87,6 +87,9 @@ export function DraftCampaign({
             setBusy(true);
             try {
               await api.setBrief(campaign.id, brief);
+            } catch (e) {
+              if (isApproved(e)) void onChange();
+              throw e;
             } finally {
               setBusy(false);
             }
