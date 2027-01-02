@@ -51,6 +51,7 @@ What it does not show:
 
 - The tables are small. A model that gets four briefs in ten wrong would still have five right out of five now and then; the report says for each table what it cannot rule out.
 - The briefs and the prompt come from the same hands, and the briefs were chosen. How the model does with what marketers write is not known.
+- "Right" is about the people of a brief, or about the words that had to be marked. The offer that a reading gives is not scored. In `unsupported-gender` the brief limits it to "yeni sezon ayakkabılarda", and all three readings have "%25 indirim" without that; the twin, with the same sentence, kept it each time.
 - The three briefs that are kept apart were not measured yet.
 - No answer had a mistake that the code sends back, and none was cut off or refused. So the correction and the repeat of a call have met the mock only.
 - Whether the texts fit in tone, meaning and Turkish is for a person to say. The lines for it in `texts.md` are empty until then.

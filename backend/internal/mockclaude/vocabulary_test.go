@@ -447,6 +447,9 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		"Samsun'da oturan gold üyelere %10 indirim":        "oturan",
 		"Uygulamayı indiren 30 yaş altı müşterilere":       "indiren",
 		"Sadık gold üyelere %10 indirim":                   "Sadık",
+		"Geçen kampanyadakiler hariç herkese %10 indirim.": "kampanyadakiler hariç",
+		"Kargocular hariç herkese %10 indirim.":            "Kargocular hariç",
+		"İndirimciler hariç herkese kargo bedava.":         "İndirimciler hariç",
 		"Yorum yapan gold üyelere %10 indirim":             "yapan",
 		"Samsun'daki\u00a0gold üyelere %10 indirim":        "Samsun'daki", // pasted from a page
 		// A name before "ve" or "veya".
@@ -503,6 +506,30 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
 		if err != nil || result.Outcome != audience.NeedsDecision || len(open) != 1 || open[0].Text != want || open[0].Verdict != audience.Unsupported {
 			t.Errorf("%q: %s, %+v, %v; want %q unsupported", brief, result.Outcome, open, err, want)
+		}
+	}
+}
+
+// Each word of the two lists of beside.go does what it is there for: one says which
+// gold members are meant, and the other says nothing about them.
+func TestTheWordsInFrontOfAGroup(t *testing.T) {
+	want := map[string]audience.Outcome{}
+	for _, which := range strings.Fields("Sadık Yeni Eski Aktif Kadın Erkek Genç Emekli Öğrenci VIP") {
+		want[which+" gold üyelere %10 indirim"] = audience.NeedsDecision
+	}
+	for _, little := range strings.Fields("Değerli Sevgili Sayın Kıymetli Bütün Tüm Bu") {
+		want[little+" gold üyelere %10 indirim"] = audience.Ready
+	}
+	for brief, outcome := range want {
+		if result, _, err := read(t, brief); err != nil || result.Outcome != outcome {
+			t.Errorf("%q: %s, %+v, %v; want %s", brief, result.Outcome, result.Reading.Phrases, err, outcome)
+		}
+	}
+	// And past such a word the one that says which is found.
+	for _, little := range strings.Fields("değerli sevgili sayın kıymetli bütün tüm bu") {
+		brief := "Samsun'daki " + little + " gold üyelere %10 indirim"
+		if result, _, err := read(t, brief); err != nil || result.Outcome != audience.NeedsDecision {
+			t.Errorf("%q: %s, %v; want a question about Samsun", brief, result.Outcome, err)
 		}
 	}
 }
