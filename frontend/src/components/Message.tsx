@@ -126,7 +126,7 @@ export function Message({
               onSaved(as);
               return onChange();
             }}
-            onApproved={onChange}
+            onUncertain={onChange}
           />
         </>
       )}
