@@ -69,6 +69,7 @@ The first runs, on pull request #1 on 2026-12-29, all failed about a tenth of a 
 - #7 replaced Claude Code by one request to the Messages API without tools. By its description the monthly API credit of the plan pays for such a request and not for Claude Code. The reviewer gets the review contract, the title and description of the pull request, and the diff, cut off at 600,000 bytes; it cannot open a file, run a command or post, and the job posts its reply as one comment. So the lines above about turns, the permission mode, the tool list and the scrub setting no longer apply, the job does have the `id-token` permission now, which the line on the workflow token says it does not need, and the installation of #5 is gone again. The price: the reviewer no longer reads the code around the diff.
 - The job ran to the end for the first time on #7, where it reviewed its own pull request.
 - #8 added a step to `docs/triage.md`: the comment of a finding is marked as resolved when its fix is pushed.
+- #10 moved the job's script to `scripts/ai-review.sh`, with a test that `make check` runs. A reply may have 40,000 tokens now and not 16,000: a review of #21 had used all of them for thinking and ended without a comment. And the job checks out the merge that GitHub makes, because the workflow file comes from there too and the script has to fit it. So the line above about the head of the branch no longer applies.
 
 For a few minutes `step-1` had a step of its own for the installation (`3d67e41`), written at the same time as #5 and replaced by a merge of #5. The agent of this session also recorded a cause for the failures before a run had shown one; that is under "Agent mistakes".
 
@@ -782,7 +783,13 @@ The AI review of these fixes was cut off at the 16,000 tokens a reply may have: 
 
 Eight guards of these were broken on purpose, and each was caught.
 
-Whether a reply may be longer than 16,000 tokens is the developer's to say: it is one of the three limits on what a run of that job costs.
+That limit is 40,000 tokens since the developer merged #10 on the same day. A review of #21 had used all 16,000 for thinking and ended without a comment. Alternative: a lower effort, which would make every review think less.
+
+Three choices of 2 January about what a text says of the last day, each open to change:
+
+- **"1/2" is a day unless the words behind it say that it is a part**: "1/2 fiyatına", "fiyatın 1/3'ünü", "1/2 porsiyon". Alternative: a day only next to "son gün" or "kadar", which would lose days that are read now.
+- **A year of two digits behind slashes lies between 25 and 35.** "3/6/12 taksit" and "6/12/36 taksit" are rows, and "10/1/27" is a day. Alternative: no year of two digits at all, and "10/1/27" would be told as a day without its year.
+- **What only the text has is not told**: a year, or an hour such as "23:59". When the offer names one, the text has to have the same; an hour has to be there at all, because an offer until 18:00 is another one than an offer until the end of the day. Alternative: to tell every difference, which would warn at most texts.
 
 ### 2026-12-30 The page
 
@@ -799,6 +806,16 @@ Whether a reply may be longer than 16,000 tokens is the developer's to say: it i
 - A campaign that has ended is asked about every five seconds as long as some of its messages were given up, because `make dlq-redrive` can start it again. Without such messages nothing is asked after the end.
 
 The page was gone through in a browser against the whole stack, with the mock in the place of Claude: the brief of the task, a phrase that waits, a brief without an audience, everybody, a text that stays too long, each way in which Claude can fail, a consent taken back between the review and the approval, an outage of the provider until every message was given up, and the redrive. What that found, and no test had: texts could be asked for while a phrase waited or when there was no audience, and the API then refused; a brief without an audience said so only until the page was opened again; the page stopped looking at a campaign that had ended, so a redrive was not seen; and on a phone the column with the number of messages lay outside of the dialog. Each but the last has a test now. The page was looked at with a width of 375.
+
+**The order of the files, 2027-01-02.** The developer reviewed the page and asked for the addresses in `routes.ts`, for the interfaces of `api.ts` in another file, and for three components in files of their own. They added that the same root causes are in other files of this change. Choices, each open to change:
+
+- **Root causes.** More than one component in a file, a section with a heading of its own inside of a page or of a large component, types next to the code that uses them, and functions that draw nothing in the file of a component. Every file of the page was gone through for these four. 26 components and two files of functions are new, and no file is longer than 160 lines but for the types and the tests.
+- **`routes.ts` and not `routes.tsx`.** A route can name its component and needs no element, so the file holds no JSX.
+- **Two files of types**, `src/types/api.ts` for the JSON of the API and `src/types/page.ts` for what the page makes of it. The list of parameters of a component stays with the component.
+- **The folder of the components stays flat.** Folders by subject would be the next step; the names begin with the subject instead (`ReviewCounts`, `MessageTrouble`).
+- **Three lint rules hold it**, written with the rule of ESLint that the colours have already. `eslint-plugin-react` has one of the three and would be a package more.
+
+It was a move and no change: the code was cut out and not written again, and the tests stayed as they were but for their import lines. Every state of the DOM that the page goes through in the 88 tests was recorded, in the old and in the new code, six times each. There are about 450, and the new page shows none that the old one does not.
 
 The packages were confirmed by the five points of `docs/dependencies.md` on 2026-12-30, in the npm registry: name, repository, licence (MIT, and Apache-2.0 for TypeScript), a release within the last months or a project that is done, and a use for each. They were chosen as of 2026-12-23, a week back, so that a bad release has had time to be noticed (`npm install --before`). Two are older than the newest: TypeScript is 6.0.3 because `typescript-eslint` takes nothing from 6.1 on, and `typescript-eslint` is 8.77.0. `eslint-plugin-jsx-a11y` is not used: it does not take ESLint 10. The tests ask for elements by role and name instead, which fails for a field without a label.
 
@@ -914,6 +931,12 @@ Three reviewers and the CI read what came out. They found that a group with the 
 The auditor also saw that "teşekkür hediyemiz: 250 TL" cost a right text a point in the eval, and that "Yeniden yazdır" was off without a reason next to it. Both are changed.
 
 Broken on purpose, each once: 100 guards of the Go code that this change adds or touches, and 119 of the page, which are all it has. In the end each was caught by a test about it. That was not so at first. One of the page passed: that the customers are counted again after a refusal, because this change had made the test for it say less. One of the Go code passed after the fixes: that a gift of the offer is missed in the text, because the fix had given it a second way. Two more were caught only by the test of the version of the checks, which falls whenever one of those files changes. All four have a test of their own now. So have six of the new rule for people, which the same test alone had caught; one of them was code that did nothing, and is gone.
+
+**Three choices of 2027-01-02, from the open reviews of this step**
+
+- Two names of different fields side by side, "Bursa'daki gold üyelere", are fewer people than a rule takes that wants one or the other, so the campaign stops. With "veya" or a comma between them they are two groups. The other way, to read every list of names as one group, had let an offer for the gold members of Bursa go to all of Bursa.
+- The sentence about nearly everyone is kept with the review, as the first item of the column `to_accept`, and is taken out again when the review is read: nobody ticks it, and the API does not send it. A column of its own would have been cleaner and a migration for one sentence. Until now the approval worked out the numbers anew and wrote down some that nobody had seen.
+- "Saat" makes an hour of "18.10" only behind a day, a mark or a word like "gün" and "akşam". Everywhere else a day is read, "akıllı saat 18.10'a kadar": a needless warning costs a look, and a day that is taken for an hour is told to nobody. The first version took any "saat", and all three reviewers found it. They also found "3/4 kol saati" and "bu kodla bedava kargo".
 
 ### 2026-12-31 Three answers of the developer
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -142,8 +143,9 @@ var (
 	// "ayakkabı.com" is no link, and "indirim.Coşkuyla" is one that ends in
 	// ".Co". So a letter is any letter here. "Biz" is "we", and
 	// "Online", "Net", "Dev", "Site" and "Link" begin a sentence too: with one
-	// capital in front they are an ending only when a path follows.
-	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)/)`)
+	// capital in front they are an ending only when a path, a port, a query or a
+	// fragment follows.
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)(?:/|:\d|[?#][\p{L}\p{N}]))`)
 )
 
 // unusable says whether a character is none for a message. PostgreSQL takes
@@ -282,8 +284,8 @@ var wordOrCode = regexp.MustCompile(`\p{L}[\p{L}\p{N}-]*`)
 // phone is a number that somebody could call: ten digits or more, in groups
 // or in one piece, or the seven of a company's number that begins with 444. An
 // amount and a code are shorter. " - " joins groups only behind a bracket:
-// between two amounts it is a range.
-var phone = regexp.MustCompile(`\+?\(?\d(?:(?:[ ()./-]{0,2}|\) - )\d){9,}|\b444(?:[ .-]?\d){4}\b`)
+// between two amounts it is a range. And ". " ends a sentence.
+var phone = regexp.MustCompile(`\+?\(?\d(?:(?:[ ()/-]?[ ()./-]?|\) - )\d){9,}|\b444(?:[ .-]?\d){4}\b`)
 
 // glued is a number to call that stands right behind a word: "Tel-0850 123 45
 // 67", "tel5321112233", "Tel-532 111 22 33". It has the shape of a number in Turkey, and the word
@@ -291,22 +293,63 @@ var phone = regexp.MustCompile(`\+?\(?\d(?:(?:[ ()./-]{0,2}|\) - )\d){9,}|\b444(
 // group is there because these expressions cannot look ahead.
 var glued = regexp.MustCompile(`(\p{Ll})-?((?:0[ ()./-]{0,2}|90)[2-58]\d\d(?:[ ()./-]{0,2}\d){7}|(?:90[ ()./-]{0,2})?(?:5\d\d|850)[ ()./-]{0,2}\d{3}[ ./-]?\d\d[ ./-]?\d\d|444(?:[ .-]?\d){4})(\D|$)`)
 
+// isRow says whether what looks like a number to call is a row of sizes or ages,
+// "36 38 40 42 44" or "104-110-116-122": each of up to three digits, and none
+// smaller than the one before. The groups of a number to call get shorter.
+func isRow(number string) bool {
+	last := 0
+	for _, group := range strings.FieldsFunc(number, func(r rune) bool { return !unicode.IsDigit(r) }) {
+		n, err := strconv.Atoi(group)
+		if err != nil || len(group) > 3 || n < last {
+			return false
+		}
+		last = n
+	}
+	return !strings.HasPrefix(number, "+")
+}
+
 // twoAmounts is "12.500-15.000", which has the ten digits of a number to call.
 var twoAmounts = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+ ?- ?\d{1,3}(?:\.\d{3})+$`)
 
+// A time of day: "18:00" and "9.30", or "saat 18" without minutes.
+var (
+	clock  = regexp.MustCompile(`\b([01]?\d|2[0-4])[:.]([0-5]\d)\b`)
+	oClock = regexp.MustCompile(`(?i)\bsaat[\s\p{Zs}]+([01]?\d|2[0-4])(?:[^\d:.\p{L}]|[:.]?$|[:.]\D)`)
+)
+
+// hours returns the times of day in a text, in one form.
+func hours(text string) []string {
+	var out []string
+	add := func(hour, minutes string) {
+		if n, err := strconv.Atoi(hour); err == nil {
+			out = append(out, fmt.Sprintf("%d:%s", n, minutes))
+		}
+	}
+	rest := audience.WithoutDays(text)
+	for _, m := range clock.FindAllStringSubmatch(rest, -1) {
+		add(m[1], m[2])
+	}
+	for _, m := range oClock.FindAllStringSubmatch(rest, -1) {
+		add(m[1], "00")
+	}
+	return out
+}
+
 // Compare holds a text against the offer: a percentage, an amount, a code, a
-// day or a promise in words that stands in one of them only, and an offer
-// without a number that the text does not mention. A telephone number belongs
-// to no offer. A text may have one, and a person has to have seen it: a brief
-// can ask for one that is not the shop's.
+// day or a promise in words that stands in one of them only, another year or
+// another hour of the last day, and an offer without a number that the text does
+// not mention. A telephone number belongs to no offer. A text may have one, and a
+// person has to have seen it: a brief can ask for one that is not the shop's.
 func Compare(t Text, offer audience.Offer) []Warning {
 	var out []Warning
 	offer.Discount, offer.Ends = strings.TrimSpace(offer.Discount), strings.TrimSpace(offer.Ends)
 	text := norm.NFC.String(t.Subject + " . " + t.Body)
+	// Before the numbers to call are taken out: one can stand right behind them.
+	saidYears, saidHours := audience.Years(text), hours(text)
 	// Neither a day with its hour nor the digits of a code are a number to call.
 	rest := wordOrCode.ReplaceAllString(glued.ReplaceAllString(audience.WithoutDays(text), "${1} ${2}${3}"), "#")
 	for _, number := range phone.FindAllString(rest, -1) {
-		if twoAmounts.MatchString(number) || strings.Contains(offer.Code, number) {
+		if twoAmounts.MatchString(number) || isRow(number) || strings.Contains(offer.Code, number) {
 			continue
 		}
 		out = append(out, Warning{PhoneInIt, number, fmt.Sprintf("Metinde telefon numarası var: %s", number)})
@@ -336,6 +379,20 @@ func Compare(t Text, offer audience.Offer) []Warning {
 	for _, day := range offeredDays {
 		if !slices.Contains(saidDays, day) {
 			out = append(out, left(audience.Day(day)))
+		}
+	}
+	// A year or an hour that only the text has stays without a word. One of the
+	// offer has to be the same, and an hour has to be there.
+	offeredYears := audience.Years(offer.Ends)
+	for _, day := range audience.Days(offer.Ends) {
+		said, offered := saidYears[day], offeredYears[day]
+		if len(said) > 0 && len(offered) > 0 && !slices.Contains(said, offered[0]) {
+			out = append(out, left(audience.Day(day)+" "+offered[0]))
+		}
+	}
+	for _, hour := range hours(offer.Ends) {
+		if !slices.Contains(saidHours, hour) {
+			out = append(out, left(hour))
 		}
 	}
 	// What has no value to compare is looked for by its words.

@@ -152,18 +152,25 @@ func (r *Reading) openUnknown(rule *segment.Rule, unknown map[string]string) {
 	r.Segment = without(r.Segment, func(id string) bool { return unknown[id] != "" })
 	for i := range r.Phrases {
 		p := &r.Phrases[i]
-		var missing []string
-		note := "Katalogda böyle bir değer yok: "
+		// A phrase can have both: a city that is none, and a category of a visit.
+		var missing, visited, notes []string
 		for _, id := range p.ConditionIDs {
-			if unknown[id] != "" {
+			switch {
+			case unknown[id] == "":
+			case ofAVisit(rule, id):
+				visited = append(visited, values(rule, id)...)
+			default:
 				missing = append(missing, values(rule, id)...)
 			}
-			if ofAVisit(rule, id) {
-				note = "Ziyaretlerin kategorisi kayıtlı değil: "
-			}
 		}
-		if missing != nil {
-			p.Verdict, p.Note = Unclear, note+strings.Join(missing, ", ")+"."
+		if len(missing) > 0 {
+			notes = append(notes, "Katalogda böyle bir değer yok: "+strings.Join(missing, ", ")+".")
+		}
+		if len(visited) > 0 {
+			notes = append(notes, "Ziyaretlerin kategorisi kayıtlı değil: "+strings.Join(visited, ", ")+".")
+		}
+		if len(notes) > 0 {
+			p.Verdict, p.Note = Unclear, strings.Join(notes, " ")
 		}
 		p.ConditionIDs = slices.DeleteFunc(p.ConditionIDs, func(id string) bool { return unknown[id] != "" })
 	}
