@@ -431,7 +431,7 @@ var (
 	wordOrMark = regexp.MustCompile(`[\pL\p{Nd}_-]+|[.,:;!?\n]|[(\[–—|/•]`)
 	aMark      = regexp.MustCompile(`^[.,:;!?\n]$`)
 	// Brackets around the word itself, "KIS20 (indirim kodu)", begin nothing new.
-	aboutTheCode = regexp.MustCompile(`[(\[]([^()\[\]]*(?i:kod|kupon)\pL*)[)\]]`)
+	aboutTheCode = regexp.MustCompile(`[(\[]((?:\pL+ )?(?i:(?:kod|kupon)(?:u[mn](?:uz)?)?u?))[)\]]`)
 )
 
 // codes returns the words of a text that look like the code of an offer:
