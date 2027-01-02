@@ -26,7 +26,7 @@ export function DraftCampaign({
   onChange: () => Promise<void>;
   onApproved: (already: boolean) => void;
 }) {
-  const { reading, asking, read, error, setError } = useReading(campaign, onChange);
+  const { reading, isOther, asking, read, error, setError } = useReading(campaign, onChange);
   const [busy, setBusy] = useState(false);
   // Why nothing was sent. The campaign can come back with another brief and
   // without an audience, and then the part that asked is gone with its message.
@@ -83,7 +83,7 @@ export function DraftCampaign({
           onTyped={onBriefTyped}
           onRead={() => {
             setRefused(undefined);
-            void read(audience !== undefined);
+            void read(campaign.brief, audience !== undefined);
           }}
           onSave={async (brief) => {
             // From the first click on, so that a second one asks for nothing.
@@ -97,13 +97,13 @@ export function DraftCampaign({
               setBusy(false);
             }
             setRefused(undefined);
-            await read(false);
+            await read(brief.trim(), false);
           }}
         />
         {asking && <ReadingProgress />}
         <Failure error={error} onClose={() => setError(undefined)} />
         <Failure error={sends ? undefined : refused?.why} onClose={() => setRefused(undefined)} />
-        {reading && !asking && <WhatCameOut reading={reading} />}
+        {reading && !asking && <WhatCameOut reading={reading} isOther={isOther} />}
       </Box>
       {audience && !asking && (
         <>
