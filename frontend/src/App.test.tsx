@@ -89,6 +89,25 @@ it('says why a campaign could not begin, and lets somebody try again', async () 
   expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
 });
 
+it('takes no letters while a campaign begins, which would not be in it', async () => {
+  let answer: (response: Response) => void = () => undefined;
+  const slow = new Promise<Response>((done) => (answer = done));
+  const others = fetch;
+  vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+    path === '/api/campaigns' && init?.method === 'POST' ? slow : others(path, init),
+  );
+  at('/');
+  const box = screen.getByRole('textbox', { name: 'Brief' });
+  await userEvent.type(box, 'Herkese');
+  await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+  await userEvent.type(box, ' ek');
+  expect(box).toHaveValue('Herkese');
+  answer(Response.json({ error: 'x', code: 'not_ready' }, { status: 503 }));
+  expect(await screen.findByText(/Sunucu henüz hazır değil/)).toBeInTheDocument();
+  await userEvent.type(box, ' ek');
+  expect(box).toHaveValue('Herkese ek');
+});
+
 it('has a word for an address that is none', async () => {
   at('/kampanya/dokuz');
   expect(await screen.findByText('Böyle bir kampanya yok.')).toBeInTheDocument();
