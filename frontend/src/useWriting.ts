@@ -10,13 +10,20 @@ import type { Draft, Result } from './types/page';
  * that lost its connection has become a text after all, or there is a good text
  * where this one got none.
  */
-function over({ written, error, before, audience }: Result, campaign: Campaign, last: Text | null): boolean {
-  if (last?.status === 'generating') return true;
+function over({ written, error, before, audience }: Result, campaign: Campaign, channel: Channel): boolean {
+  if (campaign.texts[channel]?.last?.status === 'generating') return true;
   // That a text came too late for a change is said after the change.
   if (audience !== campaign.version) return !(written?.outcome === 'ready' && !written.current);
+  const newest = newestOf(campaign, channel);
   const lost = error !== undefined && !(error instanceof ApiError && error.code !== 'cut_off');
-  const good = written !== undefined && written.outcome !== 'ready' && last?.status === 'ready';
-  return (lost || good) && (last?.version ?? 0) > before;
+  const good = written !== undefined && written.outcome !== 'ready' && newest?.status === 'ready';
+  return (lost || good) && (newest?.version ?? 0) > before;
+}
+
+/** The newest text of a channel. The API names it as the last one only when it is not the current one. */
+function newestOf(campaign: Campaign, channel: Channel): Text | null {
+  const texts = campaign.texts[channel];
+  return texts?.last ?? texts?.current ?? null;
 }
 
 /**
@@ -58,13 +65,13 @@ export function useWriting(campaign: Campaign, channels: Channel[], onChange: ()
   }, [elsewhere, onChange]);
   const outdated = channels.filter((c) => {
     const result = results[c];
-    return !drafts[c] && result && over(result, campaign, last(c));
+    return !drafts[c] && result && over(result, campaign, c);
   });
   if (outdated.length > 0) setResults((r) => ({ ...r, ...Object.fromEntries(outdated.map((c) => [c, undefined])) }));
 
   const write = async (channel: Channel) => {
     const signal = stop.current.signal;
-    const about = { before: last(channel)?.version ?? 0, audience: campaign.version };
+    const about = { before: newestOf(campaign, channel)?.version ?? 0, audience: campaign.version };
     setResults((r) => ({ ...r, [channel]: undefined }));
     setDrafts((d) => ({ ...d, [channel]: { subject: '', body: '', reasons: [] } }));
     try {

@@ -91,7 +91,7 @@ beforeEach(() => {
     rule: decided.rule,
     version: 7,
     audience: decided,
-    texts: { sms: { current: text, last: text } },
+    texts: { sms: { current: text, last: null } },
   };
   asked = [];
   answers = {
@@ -723,7 +723,7 @@ it('says that something is missing when the catalogue cannot be loaded, and show
 it('shows who a campaign went to, and the messages of its channels only', async () => {
   campaign.status = 'completed';
   const mail: Text = { ...text, channel: 'email', subject: 'Yeni sezon', body: 'Bir e-posta' };
-  campaign.texts.email = { current: mail, last: mail };
+  campaign.texts.email = { current: mail, last: null };
   open();
   expect(await screen.findByRole('region', { name: 'Kitle' })).toHaveTextContent('şehri Bursa olanlar');
   const messages = screen.getByRole('region', { name: 'Mesajlar' });

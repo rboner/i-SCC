@@ -20,6 +20,7 @@ export function Editor({
   focus,
   catalog,
   onTyped,
+  onGivenUp,
   onSaved,
 }: {
   campaign: number;
@@ -29,6 +30,8 @@ export function Editor({
   focus: boolean;
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
+  /** What was typed is thrown away. */
+  onGivenUp: () => void;
   /** Loads the new version, and is over when it is here. */
   onSaved: () => Promise<void>;
 }) {
@@ -105,6 +108,7 @@ export function Editor({
               onClick={() => {
                 setSubject(text.subject);
                 setBody(text.body);
+                onGivenUp();
               }}
             >
               Vazgeç

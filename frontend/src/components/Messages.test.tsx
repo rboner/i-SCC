@@ -29,7 +29,8 @@ const written = (rest: Partial<Text>): Text => ({
   warnings: [],
   ...rest,
 });
-const withText = (current: Text | null, last = current): Campaign => ({
+// The API names a text as the last one only when it is not the current one.
+const withText = (current: Text | null, last: Text | null = null): Campaign => ({
   id: 1,
   brief: 'b',
   status: 'draft',
@@ -90,6 +91,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
   );
   return {
     onChange,
+    unmount: page.unmount,
     again: (next: Campaign) =>
       page.rerender(
         <Messages
@@ -301,9 +303,53 @@ it('keeps what is typed into a text that failed, also when the audience is anoth
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ', düzeltildi');
   again({ ...withText(null, { ...failed, stale: true }), version: 3 });
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('eski, düzeltildi');
-  // Without a change there is no reason to show the text for another audience.
+  // It stays while somebody takes letters back, and goes when they give it up.
+  const box = screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box, '{Backspace>12/}');
+  expect(box).toHaveValue('eski');
+  await userEvent.type(box, '!');
+  expect(box).toHaveValue('eski!');
   await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+  // What is written in its place is another text.
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'Yeni');
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Yeni');
+});
+
+it('lets a text be written next to one that failed for another audience', async () => {
+  const failed = written({ version: 2, status: 'failed', stale: true, body: 'eski metin' });
+  const page = show(withText(null, failed));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  expect(box()).toHaveValue('Merhaba');
+  page.unmount();
+  show(withText(written({ stale: true }), failed));
+  await userEvent.type(box(), ', selam');
+  expect(box()).toHaveValue('Merhaba {{first_name}}, selam');
+});
+
+it('says what became of a text whose connection was lost, next to an older one', async () => {
+  const old = written({ version: 5, stale: true });
+  const { again } = show(withText(old));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() => end());
+  expect(await screen.findByText(/Bağlantı koptu/)).toBeInTheDocument();
+  again(withText(old));
+  expect(screen.getByText(/Bağlantı koptu/)).toBeInTheDocument();
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  again(withText(old, written({ version: 6, status: 'failed', body: 'uzun', problems })));
+  expect(screen.getByText('SMS çok uzun.')).toBeInTheDocument();
+  expect(screen.queryByText(/Bağlantı koptu/)).not.toBeInTheDocument();
+});
+
+it('does not take an older good text for an answer to a call that failed', async () => {
+  const { again } = show(withText(written({ version: 5, stale: true })));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() => send('final', { outcome: 'refused', current: true, subject: '', body: '', problems: [], refused: 'x' }));
+  act(() => end());
+  expect(await screen.findByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
+  again(withText(written({ version: 5, stale: true })));
+  expect(screen.getByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
 });
 
 it('says that Claude did not want to write a text, and leaves room for one', async () => {
@@ -350,7 +396,7 @@ it('asks before it throws away what was typed and not saved', async () => {
 
 it('saves nothing when nothing was changed, and shows the subject with a name', async () => {
   const mail = written({ channel: 'email', subject: '{{first_name}}, merhaba', stale: true });
-  const campaign: Campaign = { ...withText(null), texts: { email: { current: mail, last: mail } } };
+  const campaign: Campaign = { ...withText(null), texts: { email: { current: mail, last: null } } };
   render(
     <Messages
       campaign={campaign}
