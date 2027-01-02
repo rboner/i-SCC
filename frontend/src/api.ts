@@ -118,21 +118,22 @@ export const api = {
   progress: (id: number, signal?: AbortSignal) => call<Progress>('GET', `/campaigns/${id}/progress`, undefined, signal),
 };
 
-const reading = new Map<number, Promise<Reading>>();
+/** The readings that are under way, each with the brief that is read. */
+const reading = new Map<number, { brief: string; answer: Promise<Reading> }>();
 
 /**
  * Has a brief read, which can take a minute. Whoever leaves the page and comes
  * back finds the reading that is under way, and does not ask for another one.
  */
-export function readBrief(id: number, fresh: boolean): Promise<Reading> {
+export function readBrief(id: number, brief: string, fresh: boolean): Promise<Reading> {
   const answer = call<Reading>('POST', `/campaigns/${id}/audience`, { fresh }, undefined, LIMIT.model).finally(() => {
-    if (reading.get(id) === answer) reading.delete(id);
+    if (reading.get(id)?.answer === answer) reading.delete(id);
   });
-  reading.set(id, answer);
+  reading.set(id, { brief, answer });
   return answer;
 }
 
-export const readingOf = (id: number): Promise<Reading> | undefined => reading.get(id);
+export const readingOf = (id: number) => reading.get(id);
 
 /**
  * Splits what has arrived of a stream of server-sent events into the events
