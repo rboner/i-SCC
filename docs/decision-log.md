@@ -946,7 +946,7 @@ Broken on purpose, each once: 100 guards of the Go code that this change adds or
 
 - Two names of different fields side by side, "Bursa'daki gold üyelere", are fewer people than a rule takes that wants one or the other, so the campaign stops. With "veya" or a comma between them they are two groups. The other way, to read every list of names as one group, had let an offer for the gold members of Bursa go to all of Bursa.
 - The sentence about nearly everyone is kept with the review, as the first item of the column `to_accept`, and is taken out again when the review is read: nobody ticks it, and the API does not send it. A column of its own would have been cleaner and a migration for one sentence. Until now the approval worked out the numbers anew and wrote down some that nobody had seen.
-- "Saat" makes an hour of "18.10" only behind a day, a mark or a word like "gün" and "akşam". Everywhere else a day is read, "akıllı saat 18.10'a kadar": a needless warning costs a look, and a day that is taken for an hour is told to nobody. The first version took any "saat", and all three reviewers found it. They also found "3/4 kol saati" and "bu kodla bedava kargo".
+- "Saat" makes an hour of "18.10" only behind a day, also with its name, "10 Ocak Cuma saat 18.10", a mark or a word like "gün" and "akşam". Everywhere else a day is read, "akıllı saat 18.10'a kadar": a needless warning costs a look, and a day that is taken for an hour is told to nobody. The first version took any "saat", and all three reviewers found it. They also found "3/4 kol saati" and "bu kodla bedava kargo".
 
 ### 2026-12-31 Three answers of the developer
 
