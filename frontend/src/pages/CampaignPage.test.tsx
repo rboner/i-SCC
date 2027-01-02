@@ -1464,6 +1464,13 @@ describe('the approval', () => {
   });
 });
 
+it('names its tab after the brief', async () => {
+  campaign.brief = `${'ş'.repeat(60)} ve sonrası`;
+  open();
+  await screen.findByRole('textbox', { name: 'Kod' });
+  expect(document.title).toBe(`${'ş'.repeat(60)} | Kampanyalar`);
+});
+
 it('says that there is no connection, and not that there is no campaign', async () => {
   delete answers['GET /api/campaigns/1'];
   open();
