@@ -88,33 +88,36 @@ export function Message({
       ) : (
         <>
           <MessageTrouble result={result} last={held ? shown : last} />
-          {failed && current && !held && (
-            <Typography variant="body2" sx={{ mb: 1.5 }}>
-              Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
-            </Typography>
-          )}
-          {isGone && (
+          {isGone ? (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Kampanya artık bu kanaldan gönderilmiyor. Yazdığınız burada duruyor. Kaydetmek için kanalı yeniden
               ekleyin.
             </Alert>
-          )}
-          {held && !isGone && (
-            <Alert severity="info" sx={{ mb: 1.5 }}>
-              {next
-                ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
-                : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
-            </Alert>
-          )}
-          {current?.stale && !failed && !held && !isGone && (
-            <Alert severity="warning" sx={{ mb: 1.5 }}>
-              Bu metin başka bir kitle ya da teklif için yazıldı.
-            </Alert>
-          )}
-          {!shown && !held && (
-            <Typography color="textSecondary" sx={{ mb: 1.5 }}>
-              Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
-            </Typography>
+          ) : (
+            <>
+              {failed && current && !held && (
+                <Typography variant="body2" sx={{ mb: 1.5 }}>
+                  Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
+                </Typography>
+              )}
+              {held && (
+                <Alert severity="info" sx={{ mb: 1.5 }}>
+                  {next
+                    ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
+                    : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
+                </Alert>
+              )}
+              {current?.stale && !failed && !held && (
+                <Alert severity="warning" sx={{ mb: 1.5 }}>
+                  Bu metin başka bir kitle ya da teklif için yazıldı.
+                </Alert>
+              )}
+              {!shown && !held && (
+                <Typography color="textSecondary" sx={{ mb: 1.5 }}>
+                  Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
+                </Typography>
+              )}
+            </>
           )}
           <Editor
             // Begins again with another version, and keeps what is typed until then.

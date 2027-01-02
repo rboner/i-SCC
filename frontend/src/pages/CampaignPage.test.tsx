@@ -819,6 +819,23 @@ describe('another brief', () => {
     await waitFor(() => expect(box).not.toBeInTheDocument());
   });
 
+  it('lets nobody type into the texts that go with it, and into those that stay when only the rule is saved', async () => {
+    const others = fetch;
+    const never = new Promise<Response>(() => undefined);
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => (init?.method === 'PUT' ? never : others(path, init)));
+    await write();
+    const texts = screen.getByRole('region', { name: 'Mesajlar' });
+    expect(texts).not.toHaveAttribute('inert');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(texts).toHaveAttribute('inert');
+    cleanup();
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'Mesajlar' })).not.toHaveAttribute('inert');
+  });
+
   it('is sent once, however often the button is pressed', async () => {
     let answer: (response: Response) => void = () => undefined;
     const slow = new Promise<Response>((done) => (answer = done));

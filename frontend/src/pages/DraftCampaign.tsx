@@ -29,7 +29,8 @@ export function DraftCampaign({
   const { reading, isOther, asking, read, failed, onClose } = useReading(campaign, onChange);
   // Why a change of the rule or of a phrase was not taken, also when the campaign has another brief by now.
   const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState<'brief' | 'change'>();
+  const busy = saving !== undefined;
   // Why nothing was sent. The campaign can come back with another brief and
   // without an audience, and then the part that asked is gone with its message.
   const [refused, setRefused] = useState<{ why: unknown; campaign: Campaign }>();
@@ -65,7 +66,7 @@ export function DraftCampaign({
   const unsaved = below || typed.brief === true;
 
   const change = async (what: () => Promise<unknown>) => {
-    setBusy(true);
+    setSaving('change');
     setError(undefined);
     onClose();
     try {
@@ -74,7 +75,7 @@ export function DraftCampaign({
       setError(e);
     }
     await onChange();
-    setBusy(false);
+    setSaving(undefined);
   };
 
   return (
@@ -92,14 +93,14 @@ export function DraftCampaign({
           }}
           onSave={async (brief) => {
             // From the first click on, so that a second one asks for nothing.
-            setBusy(true);
+            setSaving('brief');
             try {
               await api.setBrief(campaign.id, brief);
             } catch (e) {
               if (mayHaveChanged(e)) void onChange();
               throw e;
             } finally {
-              setBusy(false);
+              setSaving(undefined);
             }
             setRefused(undefined);
             setError(undefined);
@@ -128,7 +129,8 @@ export function DraftCampaign({
           />
           {ruled(audience) && (
             <>
-              <Box component="section" aria-label="Mesajlar">
+              {/* Another brief takes the texts with it, and what is typed into them by then. */}
+              <Box component="section" aria-label="Mesajlar" inert={saving === 'brief'}>
                 <Messages
                   campaign={campaign}
                   channels={audience.channels}
