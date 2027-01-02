@@ -440,7 +440,8 @@ it('keeps what is typed when another tab saves a text, and can give it up withou
   expect(box()).toHaveValue('Merhaba {{first_name}}!');
   await userEvent.type(box(), '{Backspace}');
   expect(box()).toHaveValue('Merhaba {{first_name}}');
-  expect(screen.queryByRole('button', { name: 'Metni kaydet' })).not.toBeInTheDocument();
+  // It can take the place of the other one as it is.
+  expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled();
   // What is sent is not what stands here, so the page waits for a decision.
   expect(screen.getByText(/başka bir metni var/)).toBeInTheDocument();
   expect(onTyped).toHaveBeenLastCalledWith('sms', true);
@@ -500,6 +501,8 @@ it('leaves the keyboard where it is when another tab writes over a text that was
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
   expect(box()).toHaveFocus();
+  // A letter that is taken back is no change of the version that was saved.
+  await userEvent.type(box(), 'x{Backspace}');
   again(withText(written({ version: 3, origin: 'human', body: 'Öbür sekmeden' })));
   expect(box()).toHaveValue('Öbür sekmeden');
   expect(box()).not.toHaveFocus();
@@ -520,16 +523,121 @@ it('leaves the keyboard where it is when a text that was saved here comes back a
   expect(box()).not.toHaveFocus();
 });
 
-it('keeps what is typed after a save when the campaign could not be loaded', async () => {
+it('leaves the keyboard where it is when a text that was saved here comes back after a failed one', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  const mine = written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' });
+  again(withText(mine));
+  // The other tab has it written anew, which fails, and then saves another rule.
+  const failed = written({ version: 3, status: 'failed', body: 'uzun' });
+  again(withText(mine, failed));
+  expect(box()).toHaveValue('uzun');
+  again({ ...withText(mine, { ...failed, stale: true }), version: 3 });
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  expect(box()).not.toHaveFocus();
+});
+
+it.each([
+  ['a letter more', '?', 'Merhaba {{first_name}}!?'],
+  ['a letter taken back', '{Backspace}', 'Merhaba {{first_name}}'],
+])('keeps what is typed after a save that could not be loaded: %s', async (_, typed, want) => {
   const { onChange, again } = show(withText(written({})));
   const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
   await userEvent.type(box(), '!');
   await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
   await waitFor(() => expect(onChange).toHaveBeenCalled());
   await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
-  await userEvent.type(box(), '?');
+  await userEvent.type(box(), typed);
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
-  expect(box()).toHaveValue('Merhaba {{first_name}}!?');
+  expect(box()).toHaveValue(want);
+  expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled();
+});
+
+it('can put the own text back over the one of another tab', async () => {
+  becomes = 3;
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  await userEvent.type(box(), '{Backspace}');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(stored).toEqual({ body: 'Merhaba {{first_name}}' });
+});
+
+it('does not take an empty field for a change after an earlier save', async () => {
+  becomes = 1;
+  const { onChange, again } = show(withText(null));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(written({ version: 1, origin: 'human', body: 'Merhaba' })));
+  await userEvent.type(box(), 'x{Backspace}');
+  // Another brief, and its audience, from the other tab.
+  again({ ...withText(null), version: 5 });
+  expect(box()).toHaveValue('');
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+  await userEvent.type(box(), 'x{Backspace}');
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
+it('forgets a save once the campaign is loaded with it, also when something was typed after it', async () => {
+  becomes = 1;
+  const { onChange, again } = show(withText(null));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 1, origin: 'human', body: 'Merhaba' })));
+  expect(box()).toHaveValue('Merhaba!');
+  // Another brief, and its audience, from the other tab. There is no text to put this one in the place of.
+  again({ ...withText(null), version: 5 });
+  await userEvent.clear(box());
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
+it.each(['Benimki kalsın', '{Escape}'])(
+  'keeps a letter taken back after a save when the text is not written anew: %s',
+  async (answer) => {
+    const { onChange, again } = show(withText(written({})));
+    const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+    await userEvent.type(box(), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+    await userEvent.type(box(), '{Backspace}');
+    await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+    const mine = await screen.findByRole('button', { name: 'Benimki kalsın' });
+    await (answer === '{Escape}' ? userEvent.keyboard(answer) : userEvent.click(mine));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+    expect(box()).toHaveValue('Merhaba {{first_name}}');
+  },
+);
+
+it('lets go of what was given up after a save that could not be loaded', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+  await userEvent.type(box(), '{Backspace}');
+  // What is saved is another text, so this one is not.
+  expect(onTyped).toHaveBeenLastCalledWith('sms', true);
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(onTyped).toHaveBeenLastCalledWith('sms', false);
+  again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  // It was on a button that is gone.
+  expect(box()).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
 });
 
 it('shows the warnings of the present offer next to a text that is held', async () => {
@@ -646,6 +754,24 @@ it('shows the new text after somebody had typed into the old one and had it writ
   expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Yeni metin');
 });
 
+it('shows the new text in the place of one that was held', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Yenisini yazdır' }));
+  act(() =>
+    send('final', { outcome: 'ready', version: 3, current: true, subject: '', body: 'Yeni metin', problems: [] }),
+  );
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(written({ version: 3, body: 'Yeni metin' })));
+  await waitFor(() => expect(box()).toHaveValue('Yeni metin'));
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
 it('does not take an older good text for an answer to a call that failed', async () => {
   const { again } = show(withText(written({ version: 5, stale: true })));
   await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
@@ -703,6 +829,44 @@ it('has no text written anew while a phrase waits', () => {
   show(withText(written({})), undefined, true);
   expect(screen.getByRole('button', { name: 'Yeniden yazdır' })).toBeDisabled();
   expect(screen.getByText('Önce karar bekleyen ifadeye karar verin.')).toBeInTheDocument();
+});
+
+it('keeps the text of a person, and has the other ones written all the same', async () => {
+  const both = (texts: Campaign['texts']) => {
+    asked.mockClear();
+    const page = render(
+      <Messages
+        campaign={{ ...withText(null), texts }}
+        channels={['sms', 'email']}
+        waits={false}
+        catalog={catalog}
+        onTyped={onTyped}
+        onChange={() => Promise.resolve()}
+      />,
+    );
+    return page.unmount;
+  };
+  const mine = { sms: { current: written({ origin: 'human', stale: true }), last: null } };
+  const leave = both(mine);
+  const ask = () => userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  await ask();
+  // Only the one that is at stake.
+  expect(screen.getByText('SMS metni baştan yazılacak.')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Benimki kalsın' }));
+  expect(asked.mock.calls).toEqual([['POST /api/campaigns/1/content/email/generate']]);
+  leave();
+  both(mine);
+  await ask();
+  // Whoever only closes the question has said nothing.
+  await userEvent.keyboard('{Escape}');
+  expect(asked).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await ask();
+  await userEvent.click(screen.getByRole('button', { name: 'Yenisini yazdır' }));
+  expect(asked.mock.calls.map(([call]) => String(call)).sort()).toEqual([
+    'POST /api/campaigns/1/content/email/generate',
+    'POST /api/campaigns/1/content/sms/generate',
+  ]);
 });
 
 it('asks before it throws away what was typed and not saved', async () => {
