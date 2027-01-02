@@ -21,10 +21,13 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
   const [found] = useState(() => readingOf(campaign.id));
   const [first] = useState(campaign.brief);
   const [asking, setAsking] = useState(wanted || found !== undefined);
-  const [failed, setFailed] = useState<{ brief: string; why: unknown }>();
+  const [failed, setFailed] = useState<{ brief: string | undefined; why: unknown }>();
+  // A call without an answer names no brief. It is about the one that is there
+  // when the campaign has been loaded after it.
+  if (failed && failed.brief === undefined && !asking) setFailed({ ...failed, brief: campaign.brief });
 
   const finish = useCallback(
-    (brief: string, answer: Promise<Reading>) =>
+    (answer: Promise<Reading>, brief?: string) =>
       answer
         .then(
           (r) => setReading(r),
@@ -38,14 +41,14 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
     setAsking(true);
     setFailed(undefined);
     setReading(undefined);
-    return finish(brief, readBrief(campaign.id, brief, fresh));
+    return finish(readBrief(campaign.id, brief, fresh));
   };
 
   useEffect(() => {
     const under = found ?? readingOf(campaign.id);
     if (!wanted && !under) return;
     if (wanted) void navigate('.', { replace: true, state: null });
-    void (under ? finish(under.brief, under.answer) : finish(first, readBrief(campaign.id, first, false)));
+    void (under ? finish(under.answer, under.brief) : finish(readBrief(campaign.id, first, false)));
   }, [wanted, navigate, finish, found, first, campaign.id]);
 
   return {

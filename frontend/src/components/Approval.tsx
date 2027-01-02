@@ -36,6 +36,8 @@ export function Approval({
   const everyone = meant !== undefined && meant === campaign.version;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  // Somebody does something about it, or about something else.
+  if (unsaved && error !== undefined) setError(undefined);
 
   const missing = audience.channels.filter((c) => !campaign.texts[c]?.current).map((c) => CHANNEL[c]);
   const why = audience.criteria.some((p) => p.open)
