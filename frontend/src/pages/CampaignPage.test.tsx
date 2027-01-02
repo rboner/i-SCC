@@ -263,6 +263,21 @@ describe('the audience', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
+  it('says of a phrase whose condition was taken out only that, and not what it was read as', async () => {
+    const gone: Phrase = {
+      source_phrase: "Bursa'daki",
+      role: 'audience',
+      note: 'Şehir olarak okundu.',
+      condition_ids: ['c1'],
+      verdict: 'mapped',
+      open: true,
+    };
+    campaign.audience = { ...audience, criteria: [gone] };
+    open();
+    expect(await screen.findByText(/Bu ifadenin koşulu artık kuralda yok/)).toBeInTheDocument();
+    expect(screen.queryByText(/Şehir olarak okundu/)).not.toBeInTheDocument();
+  });
+
   it('asks about a phrase it cannot use, and goes on without it', async () => {
     campaign.audience = audience;
     answers['POST /api/campaigns/1/phrases/1/drop'] = () => {
