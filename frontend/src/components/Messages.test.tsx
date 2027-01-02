@@ -42,6 +42,8 @@ const withText = (current: Text | null, last: Text | null = null): Campaign => (
 let send: (event: string, data: unknown) => void;
 let end: () => void;
 const asked = vi.fn();
+/** Whether the page is told that something is typed and not saved. */
+const onTyped = vi.fn();
 /** What the last text was saved as. */
 let stored: unknown;
 /** What the API has against a text that is saved. */
@@ -51,6 +53,7 @@ let writing: boolean;
 
 beforeEach(() => {
   asked.mockClear();
+  onTyped.mockClear();
   stored = undefined;
   faults = [];
   writing = false;
@@ -85,7 +88,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
       channels={['sms']}
       waits={waits}
       catalog={catalog}
-      onTyped={vi.fn()}
+      onTyped={onTyped}
       onChange={onChange}
     />,
   );
@@ -99,7 +102,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
           channels={['sms']}
           waits={false}
           catalog={catalog}
-          onTyped={vi.fn()}
+          onTyped={onTyped}
           onChange={onChange}
         />,
       ),
@@ -363,9 +366,63 @@ it('keeps what is typed when another tab saves a text, and can give it up withou
   await userEvent.type(box(), '{Backspace}');
   expect(box()).toHaveValue('Merhaba {{first_name}}');
   expect(screen.queryByRole('button', { name: 'Metni kaydet' })).not.toBeInTheDocument();
+  // What is sent is not what stands here, so the page waits for a decision.
+  expect(screen.getByText(/başka bir metni var/)).toBeInTheDocument();
+  expect(onTyped).toHaveBeenLastCalledWith('sms', true);
   await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
   expect(box()).toHaveValue('Öbür sekmeden');
+  expect(onTyped).toHaveBeenLastCalledWith('sms', false);
+  expect(screen.queryByText(/başka bir metni var/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
+it('does not show the text of another tab while the own one is saved', async () => {
+  let loaded = () => {};
+  const { again } = show(
+    withText(written({})),
+    vi.fn(() => new Promise<void>((done) => (loaded = done))),
+  );
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await userEvent.type(box(), ' ek');
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  again(withText(written({ version: 3, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+  loaded();
+  await waitFor(() => expect(screen.queryByText(/başka bir metni var/)).not.toBeInTheDocument());
+  await userEvent.type(box(), '?');
+  expect(box()).toHaveValue('Merhaba {{first_name}}!?');
+});
+
+it('does not show the problems of a failed text above one written by hand', async () => {
+  const failed = written({ status: 'failed', body: 'eski', problems: [{ code: 'too_long', text: 'SMS çok uzun.' }] });
+  const { again } = show(withText(null, { ...failed, stale: true }));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'Merhaba');
+  again({ ...withText(null, failed), version: 3 });
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba');
+  expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Henüz metin yok/)).not.toBeInTheDocument();
+});
+
+it('shows the warnings of the present offer while something is typed', async () => {
+  const { again } = show(withText(written({})));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+  const warnings = [{ code: 'x', value: '', text: 'Teklifte %10 var.' }];
+  again({ ...withText(written({ stale: true, warnings })), version: 3 });
+  expect(screen.getByText('Teklifte %10 var.')).toBeInTheDocument();
+  expect(screen.getByText(/başka bir kitle ya da teklif için yazıldı/)).toBeInTheDocument();
+});
+
+it('keeps what is typed while another tab has the text written', async () => {
+  const { again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({}), written({ version: 2, status: 'generating', body: '' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  again(withText(written({ version: 2, body: 'Öbür sekmeden' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  expect(screen.getByText(/başka bir metni var/)).toBeInTheDocument();
 });
 
 it('does not keep a text that failed because something was typed into it once', async () => {

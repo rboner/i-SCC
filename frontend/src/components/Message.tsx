@@ -38,26 +38,28 @@ export function Message({
   onRewrite: () => void;
   onSaved: () => Promise<void>;
 }) {
-  // The version somebody has saved over. The form begins again with the next
-  // one, and the keyboard goes back into it.
-  const [saved, setSaved] = useState<number>();
+  // The version somebody has saved over, and the one the campaign had then. The
+  // form begins again with the next one, and the keyboard goes back into it.
+  const [saved, setSaved] = useState<{ over: number; instead: number }>();
   // A text that failed is shown to be corrected, when there is no other one
   // or when it has just been written. One for another audience is over.
   const last = newest?.status === 'failed' && newest.stale ? null : newest;
   const failed =
     last?.status === 'failed' && last.body !== '' && (!current || last.version > current.version) ? last : null;
   const next = failed ?? current;
-  const generating = draft !== undefined || last?.status === 'generating';
 
   // The text that somebody types into stays until they save it or give it up,
   // whatever the campaign would show by now. Otherwise what is typed is gone.
   const [typed, setTyped] = useState(false);
+  const generating = draft !== undefined || (last?.status === 'generating' && !typed);
   const [held, setHeld] = useState<{ text: Text | null }>();
-  const kept = held && (held.text?.version ?? 0) !== saved;
-  const outdated = kept === true && held.text?.version !== next?.version;
+  const mine = held?.text?.version ?? 0;
+  const theirs = next?.version ?? 0;
+  const isSaved = saved?.over === mine && saved.instead !== theirs;
+  const outdated = held !== undefined && mine !== theirs && !isSaved;
   if (typed && !generating && !held) setHeld({ text: next });
   if (held && (generating || (!typed && !outdated))) setHeld(undefined);
-  const shown = kept ? held.text : next;
+  const shown = outdated ? held.text : next;
   const version = shown?.version ?? 0;
   const onEdited = useCallback(
     (channel: Channel, is: boolean) => {
@@ -91,13 +93,20 @@ export function Message({
         <MessageWriting draft={draft} channel={channel} />
       ) : (
         <>
-          <MessageTrouble result={result} last={shown?.status === 'failed' ? shown : last} />
-          {current?.stale && !failed && (
+          <MessageTrouble result={result} last={outdated ? shown : last} />
+          {outdated && (
+            <Alert severity="info" sx={{ mb: 1.5 }}>
+              {next
+                ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
+                : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
+            </Alert>
+          )}
+          {current?.stale && !failed && !outdated && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Bu metin başka bir kitle ya da teklif için yazıldı.
             </Alert>
           )}
-          {!shown && (
+          {!shown && !outdated && (
             <Typography color="textSecondary" sx={{ mb: 1.5 }}>
               Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
             </Typography>
@@ -105,7 +114,7 @@ export function Message({
           <Editor
             // Begins again with another version, and keeps what is typed until then.
             key={version}
-            focus={saved !== undefined && saved !== version}
+            focus={saved !== undefined && saved.over !== version}
             campaign={campaign}
             channel={channel}
             text={shown ?? EMPTY}
@@ -114,7 +123,7 @@ export function Message({
             outdated={outdated}
             onGivenUp={() => setHeld(undefined)}
             onSaved={() => {
-              setSaved(version);
+              setSaved({ over: version, instead: theirs });
               return onSaved();
             }}
           />
