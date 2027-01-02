@@ -56,14 +56,39 @@ async function failure(response: Response): Promise<ApiError> {
   );
 }
 
-async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    method,
-    signal,
-    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+/**
+ * How long a call may take, in milliseconds: one that reads, one that changes
+ * something or works out a preview, and one that waits for the model. A server
+ * that is there and never answers is away as well, and somebody has to hear it.
+ */
+const LIMIT = { read: 15_000, change: 60_000, model: 300_000 };
+
+async function within<T>(limit: number, signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>) {
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), limit);
+  try {
+    return await work(signal ? AbortSignal.any([signal, late.signal]) : late.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  limit = method === 'GET' ? LIMIT.read : LIMIT.change,
+): Promise<T> {
+  return within(limit, signal, async (signal) => {
+    const response = await fetch(`/api${path}`, {
+      method,
+      signal,
+      ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+    });
+    if (!response.ok) throw await failure(response);
+    return (await response.json()) as T;
   });
-  if (!response.ok) throw await failure(response);
-  return (await response.json()) as T;
 }
 
 export const api = {
@@ -98,7 +123,7 @@ const reading = new Map<number, Promise<Reading>>();
  * back finds the reading that is under way, and does not ask for another one.
  */
 export function readBrief(id: number, fresh: boolean): Promise<Reading> {
-  const answer = call<Reading>('POST', `/campaigns/${id}/audience`, { fresh }).finally(() => {
+  const answer = call<Reading>('POST', `/campaigns/${id}/audience`, { fresh }, undefined, LIMIT.model).finally(() => {
     if (reading.get(id) === answer) reading.delete(id);
   });
   reading.set(id, answer);
@@ -139,28 +164,30 @@ export function splitEvents(arrived: string): { events: WritingEvent[]; rest: st
  * POST, so the browser's EventSource cannot do it. The server writes the text
  * to its end also when this is stopped.
  */
-export async function generate(
+export function generate(
   id: number,
   channel: Channel,
   show: (event: WritingEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`/api/campaigns/${id}/content/${channel}/generate`, { method: 'POST', signal });
-  if (!response.ok) throw await failure(response);
-  if (!response.body) throw new ApiError(502, 'cut_off', 'the answer has no body');
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let waiting = '';
-  let ended = false;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const { events, rest } = splitEvents(waiting + value);
-    waiting = rest;
-    for (const event of events) {
-      ended ||= event.kind === 'final';
-      show(event);
+  return within(LIMIT.model, signal, async (signal) => {
+    const response = await fetch(`/api/campaigns/${id}/content/${channel}/generate`, { method: 'POST', signal });
+    if (!response.ok) throw await failure(response);
+    if (!response.body) throw new ApiError(502, 'cut_off', 'the answer has no body');
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let waiting = '';
+    let ended = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const { events, rest } = splitEvents(waiting + value);
+      waiting = rest;
+      for (const event of events) {
+        ended ||= event.kind === 'final';
+        show(event);
+      }
     }
-  }
-  // A connection that is cut looks like an end, and the last event is missing.
-  if (!ended) throw new ApiError(502, 'cut_off', 'the text did not arrive to its end');
+    // A connection that is cut looks like an end, and the last event is missing.
+    if (!ended) throw new ApiError(502, 'cut_off', 'the text did not arrive to its end');
+  });
 }
