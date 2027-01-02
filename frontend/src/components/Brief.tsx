@@ -28,8 +28,15 @@ export function Brief({
   onSave: (brief: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<string>();
+  // The brief that the form began with.
+  const [before, setBefore] = useState(campaign.brief);
   const [error, setError] = useState<unknown>();
   const changed = editing !== undefined && editing.trim() !== campaign.brief;
+  // What stands in the form has been saved, also when the answer to that was lost.
+  if (editing !== undefined && !changed && campaign.brief !== before) {
+    setEditing(undefined);
+    setError(undefined);
+  }
   useEffect(() => {
     onTyped(changed);
     return () => onTyped(false);
@@ -40,7 +47,14 @@ export function Brief({
         <Hidden component="h1">Kampanya {campaign.id}</Hidden>
         <AnnotatedBrief brief={campaign.brief} phrases={campaign.audience?.criteria ?? []} />
         <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center' }}>
-          <Button size="small" disabled={disabled || unsaved} onClick={() => setEditing(campaign.brief)}>
+          <Button
+            size="small"
+            disabled={disabled || unsaved}
+            onClick={() => {
+              setBefore(campaign.brief);
+              setEditing(campaign.brief);
+            }}
+          >
             Brief&apos;i değiştir
           </Button>
           <Button
