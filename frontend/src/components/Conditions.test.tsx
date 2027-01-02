@@ -217,6 +217,22 @@ it('saves what is offered, each part in its place', async () => {
   expect(onSave.mock.lastCall?.[0].offer).toEqual({ discount: '50 TL', code: 'YAZ50', ends: '10 Ocak' });
 });
 
+it('takes no number above the highest one, and says which that is', async () => {
+  open();
+  const days = screen.getByRole('textbox', { name: 'Son kaç gün' });
+  expect(screen.queryByText(/^En çok/)).not.toBeInTheDocument();
+  await userEvent.clear(days);
+  await userEvent.type(days, '999');
+  expect(days).toHaveValue('365');
+  expect(screen.getByText('En çok 365')).toBeInTheDocument();
+});
+
+it('says each condition in words', () => {
+  open();
+  expect(screen.getByText('yaşı en az 30 olanlar')).toBeInTheDocument();
+  expect(screen.getByText('son 30 günde alışveriş yapmayanlar')).toBeInTheDocument();
+});
+
 it('tells of every change, of a channel, a condition and the offer', async () => {
   const onEdit = vi.fn();
   render(
