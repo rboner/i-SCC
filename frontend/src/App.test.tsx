@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -94,6 +94,16 @@ it('begins a campaign from an example and has its brief read', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
   expect(await screen.findByText(/geçerli bir kural çıkmadı/)).toBeInTheDocument();
   expect(asked.filter((c) => c.startsWith('POST'))).toEqual(['POST /api/campaigns', 'POST /api/campaigns/9/audience']);
+});
+
+it('says that a brief is too long also when the limit could not be loaded at first', async () => {
+  const catalog = answers['GET /api/catalog'];
+  delete answers['GET /api/catalog'];
+  at('/');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Brief' }), { target: { value: 'ş'.repeat(2001) } });
+  await waitFor(() => expect(asked).toContain('GET /api/catalog'));
+  if (catalog) answers['GET /api/catalog'] = catalog;
+  expect(await screen.findByText(/en fazla 2\.000 karakter olabilir/, {}, { timeout: 4000 })).toBeInTheDocument();
 });
 
 it('says that a brief is too long before it is sent', async () => {
