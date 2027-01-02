@@ -56,6 +56,7 @@ func check(a answer, brief string) (Reading, []Fault) {
 		r.openUnknown(a.Rule, unknown)
 	}
 	r.askAboutPeople()
+	r.Warnings = append(r.Warnings, r.mayNameOthers()...)
 	r.Warnings = append(r.Warnings, warnings(r, brief)...)
 	return r, nil
 }
@@ -179,33 +180,53 @@ func (r *Reading) openUnknown(rule *segment.Rule, unknown map[string]string) {
 // askAboutPeople is for a phrase that says who gets the message and was called a
 // part of the offer, of the tone or of the channels: the rule goes without it,
 // to more people than were meant. The model says of such a phrase that it is
-// mapped, so nothing else asks.
+// mapped, so nothing else asks. It is done again whenever the rule changes:
+// "gold üyelere %20" is in order while the rule has only gold members. When it
+// gets to have only them, the question is answered.
 func (r *Reading) askAboutPeople() {
-	for i := range r.Phrases {
-		p := &r.Phrases[i]
-		switch peopleIn(*r, *p) {
-		case certainly:
-			p.Verdict, p.Note = Unclear, saysWho(*p, r.Offer)
-		case perhaps:
-			r.Warnings = append(r.Warnings, mayNameSomebody(*p))
+	for i, p := range r.Phrases {
+		if p.Resolution == Dropped {
+			continue
+		}
+		if p.Verdict == Unclear && strings.HasPrefix(p.Note, namesPeople(p)) {
+			p.Verdict, p.Note = Mapped, ""
+		}
+		if peopleIn(*r, p) == certainly {
+			p.Verdict, p.Note = Unclear, saysWho(p, r.Offer)
+		}
+		r.Phrases[i] = p
+	}
+}
+
+// mayNameOthers returns a warning for each phrase that may say who gets the
+// message, and that was called something else.
+func (r Reading) mayNameOthers() (told []Warning) {
+	for _, p := range r.Phrases {
+		if peopleIn(r, p) == perhaps {
+			told = append(told, mayNameSomebody(p))
 		}
 	}
+	return told
 }
 
 // inTurkish is what a phrase was called that is not about the audience.
 var inTurkish = map[string]string{RoleOffer: "teklif", RoleTone: "dil", RoleChannel: "kanal"}
 
-// mayNameSomebody is for a phrase that may say who gets the message, and that
-// was called something else.
+// mayNameSomebody is the warning about such a phrase.
 func mayNameSomebody(p Phrase) Warning {
 	return Warning{Kind: PeopleElsewhere, Value: p.Text,
 		Text: fmt.Sprintf("“%s” %s sayıldı. Kime gideceğini söylüyorsa kuralda da olmalı.", p.Text, inTurkish[p.Role])}
 }
 
-// saysWho is what a person is told about a phrase that was called something
-// else and says who gets the message.
+// namesPeople is how the note begins of a phrase that was called something else
+// and says who gets the message.
+func namesPeople(p Phrase) string {
+	return fmt.Sprintf("Bu ifade %s sayılmıştı, ama kime gideceğini söylüyor.", inTurkish[p.Role])
+}
+
+// saysWho is what a person is told about such a phrase.
 func saysWho(p Phrase, offer Offer) string {
-	note := fmt.Sprintf("Bu ifade %s sayılmıştı, ama kime gideceğini söylüyor.", inTurkish[p.Role])
+	note := namesPeople(p)
 	if p.Role == RoleOffer && offer.Discount != "" {
 		note += " Onsuz devam ederseniz sözleri metne girmez; teklifteki indirim kalır ve kitledeki herkese yazılır."
 	}
