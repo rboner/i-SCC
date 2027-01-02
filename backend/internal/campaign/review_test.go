@@ -623,10 +623,14 @@ func TestARuleThatSelectsNearlyEverybody(t *testing.T) {
 	if r, err = campaign.OpenReview(ctx, conn, id, 0, true, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); err != nil {
+	// Another customer whom nobody can reach lives here now. What is written down is
+	// what was shown, and that is the numbers of the review.
+	do("insert into customers (id, last_name, birth_date, language, loyalty_tier, city) values (121, 'S', '1990-01-01', 'tr', 'standard', $1)", here)
+	// The sentence about everyone is no item of the list, so there is nothing to accept.
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, false, now); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, conn, `select count(*) from reviews where acknowledgements @> '[{"kind": "everyone", "text": "Kampanya neredeyse herkese gider: 20 müşteriden 18 müşteri."}]'`); n != 1 {
+	if n := count(t, conn, `select count(*) from reviews where acknowledgements = '[{"kind": "everyone", "text": "Kampanya neredeyse herkese gider: 20 müşteriden 18 müşteri."}]'`); n != 1 {
 		t.Error("what was accepted does not say how many")
 	}
 }

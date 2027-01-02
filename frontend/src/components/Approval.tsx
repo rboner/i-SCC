@@ -6,18 +6,12 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, ApiError, type Audience, type Campaign, type Reach, type Review } from '../api';
+import { api, ApiError } from '../api';
+import type { Audience, Campaign, Reach, Review } from '../types/api';
+import type { Said } from '../types/page';
 import { CHANNEL, count, UNSAVED } from '../words';
 import { Failure } from './Failure';
 import { ReviewDialog } from './ReviewDialog';
-
-/** What was said about one version of an audience before its approval. */
-interface Said {
-  version: number;
-  everyone?: boolean;
-  asked?: boolean;
-  error?: unknown;
-}
 
 const moved = (error: unknown) => error instanceof ApiError && error.code === 'moved';
 
@@ -50,11 +44,14 @@ export function Approval({
   const [busy, setBusy] = useState(false);
   // Another audience is another decision, so what was said about one version
   // of it is forgotten with the next: the word for everyone, that the server
-  // has asked for it, and what went wrong. Only that it has moved stays.
+  // has asked for it, and what went wrong. Only that it has moved is still
+  // told at the version that came of it.
   const version = campaign.version ?? 0;
   const [said, setSaid] = useState<Said>({ version });
-  const now: Partial<Said> = said.version === version ? said : moved(said.error) ? { error: said.error } : {};
-  const { everyone = false, asked = false, error } = now;
+  if (said.version !== version) {
+    setSaid({ version, ...(moved(said.error) && !said.carried && { error: said.error, carried: true }) });
+  }
+  const { everyone = false, asked = false, error }: Partial<Said> = said.version === version ? said : {};
   const say = (more: Partial<Said>) => setSaid((s) => ({ ...(s.version === version ? s : {}), ...more, version }));
 
   // Also when the server has just said so and the numbers could not be loaded.
@@ -72,7 +69,7 @@ export function Approval({
 
   const open = async () => {
     setBusy(true);
-    say({ error: undefined });
+    say({ error: undefined, carried: undefined });
     try {
       setReview(await api.review(campaign.id, version, needsWord && everyone));
     } catch (e) {

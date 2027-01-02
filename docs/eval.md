@@ -54,7 +54,7 @@ What it does not show:
 - The three briefs that are kept apart were not measured yet.
 - No answer had a mistake that the code sends back, and none was cut off or refused. So the correction and the repeat of a call have met the mock only.
 - Whether the texts fit in tone, meaning and Turkish is for a person to say. The lines for it in `texts.md` are empty until then.
-- A changed prompt or schema makes the result one of another program. The checks have changed since: the 42 readings were put through those of today, and every outcome and every warning is the same.
+- A changed prompt or schema makes the result one of another program. The checks have changed since. The 42 readings were put through them as the reviews of #19 had left them on 31 December, and every outcome and every warning was the same. What changed later was held against parts of the answers only; `docs/decision-log.md` says which.
 
 ## Briefs that are kept apart
 

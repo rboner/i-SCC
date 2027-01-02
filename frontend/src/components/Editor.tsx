@@ -6,7 +6,8 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
-import { api, type Catalog, type Channel, type Text } from '../api';
+import { api } from '../api';
+import type { Catalog, Channel, Text } from '../types/api';
 import { CHANNEL, explain } from '../words';
 import { Counter } from './Counter';
 import { Preview } from './Preview';

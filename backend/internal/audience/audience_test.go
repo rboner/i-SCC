@@ -104,6 +104,11 @@ func TestAVisitHasNoCategory(t *testing.T) {
 	if len(faults) != 0 || outcome(r) != NeedsDecision || len(ids(r.Segment)) != 1 || r.Phrases[1].Verdict != Unclear || !strings.Contains(r.Phrases[1].Note, "elektronik") || strings.Contains(r.Phrases[1].Note, "Katalogda") {
 		t.Errorf("%+v, %v", r, faults)
 	}
+	// One phrase with a city that is none as well: each is called what it is.
+	r, _ = check(written(t, "filtered", all(visit, strings.NewReplacer("c1", "c2", "Konya", "Atlantis").Replace(konya)), p("Atlantis'te elektronik bakmayanlara", "c1", "c2")), "Atlantis'te elektronik bakmayanlara")
+	if note := r.Phrases[0].Note; r.Phrases[0].Verdict != Unclear || note != "Katalogda böyle bir değer yok: Atlantis. Ziyaretlerin kategorisi kayıtlı değil: elektronik." {
+		t.Errorf("%q", note)
+	}
 }
 
 // No rule is an answer when a phrase is open. When none is, the brief does
@@ -629,6 +634,11 @@ func TestAGroupAndTheRule(t *testing.T) {
 		{segment.All, []segment.Condition{tier(segment.NotIn, "gold")}, "gold üyelere kahve", stops},
 		{segment.Any, []segment.Condition{bursa, gold}, "gold üyelere kahve", stops},
 		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki veya gold üyelere kahve", told},
+		// Side by side they are the gold ones of Bursa, and the rule takes more.
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki tüm gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold üyelere kahve", told},
+		{segment.Any, []segment.Condition{where("city", segment.In, "Bursa", "Ankara")}, "Bursa Ankara'daki üyelere kahve", told},
 		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold ve VIP üyelere kahve", stops},
 		{segment.Any, []segment.Condition{gold}, "gold üyelere kahve", ""},
 		{segment.Any, []segment.Condition{gold}, "gold ve VIP üyelere kahve", stops},
