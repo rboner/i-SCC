@@ -315,6 +315,14 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		"Gold üyeler, Kayseri'dekiler hariç\nKampanyayı herkese açık bir dille anlatalım.":              nil,
 		"Gold üyeler, Kayseri'dekiler hariç\nherkese %10 indirim":                                       {"Gold üyeler"},
 		"Herkese yazalım, gold üyelere gönderilmemeli diye düşünüyoruz.":                                {"gold üyelere gönderilmemeli"},
+		"Herkese yazalım, gold üyelere hatırlatma mesajı göndermiyoruz.":                                {"gold üyelere hatırlatma mesajı göndermiyoruz"},
+		"Herkese yazalım, gold üyelere hatırlatma SMS'i göndermiyoruz.":                                 {"gold üyelere hatırlatma SMS'i göndermiyoruz"},
+		"Herkese yazalım, gold üyelere yorum yazma kampanyasını duyurmuyoruz.":                          {"gold üyelere yorum yazma kampanyasını duyurmuyoruz"},
+		"Herkese yazalım, gold üyelere okuma yazma setlerini göndermiyoruz.":                            {"gold üyelere okuma yazma setlerini göndermiyoruz"},
+		"Herkese yaz, gold üyelere gönderme kampanyayı.":                                                {"gold üyelere gönderme"},
+		"Gold üyelere yazma! Zamanı geldi, herkese yaz.":                                                {"Gold üyelere yazma"},
+		"Gold üyeler bu mesajı almasın, herkese yazalım.":                                               {"Gold üyeler bu mesajı almasın"},
+		"Herkese yazalım, gold üyelere göndermekten vazgeçtik.":                                         {"gold üyelere göndermekten vazgeçtik"},
 		"Gold üyelere yazma ama herkese yaz.":                                                           {"Gold üyelere yazma"},
 		"Herkese yaz ama gold üyelere mesaj atma lütfen.":                                               {"gold üyelere mesaj atma"},
 		"Gold üyelere gönderme ama herkese yaz.":                                                        {"Gold üyelere gönderme"},
@@ -349,13 +357,17 @@ func TestTheListsOfTheMock(t *testing.T) {
 	want := map[string]audience.Outcome{}
 	for _, verb := range append(strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın gönderilmesin yollanmasın iletilmesin duyurulmasın atılmasın yazılmasın bildirmeyelim gönderme "+
 		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli göndermeyiniz göndermesek göndermemek yazma iletme gönderemiyoruz yazamayız gönderilemez gidemez göndermeden"),
-		"haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok", "yazmaya hiç gerek yok", "göndermeyi bu ay hiç düşünmüyoruz", "gitmesini istemem", "duyurmamız doğru olmaz", "iletmek istemedik", "yazmaya değmez", "göndermeyi düşünmezdik") {
+		"haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok", "yazmaya hiç gerek yok", "göndermeyi bu ay hiç düşünmüyoruz", "gitmesini istemem", "duyurmamız doğru olmaz", "iletmek istemedik", "yazmaya değmez", "göndermeyi düşünmezdik",
+		"göndermeyi tercih etmiyoruz", "göndermemiz doğru değil", "göndermeyi uygun bulmadık", "göndermekten vazgeçtik", "iletmeyi istemezler", "indirim vermeyelim", "göndermeye lüzum yok", "gönderemeyeceğiz", "gönderemedik", "göndermeyi kabul etmeyeceğiz",
+		"bu mesajı göstermeyelim", "mesaj çıkmasın", "duyuru yapmayın", "duyuru yapmayınız", "mesaj istemiyoruz", "ulaşmayacağız", "mesaj çıkmayacak", "sunmayız", "ulaşmasınlar", "yollanmaz", "bildirme", "göndermeyi bu ay doğru bulmadık") {
 		want["Gold üyelere "+verb] = audience.NeedsDecision
 	}
 	// The same verbs, and they say that somebody does get it.
 	for _, verb := range append(strings.Fields("göndermeliyiz yazmalı gönderiyoruz yazacağız gönderilmeli"),
 		"göndermeyi planlıyoruz", "yazmaya karar verdik", "göndermek istiyoruz", "göndermemiz gerekiyor", "göndermeniz gerekiyor", "gönderilmesi gerekiyor", "gönderilmesini istiyoruz", "gönderilmesine karar verdik",
-		"göndermenin zamanı", "göndermeden önce bana sorun", "göndermeyi unutmayalım", "haber vermek istiyoruz", "haber verme zamanı", "iletme zamanı", "gönderme zamanı geldi", "göndermeni istiyorum", "göndermen gerekiyor", "göndermeyi Ramazan'da planlıyoruz", "atmaları gerekiyor") {
+		"göndermenin zamanı", "göndermeden önce bana sorun", "göndermeyi unutmayalım", "haber vermek istiyoruz", "haber verme zamanı", "iletme zamanı", "gönderme zamanı geldi", "göndermeni istiyorum", "göndermen gerekiyor", "gönderilmesinde fayda var", "gönderilmesinden önce metni gösterin", "göndermekten vazgeçmedik", "göndermeyi unutmadık", "göndermek istiyoruz, fiyatlar önemli değil", "göndermek istediğimiz mesajın metni henüz hazır değil",
+		"bu fırsatı kaçırmasın", "göndermek istediğimiz kaçırılmayacak bir fırsat var", "göndermek istediğimiz ve henüz denemediğimiz bir kampanya var", "göndermek lazım ama acil değil", "haber vermeyi unutmayalım", "yazalım geç kalmasınlar", "yazalım boşuna beklemesinler", "gönderimi ertelemiyoruz", "yazmayı ihmal etmeyelim", "yazalım çünkü bizi tanımıyorlar", "kargo ücreti alınmayacağını duyuralım", "göndermekte sakınca yok",
+		"göndermek istiyoruz çünkü mağazaya gelmiyorlar", "göndermeliyiz çünkü %20 indirim kaçmaz", "özel temsilci atamayı planlıyoruz", "bir hatırlatma yapalım", "hatırlatma yazalım", "göndermeyi Ramazan'da planlıyoruz", "atmaları gerekiyor") {
 		want["Gold üyelere "+verb] = audience.Ready
 	}
 	for _, time := range strings.Split("pazar,pazartesi,salı,çarşamba,perşembe,cuma,cumartesi,cumartesileri,ocak,şubat,mart,nisan,mayıs,haziran,temmuz,ağustos,eylül,ekim,kasım,aralık,"+
@@ -407,22 +419,23 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		"Elmas ve gold üyelere %10 indirim.":                  "Elmas",
 		"Samsun ya da İzmir'deki müşterilere %10 indirim":     "Samsun",
 		// Behind it, when it waits for somebody.
-		"Bursa'daki öğrencilere %10 indirim.":                "öğrencilere",
-		"30 yaş üstü kadınlara %10 indirim.":                 "kadınlara",
-		"Kayseri dışındaki öğrencilere %10 indirim.":         "öğrencilere",
-		"Bursalı öğrencilere %10 indirim.":                   "öğrencilere",
-		"İstanbullu kadınlara %10 indirim.":                  "kadınlara",
-		"ANKARALI EMEKLİLERE %10 indirim.":                   "EMEKLİLERE",
-		"Ankaralı emeklilere %10 indirim.":                   "emeklilere",
-		"Bursalı ve Ankaralı gençlere %10 indirim.":          "gençlere",
-		"Ankaralı olanlara %10 indirim.":                     "olanlara", // for nothing, but "annesi Ankaralı olanlara" is not
-		"25 yaş altı öğrencilere %10 indirim.":               "öğrencilere",
-		"30 yaşından büyük kadınlara %10 indirim.":           "kadınlara",
-		"30 yaşından küçük öğrencilere %10 indirim.":         "öğrencilere",
-		"30 yaş ve üzeri kadınlara %10 indirim.":             "kadınlara",
-		"Bursa'daki tüm öğrencilere %10 indirim.":            "öğrencilere",
-		"Son 30 günde alışveriş yapan annelere %10 indirim.": "annelere",
-		"Bursa'daki kadın gold üyelere %10 indirim.":         "kadın",
+		"Bursa'daki öğrencilere %10 indirim.":                                       "öğrencilere",
+		"30 yaş üstü kadınlara %10 indirim.":                                        "kadınlara",
+		"Kayseri dışındaki öğrencilere %10 indirim.":                                "öğrencilere",
+		"Son 30 günde sepetine ürün atmasına rağmen almayan kadınlara %10 indirim.": "kadınlara",
+		"Bursalı öğrencilere %10 indirim.":                                          "öğrencilere",
+		"İstanbullu kadınlara %10 indirim.":                                         "kadınlara",
+		"ANKARALI EMEKLİLERE %10 indirim.":                                          "EMEKLİLERE",
+		"Ankaralı emeklilere %10 indirim.":                                          "emeklilere",
+		"Bursalı ve Ankaralı gençlere %10 indirim.":                                 "gençlere",
+		"Ankaralı olanlara %10 indirim.":                                            "olanlara", // for nothing, but "annesi Ankaralı olanlara" is not
+		"25 yaş altı öğrencilere %10 indirim.":                                      "öğrencilere",
+		"30 yaşından büyük kadınlara %10 indirim.":                                  "kadınlara",
+		"30 yaşından küçük öğrencilere %10 indirim.":                                "öğrencilere",
+		"30 yaş ve üzeri kadınlara %10 indirim.":                                    "kadınlara",
+		"Bursa'daki tüm öğrencilere %10 indirim.":                                   "öğrencilere",
+		"Son 30 günde alışveriş yapan annelere %10 indirim.":                        "annelere",
+		"Bursa'daki kadın gold üyelere %10 indirim.":                                "kadın",
 		// By the lists of the words themselves.
 		"Gold üyelere ve Samsun'dakilere %10 indirim": "Samsun'dakilere",
 		"Bursa'daki özel müşterilere %10 indirim.":    "özel müşterilere",
@@ -461,7 +474,7 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 // The other lists here are by whoever wrote the rule. These are by others. The
 // second one is about verbs for sending, with and without a "no".
 func TestTheBriefsOfOthers(t *testing.T) {
-	for name, want := range map[string]int{"briefs.tsv": 300, "verbs.tsv": 72} {
+	for name, want := range map[string]int{"briefs.tsv": 300, "verbs.tsv": 204} {
 		file, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			t.Fatal(err)

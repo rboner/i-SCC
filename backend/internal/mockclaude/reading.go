@@ -22,6 +22,7 @@ type found struct {
 	note       string
 	conditions []segment.Condition // without an id
 	everyone   bool
+	unsent     bool // the group is named and gets nothing
 }
 
 // reading is a brief that the mock reads: what it found so far.
@@ -168,24 +169,9 @@ func (r *reading) turnedAround() {
 			}
 		}
 	}
-	for _, n := range r.places(unsentWords) {
-		if sends.MatchString(r.brief[n.from:n.to]) || aboutIt.MatchString(r.brief[n.from:]) {
-			continue
-		}
-		// Of two groups in front of the verb it is about the nearer one.
-		nearest := -1
-		for i, f := range r.all {
-			if f.to <= n.from && samePart.MatchString(r.brief[f.to:n.from]) && (nearest < 0 || f.to > r.all[nearest].to) {
-				nearest = i
-			}
-		}
-		if nearest >= 0 {
-			r.ask(nearest, "Mock bu olumsuz ifadeyi okuyamıyor.")
-			r.all[nearest].to = n.to
-		}
-	}
+	r.getsNothing()
 	for _, last := range slices.Clone(r.all) {
-		if !leavesOut.MatchString(r.brief[last.from:last.to]) {
+		if !last.unsent && !leavesOut.MatchString(r.brief[last.from:last.to]) {
 			continue
 		}
 		// A comma lists groups only when everybody else is named: "Gold üyeler,

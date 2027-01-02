@@ -111,9 +111,8 @@ var (
 	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                                               // "Samsun'dakilere"
 	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) (?:haricinde|hariç|dışında)`) // "çalışanlarımız hariç"
 	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
-	// "Göndermeyelim", "yollamayın", "gitmesin", and what can stand between it and
-	// the people: anything in the same part of a sentence.
-	unsentWords  = turkish(unsent)
+	// What can stand between a group and a verb about it: anything in the same part
+	// of a sentence.
 	samePart     = turkish(`^(?:[^,.;:!?\n]|\d[.,]\d)*$`)
 	sameSentence = turkish(`^(?:\s*|(?:[^.;:!?\n]|\d\.\d)*)$`)                       // also behind a comma
 	onlyPeople   = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
@@ -221,32 +220,10 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 // excluded is how a list of names says that it means everybody else.
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
-// unsent is a verb for sending with a "no" in it, "göndermeyelim", "gönderemiyoruz"
-// and the passive "gönderilmeyecek", together with a second one that has it and
-// stands in the same part of the sentence: "göndermek hiç istemiyoruz".
-//
-// sends are the forms that only look like that, since "-me" makes a noun as well:
-// "göndermeyi planlıyoruz", "göndermeliyiz". So is "yazma" with one of a few words
-// behind it. A form that stands in neither is asked about.
-//
-// Every form takes the rest of its word: a match that ends inside one counts for
-// nothing, and the "no" would pass.
-const (
-	toSend  = `(?:gönder|yolla|yaz|at|gi[td]|ilet|duyur|bildir|haber ver)(?:(?:ı|i|u|ü)[ln]|n)?`
-	no      = `(?:\p{L}{3,}m(?:(?:ı|i|u|ü)yor\p{L}*|[ae]z\p{L}*|[ae]y(?:[ae]c[ae]|(?:ı|i)z)\p{L}*)|istem[ae]\p{L}*|olmaz\p{L}*|gerek yok\p{L}*)`
-	unsent  = toSend + `(?:y?[ae])?m(?:[ae]\p{L}*|(?:ı|i|u|ü)yor\p{L}*)(?:[^\p{L}.,;:!?\n](?:[^.,;:!?\n]*[^\p{L}.,;:!?\n])?` + no + `)?`
-	asANoun = `k\p{L}*|l(?:ı|i)\p{L}*|l[ae]r\p{L}*|m(?:ı|i)z\p{L}*|n(?:(?:ı|i)\p{L}*)?|y(?:ı|i|[ae])|s(?:ı|i)(?:n(?:ı|i|[ae]))?`
-)
-
-var (
-	sends   = turkish(`^` + toSend + `m[ae](?:` + asANoun + `)$`)
-	aboutIt = turkish(`^` + toSend + `m[ae](?: (?:set|fırsat|kampanya|zaman)|d[ae]n önce)`)
-)
-
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
 	excepts             = turkish(excluded + `$`)
-	leavesOut           = turkish(`(?:` + excluded + `| dahil değil\p{L}*| ` + unsent + `)$`)
+	leavesOut           = turkish(`(?:` + excluded + `| dahil değil\p{L}*)$`)
 	cityWords, cityName = names(catalog.City, townEnding)
 	tierWords, tierName = names(catalog.LoyaltyTier, ending)
 )
