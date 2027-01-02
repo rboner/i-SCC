@@ -60,7 +60,8 @@ export function DraftCampaign({
   }, []);
   const onRuleTyped = useCallback((is: boolean) => onTyped('rule', is), [onTyped]);
   const onBriefTyped = useCallback((is: boolean) => onTyped('brief', is), [onTyped]);
-  const below = typed.rule === true || CHANNELS.some((c) => typed[c]);
+  const typedIn = CHANNELS.filter((c) => typed[c]);
+  const below = typed.rule === true || typedIn.length > 0;
   const unsaved = below || typed.brief === true;
 
   const change = async (what: () => Promise<unknown>) => {
@@ -120,7 +121,7 @@ export function DraftCampaign({
             catalog={catalog}
             busy={busy}
             typed={typed.rule === true}
-            typedIn={CHANNELS.filter((c) => typed[c])}
+            typedIn={typedIn}
             onTyped={onRuleTyped}
             onGivenUp={() => setError(undefined)}
             onChange={(what) => void change(what)}
@@ -132,7 +133,7 @@ export function DraftCampaign({
                   campaign={campaign}
                   channels={audience.channels}
                   waits={audience.criteria.some((p) => p.open)}
-                  locked={busy}
+                  typedIn={typedIn}
                   catalog={catalog}
                   onTyped={onTyped}
                   onChange={onChange}

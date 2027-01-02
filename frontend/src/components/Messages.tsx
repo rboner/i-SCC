@@ -4,6 +4,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useCallback, useRef, useState } from 'react';
 
+import { CHANNELS } from '../api';
 import type { Campaign, Catalog, Channel } from '../types/api';
 import { useWriting } from '../useWriting';
 import { Message } from './Message';
@@ -17,7 +18,7 @@ export function Messages({
   campaign,
   channels,
   waits,
-  locked,
+  typedIn,
   catalog,
   onTyped: tell,
   onChange,
@@ -26,8 +27,8 @@ export function Messages({
   channels: Channel[];
   /** A phrase of the brief waits for a decision, and a text for it. */
   waits: boolean;
-  /** The rule is being saved, and can come back without a channel. */
-  locked: boolean;
+  /** The channels whose text is typed and not saved. It stays also when its channel is taken out. */
+  typedIn: Channel[];
   catalog: Catalog | undefined;
   /** Says whether something is typed into a text and not saved. */
   onTyped: (channel: Channel, is: boolean) => void;
@@ -46,6 +47,8 @@ export function Messages({
     },
     [tell],
   );
+
+  const shown = CHANNELS.filter((c) => channels.includes(c) || typedIn.includes(c));
 
   const current = (channel: Channel) => campaign.texts[channel]?.current ?? null;
   const last = (channel: Channel) => campaign.texts[channel]?.last ?? null;
@@ -78,8 +81,8 @@ export function Messages({
           <Typography color="textSecondary">Önce karar bekleyen ifadeye karar verin.</Typography>
         )}
       </Stack>
-      <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: `repeat(${channels.length}, 1fr)` } }}>
-        {channels.map((channel) => (
+      <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: `repeat(${shown.length}, 1fr)` } }}>
+        {shown.map((channel) => (
           <Message
             key={channel}
             campaign={campaign.id}
@@ -89,7 +92,7 @@ export function Messages({
             draft={drafts[channel]}
             result={results[channel]}
             waits={waits}
-            locked={locked}
+            isGone={!channels.includes(channel)}
             catalog={catalog}
             onTyped={onTyped}
             onRewrite={() => ask([channel])}

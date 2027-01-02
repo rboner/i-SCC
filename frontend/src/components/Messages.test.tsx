@@ -90,7 +90,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
       campaign={campaign}
       channels={['sms']}
       waits={waits}
-      locked={false}
+      typedIn={[]}
       catalog={catalog}
       onTyped={onTyped}
       onChange={onChange}
@@ -105,7 +105,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
           campaign={next}
           channels={['sms']}
           waits={false}
-          locked={false}
+          typedIn={[]}
           catalog={catalog}
           onTyped={onTyped}
           onChange={onChange}
@@ -820,7 +820,7 @@ it('keeps the text of a person, and has the other ones written all the same', as
         campaign={{ ...withText(null), texts }}
         channels={['sms', 'email']}
         waits={false}
-        locked={false}
+        typedIn={[]}
         catalog={catalog}
         onTyped={onTyped}
         onChange={() => Promise.resolve()}
@@ -873,7 +873,7 @@ it('shows an e-mail with its subject while it is written, and saves another subj
       campaign={{ ...withText(null), texts }}
       channels={['email']}
       waits={false}
-      locked={false}
+      typedIn={[]}
       catalog={catalog}
       onTyped={onTyped}
       onChange={() => Promise.resolve()}
@@ -915,7 +915,7 @@ it('saves nothing when nothing was changed, and shows the subject with a name', 
       campaign={campaign}
       channels={['email']}
       waits={false}
-      locked={false}
+      typedIn={[]}
       catalog={catalog}
       onTyped={vi.fn()}
       onChange={() => Promise.resolve()}

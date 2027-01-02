@@ -22,7 +22,7 @@ export function Message({
   draft,
   result,
   waits,
-  locked,
+  isGone,
   catalog,
   onTyped,
   onRewrite,
@@ -35,8 +35,8 @@ export function Message({
   draft: Draft | undefined;
   result: Result | undefined;
   waits: boolean;
-  /** The rule is being saved, and can come back without a channel. */
-  locked: boolean;
+  /** The campaign no longer goes out by this channel, and something is typed into its text. */
+  isGone: boolean;
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
@@ -77,7 +77,7 @@ export function Message({
         <Typography variant="body2" color="textSecondary">
           {!generating && shown && (shown.origin === 'human' ? 'sizin metniniz' : 'model yazdı')}
         </Typography>
-        {current && !generating && (
+        {current && !generating && !isGone && (
           <Button size="small" disabled={waits} onClick={onRewrite} sx={{ ml: 'auto' }}>
             Yeniden yazdır
           </Button>
@@ -93,14 +93,20 @@ export function Message({
               Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
             </Typography>
           )}
-          {held && (
+          {isGone && (
+            <Alert severity="warning" sx={{ mb: 1.5 }}>
+              Kampanya artık bu kanaldan gönderilmiyor. Yazdığınız burada duruyor. Kaydetmek için kanalı yeniden
+              ekleyin.
+            </Alert>
+          )}
+          {held && !isGone && (
             <Alert severity="info" sx={{ mb: 1.5 }}>
               {next
                 ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
                 : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
             </Alert>
           )}
-          {current?.stale && !failed && !held && (
+          {current?.stale && !failed && !held && !isGone && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Bu metin başka bir kitle ya da teklif için yazıldı.
             </Alert>
@@ -118,7 +124,7 @@ export function Message({
             channel={channel}
             text={shown ?? EMPTY}
             catalog={catalog}
-            locked={locked}
+            isGone={isGone}
             onTyped={onEdited}
             outdated={outdated}
             onGivenUp={giveUp}

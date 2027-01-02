@@ -18,7 +18,7 @@ export function Editor({
   text,
   focus,
   catalog,
-  locked,
+  isGone,
   outdated,
   onTyped,
   onEdit,
@@ -32,8 +32,8 @@ export function Editor({
   /** Takes the keyboard when it appears, if nobody has it. */
   focus: boolean;
   catalog: Catalog | undefined;
-  /** The rule is being saved, and can come back without this channel. What is typed until then would be gone. */
-  locked: boolean;
+  /** The campaign no longer goes out by this channel. The server takes no text for it. */
+  isGone: boolean;
   /** The campaign has another text by now. This one can take its place as it is, or be given up. */
   outdated: boolean;
   onTyped: (channel: Channel, is: boolean) => void;
@@ -72,7 +72,7 @@ export function Editor({
 
   // Until the new version is here: it takes the place of this form, and what
   // is typed in the meantime would be gone.
-  const slotProps = { htmlInput: { readOnly: saving || locked } };
+  const slotProps = { htmlInput: { readOnly: saving } };
 
   return (
     <form
@@ -131,7 +131,7 @@ export function Editor({
             >
               Vazgeç
             </Button>
-            <Button type="submit" variant="outlined" size="small" disabled={saving}>
+            <Button type="submit" variant="outlined" size="small" disabled={saving || isGone}>
               Metni kaydet
             </Button>
           </Stack>

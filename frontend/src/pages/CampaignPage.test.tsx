@@ -487,27 +487,73 @@ describe('the audience', () => {
     expect(await screen.findByText('12 müşteri. Hiçbirine mesaj gidemez.')).toBeInTheDocument();
   });
 
-  it('that is on its way takes no letters in a text, whose channel can be gone after it', async () => {
+  describe('that takes a channel out', () => {
     const mail: Text = { ...text, channel: 'email', subject: 'Yeni sezon', body: 'Bir e-posta' };
-    campaign.audience = { ...audience, criteria: [], channels: ['sms', 'email'] };
-    campaign.texts.email = { current: mail, last: null };
-    let answer: (response: Response) => void = () => undefined;
-    const slow = new Promise<Response>((done) => (answer = done));
-    const others = fetch;
-    vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
-      path.endsWith('/segment') ? slow : others(path, init),
-    );
-    open();
-    await userEvent.click(await screen.findByRole('checkbox', { name: 'E-posta' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'E-posta metni' }), '!');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Konu' }), '!');
-    expect(screen.getByRole('textbox', { name: 'E-posta metni' })).toHaveValue('Bir e-posta');
-    expect(screen.getByRole('textbox', { name: 'Konu' })).toHaveValue('Yeni sezon');
-    answer(Response.json({ error: 'x', code: 'invalid' }, { status: 422 }));
-    expect(await screen.findByText(/kabul etmedi/)).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('textbox', { name: 'E-posta metni' }), '!');
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'E-posta metni' })).toHaveValue('Bir e-posta!'));
+    const box = () => screen.getByRole('textbox', { name: 'E-posta metni' });
+    const part = () => within(screen.getByRole('region', { name: 'E-posta' }));
+    beforeEach(() => {
+      campaign.audience = { ...audience, criteria: [], channels: ['sms', 'email'] };
+      campaign.texts.email = { current: mail, last: null };
+    });
+    const without = () => {
+      campaign = { ...campaign, version: 8, audience: { ...audience, criteria: [], channels: ['sms'] } };
+      return Response.json({ version: 8 });
+    };
+
+    it('leaves what was typed into its text while it was saved, until it is given up', async () => {
+      let answer: (response: Response) => void = () => undefined;
+      const slow = new Promise<Response>((done) => (answer = done));
+      const others = fetch;
+      vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+        path.endsWith('/segment') ? slow : others(path, init),
+      );
+      open();
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'E-posta' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+      await userEvent.type(box(), '!');
+      answer(without());
+      expect(await part().findByText(/Kampanya artık bu kanaldan gönderilmiyor/)).toBeInTheDocument();
+      expect(box()).toHaveValue('Bir e-posta!');
+      // The server takes no text for it, and Claude writes none.
+      expect(part().getByRole('button', { name: 'Metni kaydet' })).toBeDisabled();
+      expect(part().queryByRole('button', { name: 'Yeniden yazdır' })).not.toBeInTheDocument();
+      await userEvent.type(part().getByRole('textbox', { name: 'Konu' }), '{Enter}');
+      expect(times('PUT /api/campaigns/1/content/email')).toBe(0);
+      expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+      await userEvent.click(part().getByRole('button', { name: 'Vazgeç' }));
+      expect(screen.queryByRole('region', { name: 'E-posta' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled();
+    });
+
+    it('leaves what was typed also when the other tab did it, and it can be saved when the channel is back', async () => {
+      answers['PUT /api/campaigns/1/content/sms'] = () => {
+        without();
+        campaign.texts = { sms: campaign.texts.sms };
+        return Response.json({ version: 4 });
+      };
+      open();
+      await userEvent.type(await screen.findByRole('textbox', { name: 'E-posta metni' }), '!');
+      await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+      const sms = within(screen.getByRole('region', { name: 'SMS' }));
+      await userEvent.click(sms.getByRole('button', { name: 'Metni kaydet' }));
+      expect(await part().findByText(/Kampanya artık bu kanaldan gönderilmiyor/)).toBeInTheDocument();
+      expect(box()).toHaveValue('Bir e-posta!');
+      // One reason is enough, and it is this one.
+      expect(part().getAllByRole('alert')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /metinleri yazdır/i })).not.toBeInTheDocument();
+      // It does not hold up another change of the rule.
+      await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+      expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled();
+      answers['PUT /api/campaigns/1/segment'] = () => {
+        campaign = { ...campaign, version: 9, audience: { ...audience, criteria: [], channels: ['sms', 'email'] } };
+        return Response.json({ version: 9 });
+      };
+      await userEvent.click(screen.getByRole('checkbox', { name: 'E-posta' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+      await waitFor(() => expect(part().getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+      expect(part().queryByText(/Kampanya artık bu kanaldan/)).not.toBeInTheDocument();
+      expect(box()).toHaveValue('Bir e-posta!');
+    });
   });
 
   it('that the server refuses says why until somebody has read it', async () => {
