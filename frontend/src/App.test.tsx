@@ -118,6 +118,7 @@ it('takes no letters while a campaign begins, which would not be in it', async (
   await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
   await userEvent.type(box, ' ek');
   expect(box).toHaveValue('Herkese');
+  expect(screen.getByRole('button', { name: 'Terk edilen sepet' })).toHaveAttribute('aria-disabled', 'true');
   answer(Response.json({ error: 'x', code: 'not_ready' }, { status: 503 }));
   expect(await screen.findByText(/Sunucu henüz hazır değil/)).toBeInTheDocument();
   await userEvent.type(box, ' ek');
