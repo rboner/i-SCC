@@ -57,6 +57,7 @@ const text: Text = {
   parts: 1,
 };
 const reach: Reach = {
+  version: 7,
   matched: 12,
   everyone: false,
   channels: { sms: { matched: 12, no_address: 1, no_consent: 2, duplicate: 0, sending: 9 } },
@@ -97,7 +98,7 @@ beforeEach(() => {
   answers = {
     'GET /api/campaigns/1': () => Response.json(campaign),
     'GET /api/catalog': () => Response.json(catalog),
-    'GET /api/campaigns/1/reach': () => Response.json(reach),
+    'GET /api/campaigns/1/reach': () => counted(),
     'POST /api/campaigns/1/review': () => Response.json(review, { status: 201 }),
   };
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
@@ -116,6 +117,8 @@ const open = (state: unknown = null) =>
       </MemoryRouter>
     </StrictMode>,
   );
+/** The numbers of the rule as it is. */
+const counted = (rest: Partial<Reach> = {}) => Response.json({ ...reach, version: campaign.version ?? 0, ...rest });
 const times = (call: string) => asked.filter((a) => a.call === call).length;
 const bodyOf = (call: string) => asked.findLast((a) => a.call === call)?.body;
 
@@ -392,6 +395,28 @@ describe('the audience', () => {
     expect(screen.queryByText(/Önce E-posta metnindeki değişikliği/)).not.toBeInTheDocument();
   });
 
+  it('that another tab saves while the people are counted comes with its numbers, and they stand under no other', async () => {
+    answers['GET /api/campaigns/1/reach'] = () => {
+      campaign = {
+        ...campaign,
+        version: 8,
+        audience: { ...audience, criteria: [], offer: { ...audience.offer, code: 'ANKARA30' } },
+      };
+      delete answers['GET /api/campaigns/1'];
+      return counted({ matched: 400 });
+    };
+    open();
+    expect(await screen.findByRole('textbox', { name: 'Kod' })).toHaveValue('BURSA20');
+    // It is asked for again at once, and not there yet.
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    expect(screen.queryByText(/400 müşteri/)).not.toBeInTheDocument();
+    answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Kod' })).toHaveValue('ANKARA30'), {
+      timeout: 4000,
+    });
+    expect(await screen.findByText('400 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
+  });
+
   it('whose numbers cannot be loaded says so', async () => {
     delete answers['GET /api/campaigns/1/reach'];
     open();
@@ -401,7 +426,7 @@ describe('the audience', () => {
 
   it('that nobody can be reached by says so', async () => {
     const sms = { matched: 12, no_address: 4, no_consent: 8, duplicate: 0, sending: 0 };
-    answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, channels: { sms } });
+    answers['GET /api/campaigns/1/reach'] = () => counted({ channels: { sms } });
     open();
     expect(await screen.findByText('12 müşteri. Hiçbirine mesaj gidemez.')).toBeInTheDocument();
   });
@@ -708,7 +733,7 @@ describe('the approval', () => {
   });
 
   it('of a rule that leaves nobody out needs it too', async () => {
-    answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, everyone: true });
+    answers['GET /api/campaigns/1/reach'] = () => counted({ everyone: true });
     open();
     const word = await screen.findByRole('checkbox', { name: /Kitle bütün müşteriler/ });
     expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
@@ -720,7 +745,7 @@ describe('the approval', () => {
 
   it('of a rule that leaves nobody out any more asks for the word after the refusal', async () => {
     answers['POST /api/campaigns/1/review'] = () => {
-      answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, everyone: true });
+      answers['GET /api/campaigns/1/reach'] = () => counted({ everyone: true });
       return Response.json({ error: 'x', code: 'everyone' }, { status: 409 });
     };
     open();
@@ -733,8 +758,7 @@ describe('the approval', () => {
 
   it('of everybody is meant for one audience, and asked for again when another one is everybody too', async () => {
     const everybody = (is: boolean) => {
-      answers['GET /api/campaigns/1/reach'] = () =>
-        Response.json(is ? { ...reach, matched: 400, everyone: true } : reach);
+      answers['GET /api/campaigns/1/reach'] = () => counted(is ? { matched: 400, everyone: true } : {});
     };
     let everyone = true;
     answers['PUT /api/campaigns/1/segment'] = () => {
@@ -867,7 +891,7 @@ describe('the approval', () => {
 
   it('that is refused because the rule is another one by now shows that rule', async () => {
     answers['POST /api/campaigns/1/review'] = () => {
-      answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, matched: 400, everyone: true });
+      answers['GET /api/campaigns/1/reach'] = () => counted({ matched: 400, everyone: true });
       const all: Audience = { ...audience, criteria: [], rule: 'Bütün müşteriler.', segment: { scope: 'everyone' } };
       campaign = { ...campaign, version: 8, rule: all.rule, audience: all };
       return Response.json({ error: 'x', code: 'everyone' }, { status: 422 });
@@ -893,7 +917,7 @@ describe('the approval', () => {
     const button = screen.getByRole('button', { name: 'Önizle ve onayla' });
     await waitFor(() => expect(button).toBeEnabled());
     answers['POST /api/campaigns/1/review'] = () => {
-      answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, matched: 400, everyone: true });
+      answers['GET /api/campaigns/1/reach'] = () => counted({ matched: 400, everyone: true });
       const all: Audience = { ...audience, criteria: [], rule: 'Bütün müşteriler.', segment: { scope: 'everyone' } };
       campaign = { ...campaign, version: 9, rule: all.rule, audience: all };
       return Response.json({ error: 'x', code: 'everyone' }, { status: 422 });
