@@ -115,6 +115,8 @@ export interface Counts {
 }
 
 export interface Reach {
+  /** The version of the audience that was counted. */
+  version: number;
   matched: number;
   /** How many customers there are. */
   customers: number;
