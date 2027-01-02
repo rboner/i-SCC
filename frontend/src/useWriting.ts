@@ -6,18 +6,21 @@ import type { Draft, Result } from './types/page';
 
 /**
  * Whether the campaign, as it is loaded now, says more about a text than the
- * call did: the audience is another one, the server is writing the text, a call
- * that lost its connection has become a text after all, or there is a good text
- * where this one got none.
+ * call did: the audience is another one, the server is writing the text, or
+ * there is a newer text than the one the call ended with. A call that ended
+ * without one gives way to a good text. Where a connection was lost any newer
+ * text is what became of it; the reason of another error says more than that.
  */
 function over({ written, error, before, audience }: Result, campaign: Campaign, channel: Channel): boolean {
   if (campaign.texts[channel]?.last?.status === 'generating') return true;
   // That a text came too late for a change is said after the change.
-  if (audience !== campaign.version) return !(written?.outcome === 'ready' && !written.current);
+  const late = written?.outcome === 'ready' && !written.current;
+  if (audience !== campaign.version) return !late;
   const newest = newestOf(campaign, channel);
-  const lost = error !== undefined && !(error instanceof ApiError && error.code !== 'cut_off');
-  const good = written !== undefined && written.outcome !== 'ready' && newest?.status === 'ready';
-  return (lost || good) && (newest?.version ?? 0) > before;
+  if (!newest || late) return false;
+  if (written) return newest.version > written.version;
+  const lost = !(error instanceof ApiError && error.code !== 'cut_off');
+  return newest.version > before && (lost || newest.status === 'ready');
 }
 
 /** The newest text of a channel. The API names it as the last one only when it is not the current one. */

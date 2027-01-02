@@ -21,8 +21,10 @@ export function Editor({
   catalog,
   outdated,
   onTyped,
+  onEdit,
   onGivenUp,
   onSaved,
+  onApproved,
 }: {
   campaign: number;
   channel: Channel;
@@ -33,10 +35,14 @@ export function Editor({
   /** The campaign has another text by now, which takes the place of this one when it is given up. */
   outdated: boolean;
   onTyped: (channel: Channel, is: boolean) => void;
+  /** A letter was typed or taken back. */
+  onEdit: () => void;
   /** What was typed is thrown away. */
   onGivenUp: () => void;
   /** Loads the new version, and is over when it is here. */
-  onSaved: () => Promise<void>;
+  onSaved: (version: number) => Promise<void>;
+  /** The campaign was approved before. There is nothing left to correct here, and the page has to show that. */
+  onApproved: () => Promise<void>;
 }) {
   const [subject, setSubject] = useState(text.subject);
   const [body, setBody] = useState(text.body);
@@ -52,12 +58,11 @@ export function Editor({
     setSaving(true);
     setError(undefined);
     try {
-      await api.setText(campaign, channel, subject, body);
-      await onSaved();
+      const { version } = await api.setText(campaign, channel, subject, body);
+      await onSaved(version);
     } catch (e) {
       setError(e);
-      // There is nothing left to correct here, and the page has to show that.
-      if (isApproved(e)) await onSaved();
+      if (isApproved(e)) await onApproved();
     }
     setSaving(false);
   };
@@ -79,7 +84,10 @@ export function Editor({
         <TextField
           label="Konu"
           value={subject}
-          onChange={(e) => setSubject(e.target.value)}
+          onChange={(e) => {
+            setSubject(e.target.value);
+            onEdit();
+          }}
           fullWidth
           size="small"
           slotProps={slotProps}
@@ -89,7 +97,10 @@ export function Editor({
       <TextField
         label={channel === 'sms' ? 'SMS metni' : 'E-posta metni'}
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => {
+          setBody(e.target.value);
+          onEdit();
+        }}
         fullWidth
         multiline
         minRows={4}
