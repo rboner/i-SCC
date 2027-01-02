@@ -124,9 +124,9 @@ func (b *builder) attribute(c Condition) (string, error) {
 }
 
 func (b *builder) number(c Condition) (string, error) {
-	comparison := " >= "
-	if c.Operator == AtMost {
-		comparison = " <= "
+	comparison := comparisons[c.Operator]
+	if comparison == "" {
+		return "", fmt.Errorf("condition %s: no SQL for the operator %q", c.ID, c.Operator)
 	}
 	switch c.Field {
 	case Age:

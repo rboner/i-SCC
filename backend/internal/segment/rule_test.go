@@ -149,6 +149,7 @@ func TestCheckRefuses(t *testing.T) {
 		{"an attribute with a window", filtered(All, Condition{ID: "c1", Type: Attribute, Field: "city", Operator: In, Values: []string{"İstanbul"}, WithinDays: days(30)}), Invalid, "c1"},
 
 		{"a number that is no number", filtered(All, Condition{ID: "c1", Type: Number, Field: "city", Operator: AtLeast, Value: number(1)}), Invalid, "c1"},
+		{"a number compared in a way there is none", filtered(All, Condition{ID: "c1", Type: Number, Field: Age, Operator: "above", Value: number(1)}), Invalid, "c1"},
 		{"a number without a value", filtered(All, Condition{ID: "c1", Type: Number, Field: Age, Operator: AtLeast}), Invalid, "c1"},
 		{"a number below zero", filtered(All, Condition{ID: "c1", Type: Number, Field: LifetimeSpend, Operator: AtMost, Value: number(-1)}), Invalid, "c1"},
 		{"an age nobody has", filtered(All, Condition{ID: "c1", Type: Number, Field: Age, Operator: AtLeast, Value: number(MaxAge + 1)}), Invalid, "c1"},
@@ -312,6 +313,32 @@ func TestSentence(t *testing.T) {
 
 	if got := Sentence(Segment{Scope: Everyone}, noon(t)); got != "Bütün müşteriler." {
 		t.Errorf("the sentence for everyone is %q", got)
+	}
+}
+
+// The marketer reads whether the number itself counts.
+func TestTheSentenceOfABoundThatIsLeftOut(t *testing.T) {
+	for want, c := range map[string]Condition{
+		"40 yaşından büyük olanlar (40 dahil değil)":                           {Field: Age, Operator: MoreThan, Value: number(40)},
+		"18 yaşından küçük olanlar (18 dahil değil)":                           {Field: Age, Operator: LessThan, Value: number(18)},
+		"toplam harcaması 10.000 TL'den fazla olanlar (10.000 TL dahil değil)": {Field: LifetimeSpend, Operator: MoreThan, Value: number(10000)},
+		"toplam harcaması 500 TL'den az olanlar (500 TL dahil değil)":          {Field: LifetimeSpend, Operator: LessThan, Value: number(500)},
+	} {
+		c.ID, c.Type = "c1", Number
+		if _, problems := Check(filtered(All, c)); len(problems) != 0 {
+			t.Errorf("%s: %v", want, problems)
+		}
+		if got := ConditionSentence(c, noon(t)); got != want {
+			t.Errorf("the sentence is %q, want %q", got, want)
+		}
+	}
+}
+
+// A stored answer of the model belongs to the check that let it through, which is
+// known by its source. What the check accepts has to be in that file.
+func TestTheSourceOfTheCheckHasItsOperators(t *testing.T) {
+	if !strings.Contains(CheckSource, "comparisons = ") {
+		t.Error("the operators that Check accepts are not in CheckSource")
 	}
 }
 

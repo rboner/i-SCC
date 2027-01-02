@@ -75,6 +75,6 @@ Once the prompt is frozen, `make eval APART=../held-out` measures them with the 
 - The sets are small. The report says for each table which rate of mistakes its result does not rule out.
 - A run that ends early is no result. Its report names the briefs that were not read three times, with what was seen of them, and leaves them out of the sums.
 - The briefs were chosen and are no sample of real ones, and they come from the same hands as the prompt.
-- The customers tell mistakes of one step apart, 136 of them. Bigger or stranger ones may go unseen.
+- The customers tell mistakes of one step apart, 139 of them. Bigger or stranger ones may go unseen.
 - The code cannot see whether a text sounds right.
 - No brief that can be answered asks for "any", for everyone, for "more than N", for a window in weeks or months, for a condition without a window, for a language or for something that was only put into the cart. How the model does with those is not measured.

@@ -48,6 +48,8 @@ const (
 	NotIn       = "not_in"       // attribute
 	AtLeast     = "at_least"     // number, bound included
 	AtMost      = "at_most"      // number, bound included
+	MoreThan    = "more_than"    // number, bound left out
+	LessThan    = "less_than"    // number, bound left out
 	Happened    = "happened"     // event
 	NotHappened = "not_happened" // event
 )
@@ -104,7 +106,8 @@ type Condition struct {
 	// Field: for an attribute city, language or loyalty_tier; for a number
 	// age or lifetime_spend_try.
 	Field string `json:"field,omitempty"`
-	// Operator: in or not_in, at_least or at_most, happened or not_happened.
+	// Operator: in or not_in, at_least, at_most, more_than or less_than,
+	// happened or not_happened.
 	Operator string `json:"operator,omitempty"`
 	// Values of an attribute condition, from the catalogue.
 	Values []string `json:"values,omitempty"`
@@ -265,6 +268,10 @@ func checkAttribute(c Condition, bad report) Condition {
 	return c
 }
 
+// comparisons are the operators of a number in SQL. "More than 10,000 lira" is
+// not "at least 10,001": somebody has spent 10,000.50.
+var comparisons = map[string]string{AtLeast: " >= ", AtMost: " <= ", MoreThan: " > ", LessThan: " < "}
+
 func checkNumber(c Condition, bad report) Condition {
 	unused := c.unused(bad)
 	unused("values", len(c.Values) != 0)
@@ -272,8 +279,8 @@ func checkNumber(c Condition, bad report) Condition {
 	unused("within_days", c.WithinDays != nil || c.WindowAssumed)
 	unused("min_count", c.MinCount != nil)
 	unused("category", c.Category != "")
-	if c.Operator != AtLeast && c.Operator != AtMost {
-		bad(c.ID, Invalid, "a number takes at_least or at_most, not %q", c.Operator)
+	if comparisons[c.Operator] == "" {
+		bad(c.ID, Invalid, "a number takes at_least, at_most, more_than or less_than, not %q", c.Operator)
 	}
 	switch {
 	case c.Field != Age && c.Field != LifetimeSpend:

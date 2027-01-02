@@ -102,16 +102,21 @@ func aboutNobody(r Reading, brief string) string {
 // phrases.
 func aboutNumbers(r Reading, c segment.Condition) []Warning {
 	var out []Warning
-	said := map[int64]bool{}
-	for _, p := range r.Phrases {
-		if p.Role == RoleAudience && slices.Contains(p.ConditionIDs, c.ID) {
-			for n := range numbers(p.Text) {
-				said[n] = true
+	inWords := func(n int64) bool {
+		return slices.ContainsFunc(r.Phrases, func(p Phrase) bool {
+			if p.Role != RoleAudience || !slices.Contains(p.ConditionIDs, c.ID) {
+				return false
 			}
-		}
+			// "Older than 40" is "at least 41", and it is not "more than 41".
+			if c.Field == segment.LifetimeSpend || c.Operator == segment.MoreThan || c.Operator == segment.LessThan {
+				said, _ := numbers(p.Text)
+				return said[n]
+			}
+			return wholeNumbers(p.Text)[n]
+		})
 	}
 	assumed := func(what string, n int64) {
-		if !said[n] {
+		if !inWords(n) {
 			out = append(out, Warning{Kind: AssumedNumber, ConditionID: c.ID, Value: fmt.Sprint(n),
 				Text: fmt.Sprintf("Sistem varsaydı, bağlı ifadede yok: %s %d", what, n)})
 		}

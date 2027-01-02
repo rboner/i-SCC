@@ -60,6 +60,9 @@ const (
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
 	who    = `(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`
+	are    = `(?: ol(?:an|mayan)\p{L}*)?` + who
+	amount = `([\d.]+(?:,\d+)?) TL`
+	spend  = `harca(\p{L}+)` + who
 	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
@@ -67,10 +70,15 @@ var (
 	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*((?: \p{L}+){0,3}?) (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
 	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
 	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
-	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
-	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)? altı\p{L}*` + who)
-	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*(?: olan\p{L}*)?` + who)
-	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca(\p{L}+)` + who)
+	notThem       = regexp.MustCompile(`(?i) olmayan`)
+	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?: ve)? (?:üstü|üzeri)\p{L}*` + are)
+	ageAbove      = regexp.MustCompile(`(?i)(\d+) yaş(?:ından büyük\p{L}*|ın (?:üst|üzer)\p{L}+)` + are)
+	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:(?:ın)? altı\p{L}*|ından küçük\p{L}*)` + are)
+	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*` + are)
+	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ` + amount + ` ` + spend)
+	spendAbove    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla ` + spend)
+	spendBelow    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den az ` + spend)
+	spendBetween  = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spend)
 	spent         = regexp.MustCompile(`(?i)^(?:yan|m[ıi]ş)`)         // how "harca" says that it happened
 	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how another verb says so
 	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
@@ -79,7 +87,7 @@ var (
 	// about what is in the cart.
 	noCart        = regexp.MustCompile(`(?i) (?:h[iıİI]ç(?:b[iıİI]r(?: ?[sş]ey| ürün))?|h[iıİI]çb[iıİI]r$|\p{L}+m[ae](?:y[ae]n|m[ıi]ş)\p{L}*)(?: |$)`)
 	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
-	offerWords    = regexp.MustCompile(`(?i)((?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
+	offerWords    = regexp.MustCompile(`(?i)((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
 	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)

@@ -118,15 +118,14 @@ func (r *reading) audience() {
 	}))
 	r.add(cityWords, listed(catalog.City, cityName))
 	r.add(tierWords, listed(catalog.LoyaltyTier, tierName))
-	r.add(ageUnder, number(segment.Age, segment.AtMost, 0))
-	r.add(ageBelow, number(segment.Age, segment.AtMost, -1))
-	r.add(ageOver, number(segment.Age, segment.AtLeast, 0))
-	r.add(spendWords, func(m []string) (found, bool) {
-		if !spent.MatchString(m[2]) {
-			return unclear("Mock bu fiili tanımıyor.") // "harcamayan"
-		}
-		return number(segment.LifetimeSpend, segment.AtLeast, 0)(m)
-	})
+	r.add(ageUnder, number(segment.Age, segment.AtMost))
+	r.add(ageBelow, number(segment.Age, segment.LessThan))
+	r.add(ageOver, number(segment.Age, segment.AtLeast))
+	r.add(ageAbove, number(segment.Age, segment.MoreThan))
+	r.add(spendBetween, spending(segment.MoreThan, segment.LessThan))
+	r.add(spendWords, spending(segment.AtLeast))
+	r.add(spendAbove, spending(segment.MoreThan))
+	r.add(spendBelow, spending(segment.LessThan))
 	r.add(everyoneWords, func([]string) (found, bool) { return found{role: "audience", everyone: true}, true })
 }
 
@@ -198,13 +197,35 @@ func listed(field string, name *regexp.Regexp) meaning {
 	}
 }
 
-// number is a bound. moved is what has to be added when the words leave the
-// number itself out.
-func number(field, operator string, moved int64) meaning {
+// number is a bound, or two of them, each with its number as the brief has it.
+// "Olmayan" behind it turns it around, and an amount with kuruş is no whole
+// number: the mock knows neither, and asks.
+func number(field string, operators ...string) meaning {
 	return func(m []string) (found, bool) {
-		n, err := strconv.ParseInt(strings.ReplaceAll(m[1], ".", ""), 10, 64)
-		n += moved
-		return found{role: "audience", conditions: []segment.Condition{{Type: segment.Number, Field: field, Operator: operator, Value: &n}}}, err == nil
+		if notThem.MatchString(m[0]) {
+			return found{}, false
+		}
+		f := found{role: "audience"}
+		for i, operator := range operators {
+			n, err := strconv.ParseInt(strings.ReplaceAll(m[i+1], ".", ""), 10, 64)
+			if err != nil {
+				return found{}, false
+			}
+			f.conditions = append(f.conditions, segment.Condition{Type: segment.Number, Field: field, Operator: operator, Value: &n})
+		}
+		return f, true
+	}
+}
+
+// spending is a bound on what a customer spent. A verb that does not say that
+// they did may say the opposite: "harcamayan".
+func spending(operators ...string) meaning {
+	bound := number(segment.LifetimeSpend, operators...)
+	return func(m []string) (found, bool) {
+		if !spent.MatchString(m[len(m)-1]) {
+			return unclear("Mock bu fiili tanımıyor.")
+		}
+		return bound(m)
 	}
 }
 

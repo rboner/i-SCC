@@ -82,7 +82,7 @@ func TestEval(t *testing.T) {
 		t.Error("the sheet for a person is not one")
 	}
 	var whole evalrun.Report
-	if err := json.Unmarshal([]byte(read("report.json")), &whole); err != nil || len(whole.Cases) != 14 || whole.Neighbours != 136 {
+	if err := json.Unmarshal([]byte(read("report.json")), &whole); err != nil || len(whole.Cases) != 14 || whole.Neighbours != 139 {
 		t.Errorf("the report for the next run: %d cases, %d neighbours, %v", len(whole.Cases), whole.Neighbours, err)
 	}
 	lines := 0
@@ -188,7 +188,7 @@ func TestAPaidRunKnowsThatItIsOne(t *testing.T) {
 // The cases can be checked without anything to ask and without a folder.
 func TestEvalCases(t *testing.T) {
 	var out strings.Builder
-	if err := run(context.Background(), []string{"eval-cases"}, env(map[string]string{"DATABASE_URL": testdb.New(t)}), &out); err != nil || !strings.Contains(out.String(), "14 briefs and 0 that were kept apart are in order, with 136 neighbours") {
+	if err := run(context.Background(), []string{"eval-cases"}, env(map[string]string{"DATABASE_URL": testdb.New(t)}), &out); err != nil || !strings.Contains(out.String(), "14 briefs and 0 that were kept apart are in order, with 139 neighbours") {
 		t.Errorf("%v\n%s", err, out.String())
 	}
 }

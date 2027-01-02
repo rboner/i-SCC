@@ -126,8 +126,8 @@ func TestTheCasesAreInOrder(t *testing.T) {
 	}
 	// The exact number, which the README names too: with a limit below it, a
 	// kind of step could be lost and nobody would know.
-	if checked.Neighbours != 136 || checked.Same != 0 {
-		t.Errorf("%d neighbours were made and %d mean the same, want 136 and none: a step was lost or added", checked.Neighbours, checked.Same)
+	if checked.Neighbours != 139 || checked.Same != 0 {
+		t.Errorf("%d neighbours were made and %d mean the same, want 139 and none: a step was lost or added", checked.Neighbours, checked.Same)
 	}
 
 	// The customers that are there for something: the ones a brief means,
@@ -155,6 +155,20 @@ func TestTheCasesAreInOrder(t *testing.T) {
 		seen[c.ID] = true
 		if !needed[c.ID] {
 			t.Errorf("customer %d (%s) tells nothing apart that the others do not", c.ID, c.Why)
+		}
+	}
+}
+
+// No brief of the repository has a bound that is left out. One that is kept
+// apart may, and its neighbours must not get lost without a word.
+func TestTheStepsOfABoundThatIsLeftOut(t *testing.T) {
+	value := int64(10000)
+	for _, operator := range []string{segment.MoreThan, segment.LessThan} {
+		c := segment.Condition{ID: "c1", Type: segment.Number, Field: segment.LifetimeSpend, Operator: operator, Value: &value}
+		s := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{c}}}
+		// The three other operators, and the value moved by one both ways.
+		if got := neighbours(s); len(got) != 5 {
+			t.Errorf("%s has %d neighbours, want 5: %+v", operator, len(got), got)
 		}
 	}
 }

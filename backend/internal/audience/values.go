@@ -545,18 +545,20 @@ var (
 // "10.000", "üç", "on beş", and a week, a month or a year in days. A number
 // with a percent sign is part of an offer and does not count.
 //
-// "fazla", "büyük", "az", "küçük" and "altında" move a bound by one, so the
-// numbers next to theirs count too. "En az" and "en fazla" do not: they
-// include their bound.
-func numbers(phrase string) map[int64]bool {
+// moved says that a word such as "fazla", "büyük", "az", "küçük" or "altında"
+// leaves a bound out. "En az" and "en fazla" do not: they include theirs.
+func numbers(phrase string) (said map[int64]bool, moved bool) {
 	text := take(tidy(phrase), percents, func(int, string, string) {})
 	// Digits first, as words of their own, so that "10.000" stays one.
 	text = anyNumber.ReplaceAllStringFunc(text, func(found string) string {
 		m := anyNumber.FindStringSubmatch(found)
-		return " " + amount(m[1], "") + " "
+		n := amount(m[1], m[2])
+		if strings.Contains(n, ".") {
+			return " buçuk " // "1.500,75" says neither 1500 nor 1501, and "1,5 ay" no month
+		}
+		return " " + n + " "
 	})
-	said := map[int64]bool{}
-	moved := false
+	said = map[int64]bool{}
 	var last int64 // the number right before the current word, 0 for none
 	lastWasTens := false
 	before := ""
@@ -590,7 +592,7 @@ func numbers(phrase string) map[int64]bool {
 			before = w
 			continue
 		}
-		if days, ok := span(w); ok {
+		if days, ok := span(w); ok && before != plain("buçuk") {
 			if last == 0 {
 				last = 1 // "son ayda" is one month
 			}
@@ -602,6 +604,15 @@ func numbers(phrase string) map[int64]bool {
 		last, lastWasTens = 0, false
 		before = w
 	}
+	return said, moved
+}
+
+// wholeNumbers returns the numbers of a phrase for something that is counted in
+// whole ones, a year of age or a purchase. There "more than 3" can be written
+// as "at least 4", so next to a word that leaves a bound out the numbers beside
+// it count too. Money has no number beside another one.
+func wholeNumbers(phrase string) map[int64]bool {
+	said, moved := numbers(phrase)
 	if moved {
 		for _, n := range slices.Collect(maps.Keys(said)) {
 			said[n-1], said[n+1] = true, true
