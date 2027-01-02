@@ -62,6 +62,8 @@ const (
 	OfferMissing  = "offer_missing"  // the brief has it, the offer does not
 	OfferInvented = "offer_invented" // the offer has it, the brief does not
 	CartPair      = "cart_pair"      // two events that look like an abandoned cart
+	// PeopleElsewhere: a phrase of the offer, the tone or the channels that may name people.
+	PeopleElsewhere = "people_elsewhere"
 )
 
 // Reading is what a brief says, once it has been checked.
@@ -78,7 +80,9 @@ type Reading struct {
 // the model could not map and nobody dropped, and the mapped ones that point
 // to a condition the rule does not have any more. A phrase that could not be
 // mapped is open whatever its role is: only a phrase about the audience can
-// fail to be mapped, so with another role the role is the mistake.
+// fail to be mapped, so with another role the role is the mistake. A mapped
+// one that names a city, a tier or "VIP" as a part of the offer, of the tone or of
+// the channels has been made unclear by check, unless the rule selects them.
 func Open(phrases []Phrase, s segment.Segment) []Phrase {
 	has := conditionIDs(s)
 	var open []Phrase

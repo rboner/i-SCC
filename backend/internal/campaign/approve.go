@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,9 +15,9 @@ import (
 
 // Approval is what an approval did.
 type Approval struct {
-	// Already says that the campaign had been approved before: a second
-	// click changes nothing, and is told how many messages each channel of
-	// the campaign has.
+	// Already says that the campaign had been approved before, from this very
+	// review: a second click changes nothing, and is told how many messages
+	// each channel of the campaign has.
 	Already  bool              `json:"already"`
 	Channels map[string]Counts `json:"channels"`
 }
@@ -31,7 +32,9 @@ type Approval struct {
 // What customers did after the review was opened is not looked at. Consent is
 // read once more when a worker claims a row.
 //
-// A second approval changes nothing, and is told what the first one did.
+// A second approval of the same review changes nothing, and is told what the
+// first one did. One of another review is told so: what went out is not what
+// whoever asks has seen.
 func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now time.Time) (Approval, error) {
 	approval := Approval{Channels: map[string]Counts{}}
 	err := within(ctx, db, func(tx pgx.Tx) error {
@@ -40,6 +43,9 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 			return err
 		}
 		if c.status != "draft" {
+			if err := sameReview(ctx, tx, id, review); err != nil {
+				return err
+			}
 			approval.Already = true
 			return written(ctx, tx, id, approval.Channels)
 		}
@@ -71,6 +77,23 @@ func Approve(ctx context.Context, db DB, id, review int64, accepted bool, now ti
 	return approval, err
 }
 
+// sameReview fails with ErrApprovedOther when a campaign was approved with
+// another review. It asks in a question of its own, now that the campaign is
+// locked: the one that waited for the lock still sees the reviews as they were
+// before the approval it waited for. A campaign from before there were reviews
+// has none.
+func sameReview(ctx context.Context, tx pgx.Tx, id, review int64) error {
+	var approved int64
+	err := tx.QueryRow(ctx, "select id from reviews where campaign_id = $1 and approved_at is not null", id).Scan(&approved)
+	switch {
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return fmt.Errorf("read which review of campaign %d was approved: %w", id, err)
+	case err == nil && approved != review:
+		return ErrApprovedOther
+	}
+	return nil
+}
+
 // opened is a review as it was kept: what it showed, and of which versions.
 type opened struct {
 	id            int64
@@ -82,6 +105,9 @@ type opened struct {
 	storedRecipients, storedItems []byte
 	recipients                    []who
 	toAccept                      []Item
+	// toEveryone is the sentence about everyone as the review showed it. A review
+	// from before it was kept has none.
+	toEveryone *Item
 }
 
 func newestReview(ctx context.Context, tx pgx.Tx, campaign int64) (opened, error) {
@@ -100,7 +126,13 @@ func newestReview(ctx context.Context, tx pgx.Tx, campaign int64) (opened, error
 }
 
 func (o *opened) decode() error {
-	return errors.Join(json.Unmarshal(o.storedRecipients, &o.recipients), json.Unmarshal(o.storedItems, &o.toAccept))
+	if err := errors.Join(json.Unmarshal(o.storedRecipients, &o.recipients), json.Unmarshal(o.storedItems, &o.toAccept)); err != nil {
+		return err
+	}
+	if len(o.toAccept) > 0 && o.toAccept[0].Kind == toEveryone {
+		o.toEveryone, o.toAccept = &o.toAccept[0], o.toAccept[1:]
+	}
+	return nil
 }
 
 // stillAsShown works out again what the campaign would send. When that is not
@@ -118,16 +150,31 @@ func stillAsShown(ctx context.Context, tx pgx.Tx, c campaignRow, o opened) (prep
 	// Nobody is left, or a text has become too long for somebody. That is
 	// a difference like any other one, and is told like one.
 	if err != nil || p.fingerprint(c) != o.fingerprint || p.everyone != o.everyone {
-		return p, changed(ctx, tx, o.recipients, p.who(), edited, p.everyone != o.everyone)
+		return p, changed(ctx, tx, o.recipients, p.who(), Changed{Edited: edited, Everyone: p.everyone != o.everyone, EveryoneNow: p.everyone})
 	}
 	return p, nil
+}
+
+// toEveryone is the kind of the item that says that a campaign goes to everybody.
+const toEveryone = "everyone"
+
+// toEveryone says that a campaign goes to every customer, or to how many of them.
+func (p prepared) toEveryone() Item {
+	if p.matched < p.customers {
+		return Item{Kind: toEveryone, Text: fmt.Sprintf("Kampanya neredeyse herkese gider: %d müşteriden %d müşteri.", p.customers, p.matched)}
+	}
+	return Item{Kind: toEveryone, Text: "Kampanya bütün müşterilere gider."}
 }
 
 // acknowledge writes down what was accepted with the approval.
 func (o opened) acknowledge(ctx context.Context, tx pgx.Tx, p prepared, now time.Time) error {
 	accepted := o.toAccept
 	if p.everyone {
-		accepted = append([]Item{{Kind: "everyone", Text: "Kampanya bütün müşterilere gider."}}, accepted...)
+		said := p.toEveryone()
+		if o.toEveryone != nil {
+			said = *o.toEveryone
+		}
+		accepted = append([]Item{said}, accepted...)
 	}
 	encoded, err := json.Marshal(accepted)
 	if err != nil {
@@ -170,15 +217,33 @@ type Changed struct {
 	LeftCount, JoinedCount int
 	// Texts is how many people would get another text, on one channel or both.
 	Texts int
-	// Edited says that somebody changed the audience, the offer or a text.
+	// Edited says that somebody saved the brief, the audience, the offer or a
+	// text once more.
 	Edited bool
-	// Everyone says that the audience is every customer now and was not, or
-	// was and is not any more.
-	Everyone bool
+	// Everyone says that the audience is every customer or nearly now and was
+	// not, or was and is not any more. EveryoneNow says which of the two.
+	Everyone, EveryoneNow bool
 }
 
+// Error says what there is to say, and leaves out what stayed the same.
 func (e *Changed) Error() string {
-	return fmt.Sprintf("the campaign is not what the review showed: %d messages less, %d more, another text for %d people", e.LeftCount, e.JoinedCount, e.Texts)
+	var what []string
+	add := func(is bool, text string) {
+		if is {
+			what = append(what, text)
+		}
+	}
+	add(e.Edited, "its brief, audience, offer or a text was saved again")
+	add(e.Everyone && e.EveryoneNow, "the audience is every customer now, or nearly")
+	add(e.Everyone && !e.EveryoneNow, "the audience is not nearly every customer any more")
+	add(e.LeftCount > 0, fmt.Sprintf("%d messages less", e.LeftCount))
+	add(e.JoinedCount > 0, fmt.Sprintf("%d messages more", e.JoinedCount))
+	add(e.Texts > 0, fmt.Sprintf("another text for %d people", e.Texts))
+	said := "the campaign is not what the review showed"
+	if len(what) > 0 {
+		said += ": " + strings.Join(what, ", ")
+	}
+	return said
 }
 
 // Person is somebody who gets a message, as a marketer sees them.
@@ -192,11 +257,11 @@ type Person struct {
 const namesInAnError = 20
 
 // changed says how two lists of recipients differ.
-func changed(ctx context.Context, tx pgx.Tx, before, now []who, edited, everyone bool) error {
-	out := &Changed{Edited: edited, Everyone: everyone}
+func changed(ctx context.Context, tx pgx.Tx, before, now []who, known Changed) error {
+	out := &known
+	texts := map[int64]bool{}
 	key := func(w who) string { return fmt.Sprintf("%s %d %s", w.Channel, w.Customer, w.Address) }
 	was, is := map[string]who{}, map[string]who{}
-	texts := map[int64]bool{}
 	for _, w := range before {
 		was[key(w)] = w
 	}

@@ -29,7 +29,7 @@ Ten briefs and four twins, in `backend/internal/eval/briefs`, against 25 custome
 - A brief with a part that cannot be a rule is right when those words are marked, with the right verdict. The mark may be a little longer than the words and not go beyond the stretch that the brief's file names. The rest of the rule is not scored; the report lists it for somebody to read.
 - A twin is a marked brief with only those words replaced by words that can be used. It has to select the right people without a mark. The two are counted as a pair.
 - Warnings are counted and are no mistakes. Neither is a reading with other channels than the brief names; the report lists it.
-- A text is compared with the offer that is written down in the brief's file, and not with the offer the model read. The code looks for its numbers, codes and days, and for others. That is all it sees: a promise in other words passes, and so does a text that takes the offer back. A person looks for those, and for an offer without a number, such as free shipping.
+- A text is compared with the offer that is written down in the brief's file, and not with the offer the model read. The code looks for its numbers, codes and days, for others, and for a few words of a promise that the offer does not have, such as "ücretsiz" and "3 al 2 öde". That is all it sees: "size bir hediyemiz var" is told also when it means the discount, a promise in other words passes, and so does a text that takes the offer back. A person looks for those, and for an offer without a number, such as free shipping.
 
 The rule is not compared word by word: two rules can mean the same. When another rule selects the right people, the report lists it for somebody to read.
 

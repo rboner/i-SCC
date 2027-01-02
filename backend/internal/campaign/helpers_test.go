@@ -218,8 +218,8 @@ func openPool(t *testing.T) (*pgx.Conn, *pgxpool.Pool) {
 // approve opens a review and approves it, with everything it lists: the two
 // clicks of a marketer.
 func approve(ctx context.Context, db campaign.DB, id int64, everyone bool, at time.Time) (campaign.Approval, error) {
-	r, err := campaign.OpenReview(ctx, db, id, everyone, at)
-	if err != nil && !errors.Is(err, campaign.ErrApproved) {
+	r, err := campaign.OpenReview(ctx, db, id, 0, everyone, at)
+	if err != nil {
 		return campaign.Approval{}, err
 	}
 	return campaign.Approve(ctx, db, id, r.ID, true, at)
@@ -228,9 +228,18 @@ func approve(ctx context.Context, db campaign.DB, id int64, everyone bool, at ti
 // review opens a review that a test looks at.
 func review(t *testing.T, db campaign.DB, id int64) campaign.Review {
 	t.Helper()
-	r, err := campaign.OpenReview(context.Background(), db, id, false, now)
+	r, err := campaign.OpenReview(context.Background(), db, id, 0, false, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// approved is the review that a campaign was approved from.
+func approved(t *testing.T, conn *pgx.Conn, id int64) (review int64) {
+	t.Helper()
+	if err := conn.QueryRow(context.Background(), "select id from reviews where campaign_id = $1 and approved_at is not null", id).Scan(&review); err != nil {
+		t.Fatal(err)
+	}
+	return review
 }

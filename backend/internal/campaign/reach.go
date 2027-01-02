@@ -16,10 +16,12 @@ import (
 type Reach struct {
 	// Version is the version of the audience that was counted.
 	Version int64 `json:"version"`
-	// Matched is how many customers the rule selects.
-	Matched int `json:"matched"`
-	// Everyone says that this is every customer, whatever the rule looks
-	// like. The request for the review then has to say that it is meant.
+	// Matched is how many customers the rule selects, and Customers how many
+	// there are.
+	Matched   int `json:"matched"`
+	Customers int `json:"customers"`
+	// Everyone says that this is every customer or nearly, whatever the rule
+	// looks like. The request for the review then has to say that it is meant.
 	Everyone bool              `json:"everyone"`
 	Channels map[string]Counts `json:"channels"`
 	// Conditions has a number for each condition of the rule, by its id.
@@ -71,9 +73,10 @@ func ReadReach(ctx context.Context, db DB, id int64, now time.Time) (Reach, erro
 			return err
 		}
 		r.Matched = len(ids)
-		if r.Everyone, err = everybody(ctx, tx, reading.Segment, ids); err != nil {
+		if r.Customers, err = customers(ctx, tx); err != nil {
 			return err
 		}
+		r.Everyone = nearlyEveryone(reading.Segment.Scope, r.Matched, r.Customers)
 		for _, channel := range reading.Channels {
 			if r.Channels[channel], _, err = reach(ctx, tx, channel, ids); err != nil {
 				return fmt.Errorf("work out who of campaign %d can be reached by %s: %w", id, channel, err)

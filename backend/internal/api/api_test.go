@@ -175,13 +175,15 @@ func TestFromABriefToAnApprovedCampaign(t *testing.T) {
 	b.expect("the SMS", "PUT", "/api/campaigns/1/content/sms", smsText, http.StatusOK)
 	b.expect("the e-mail", "PUT", "/api/campaigns/1/content/email", mailText, http.StatusOK)
 
-	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", b.reviewed(`{}`), http.StatusOK)
+	click := b.reviewed(`{}`)
+	approval := b.expect("the approval", "POST", "/api/campaigns/1/approve", click, http.StatusOK)
 	channels, _ := approval["channels"].(map[string]any)
 	sms, _ := channels["sms"].(map[string]any)
 	if approval["already"] != false || sms["matched"] != float64(2) || sms["sending"] != float64(2) {
 		t.Errorf("the approval: %v", approval)
 	}
-	again := b.expect("the second click", "POST", "/api/campaigns/1/approve", `{}`, http.StatusOK)
+	b.code(b.expect("a click on another review", "POST", "/api/campaigns/1/approve", `{}`, http.StatusConflict), "approved_other")
+	again := b.expect("the second click", "POST", "/api/campaigns/1/approve", click, http.StatusOK)
 	// It is told how many messages there are, and no number that nobody kept.
 	channels, _ = again["channels"].(map[string]any)
 	sms, _ = channels["sms"].(map[string]any)

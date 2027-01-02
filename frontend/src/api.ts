@@ -109,10 +109,12 @@ export const api = {
       `/campaigns/${id}/content/${channel}`,
       channel === 'email' ? { subject, body } : { body },
     ),
-  review: (id: number, everyone: boolean) => call<Review>('POST', `/campaigns/${id}/review`, { everyone }),
-  /** `already` when somebody has approved it before. Then nothing was sent for this call. */
+  /** The word for everyone is given for one version of the audience, so that goes along. */
+  review: (id: number, version: number, everyone: boolean) =>
+    call<Review>('POST', `/campaigns/${id}/review`, { version, everyone }),
+  /** A second answer to the same review is no mistake: the first one can have been lost. */
   approve: (id: number, review: number, accepted: boolean) =>
-    call<{ already: boolean }>('POST', `/campaigns/${id}/approve`, { review, accepted }),
+    call<unknown>('POST', `/campaigns/${id}/approve`, { review, accepted }),
   progress: (id: number, signal?: AbortSignal) => call<Progress>('GET', `/campaigns/${id}/progress`, undefined, signal),
 };
 

@@ -83,7 +83,12 @@ var (
 	namedDay = regexp.MustCompile(`(?i)(\d{1,2})[\s\p{Zs}]+(?:(` + strings.Join(months, ")|(") + `))`)
 	// share is what says that "1/2" is a half and not the first of February:
 	// "1/2 fiyatına", "fiyatın 1/3'ünü". "Ücretsiz" and "fiyatlar" say nothing of the kind.
-	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo))`)
+	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo|kollu))`)
+	// hourInFront is what makes "18.10" an hour: "10 Ocak saat 18.10'a kadar", and
+	// "10 Ocak Cuma saat 18.10'a kadar". A "saat"
+	// behind any other word can be a watch, "akıllı saat", or a count, "son 24 saat".
+	hourInFront = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}\s\p{Zs}]|20[2-9]\d|gün(?:ü|den)?|yar[ıi]n|akşam[ıi]?|gece|sabah|öğlen|geç|` +
+		`pazar(?:tes[iıİ])?|cuma(?:rtes[iıİ])?|sal[ıiI]|çarşamba|perşembe)[\t\p{Zs}]*\bsaat[\t\p{Zs}]*$`)
 	// inARow is the rest of "3/6/9/12 taksit".
 	inARow = regexp.MustCompile(`^/\d`)
 	// yearBehind is the year of "10 Ocak 2027", right behind the day.
@@ -111,11 +116,17 @@ func WithoutDays(text string) string {
 	return rest
 }
 
+// WithoutAmounts returns a text with "#" in the place of its percentages and
+// amounts only.
+func WithoutAmounts(text string) string {
+	none := func(int, string, string) {}
+	return take(take(norm.NFC.String(text), percents, none), liras, none)
+}
+
 func splitDays(text string) (days []string, years map[string][]string, rest string) {
 	years = map[string][]string{}
 	// "%20 Ocak indirimi" is an offer of January, and no 20th.
-	none := func(int, string, string) {}
-	rest = take(take(norm.NFC.String(text), percents, none), liras, none)
+	rest = WithoutAmounts(text)
 	for _, form := range []*regexp.Regexp{namedDay, numberedDay} {
 		for _, m := range form.FindAllStringSubmatchIndex(rest, -1) {
 			before, _ := utf8.DecodeLastRuneInString(rest[:m[0]])
@@ -128,6 +139,9 @@ func splitDays(text string) (days []string, years map[string][]string, rest stri
 				continue // "4 ocaklı"
 			}
 			day, _ := strconv.Atoi(rest[m[2]:m[3]])
+			if day <= 24 && strings.Count(whole, ".") == 1 && hourInFront.MatchString(rest[:m[0]]) {
+				continue
+			}
 			month := 0
 			for group := 2; 2*group < len(m); group++ {
 				if m[2*group] < 0 {
@@ -258,12 +272,13 @@ func added(discount, text string) []string {
 	return out
 }
 
-// inLine puts words that are told into one line. Two words for a number that stood
+// inLine puts words that are told into one line. Two numbers in words that stood
 // apart do so there as well: "on, beş" and not "on beş", which is another number.
 func inLine(words []string) string {
+	isNumber := func(word string) bool { return spell(word).stems()[0].number > 0 }
 	var out strings.Builder
 	for i, w := range words {
-		if i > 0 && len(spell(words[i-1]+" "+w).stems()) == 1 {
+		if i > 0 && isNumber(words[i-1]) && isNumber(w) {
 			out.WriteString(",")
 		}
 		if i > 0 {

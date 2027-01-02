@@ -134,6 +134,11 @@ export function Conditions({
               Vazgeç
             </Button>
           )}
+          {changed && wrong && (
+            <Typography color="textSecondary" sx={{ alignSelf: 'center' }}>
+              {channels.length === 0 ? 'En az bir kanal seçin.' : 'Boş alan kalmamalı, gün ve adet en az 1 olmalı.'}
+            </Typography>
+          )}
           {losing.length > 0 && (
             <Typography color="textSecondary" sx={{ alignSelf: 'center' }}>
               Önce {losing.join(' ve ')} metnindeki değişikliği kaydedin ya da vazgeçin.

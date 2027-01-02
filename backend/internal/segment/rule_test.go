@@ -142,6 +142,7 @@ func TestCheckRefuses(t *testing.T) {
 		{"a city the catalogue does not have", filtered(All, Condition{ID: "c1", Type: Attribute, Field: "city", Operator: In, Values: []string{"İstanbul", "Trabzon"}}), UnknownValue, "c1"},
 		{"a label that is not a tier", filtered(All, Condition{ID: "c1", Type: Attribute, Field: "loyalty_tier", Operator: In, Values: []string{"sadık müşteri"}}), UnknownValue, "c1"},
 		{"a category the catalogue does not have", filtered(All, Condition{ID: "c1", Type: Event, Event: Purchase, Operator: Happened, Category: "oyuncak"}), UnknownValue, "c1"},
+		{"the category of a visit", filtered(All, Condition{ID: "c1", Type: Event, Event: Visit, Operator: NotHappened, WithinDays: days(30), Category: "elektronik"}), UnknownValue, "c1"},
 		{"an attribute that is no attribute", filtered(All, Condition{ID: "c1", Type: Attribute, Field: "email", Operator: In, Values: []string{"a@example.com"}}), Invalid, "c1"},
 		{"an attribute compared like a number", filtered(All, Condition{ID: "c1", Type: Attribute, Field: "city", Operator: AtLeast, Values: []string{"İstanbul"}}), Invalid, "c1"},
 		{"an attribute without a value", filtered(All, Condition{ID: "c1", Type: Attribute, Field: "city", Operator: In}), Invalid, "c1"},

@@ -86,6 +86,16 @@ export function Who({
           {typed && ' Önce kuraldaki değişikliği kaydedin ya da vazgeçin.'}
         </Alert>
       )}
+      {warnings.length > 0 && (
+        // Not an announcement: it stands here from the beginning, and says what the review asks to accept.
+        <Alert severity="warning" role="note" sx={{ mb: 2 }}>
+          <Box component="ul" sx={{ m: 0, pl: 2 }} aria-label="Dikkat edilecekler">
+            {warnings.map((w, i) => (
+              <li key={i}>{w.text}</li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {reach && <Unreachable reach={reach} />}
       <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, alignItems: 'start' }}>
         <Phrases
@@ -130,13 +140,6 @@ export function Who({
             />
           ) : (
             <Typography>Henüz kural yok.</Typography>
-          )}
-          {warnings.length > 0 && (
-            <Box component="ul" sx={{ mb: 0, pl: 2.5 }} aria-label="Dikkat edilecekler">
-              {warnings.map((w, i) => (
-                <li key={i}>{w.text}</li>
-              ))}
-            </Box>
           )}
         </Paper>
       </Box>

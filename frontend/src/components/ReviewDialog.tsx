@@ -7,11 +7,11 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { api, ApiError, CHANNELS } from '../api';
 import type { Review } from '../types/api';
-import { messages, time } from '../words';
+import { count, messages, time } from '../words';
 import { Failure } from './Failure';
 import { Phrases } from './Phrases';
 import { ReviewCounts } from './ReviewCounts';
@@ -39,6 +39,7 @@ export function ReviewDialog({
   onRefused,
   onClose,
   onApproved,
+  onElsewhere,
 }: {
   campaign: number;
   review: Review;
@@ -49,8 +50,9 @@ export function ReviewDialog({
   /** What the page behind shows can be another campaign by now, and one that was approved when only the answer was lost. */
   onRefused: (why: unknown) => void;
   onClose: () => void;
-  /** It is approved: by this preview, or already by another one. */
-  onApproved: (already: boolean) => void;
+  onApproved: () => void;
+  /** Somebody has approved the campaign from another preview. */
+  onElsewhere: () => void;
 }) {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -58,7 +60,13 @@ export function ReviewDialog({
 
   const changed = error instanceof ApiError ? error.changed : undefined;
   const over = error instanceof ApiError && error.code === 'review_over';
+  // The box can be below the edge of what is shown, and then nothing else
+  // would say why the button is off.
+  const mustTick = review.to_accept.length > 0 && !accepted && !changed && !over && !busy;
+  const reason = useId();
+  const box = useRef<HTMLInputElement>(null);
   const channels = CHANNELS.filter((c) => review.channels[c]);
+  const most = review.channels.sms?.most_parts ?? 0;
   const sending = Object.fromEntries(channels.map((c) => [c, review.channels[c]?.counts.sending ?? 0]));
   const offer = [
     review.audience.offer.discount,
@@ -70,12 +78,13 @@ export function ReviewDialog({
     setBusy(true);
     setError(undefined);
     try {
-      const { already } = await api.approve(campaign, review.id, accepted);
-      onApproved(already);
+      await api.approve(campaign, review.id, accepted);
+      onApproved();
     } catch (e) {
       setError(e);
       setBusy(false);
-      onRefused(e);
+      if (e instanceof ApiError && e.code === 'approved_other') onElsewhere();
+      else onRefused(e);
     }
   };
 
@@ -113,8 +122,10 @@ export function ReviewDialog({
             ))}
           </Box>
 
+          {most > 1 && <Typography>Bir SMS en fazla {count(most)} SMS olarak ücretlenir.</Typography>}
+
           {review.to_accept.length > 0 && (
-            <ReviewToAccept items={review.to_accept} accepted={accepted} onAccept={setAccepted} />
+            <ReviewToAccept items={review.to_accept} accepted={accepted} box={box} onAccept={setAccepted} />
           )}
         </Stack>
       </DialogContent>
@@ -132,9 +143,19 @@ export function ReviewDialog({
         </Box>
       )}
       <DialogActions sx={{ px: 3, py: 2, flexWrap: 'wrap', rowGap: 1 }}>
-        <Typography variant="body2" color="textSecondary" sx={{ mr: 'auto', width: { xs: '100%', sm: 'auto' } }}>
-          {time(review.expires_at)} saatine kadar geçerli
-        </Typography>
+        <Box sx={{ mr: 'auto', width: { xs: '100%', sm: 'auto' } }}>
+          <Typography variant="body2" color="textSecondary">
+            {time(review.expires_at)} saatine kadar geçerli
+          </Typography>
+          {mustTick && (
+            <Typography variant="body2">
+              <span id={reason}>Önce listeyi görüp kutuyu işaretleyin.</span>{' '}
+              <Button size="small" onClick={() => box.current?.focus()} sx={{ py: 0 }}>
+                Listeye git
+              </Button>
+            </Typography>
+          )}
+        </Box>
         <Button onClick={onClose} disabled={busy}>
           Vazgeç
         </Button>
@@ -146,6 +167,7 @@ export function ReviewDialog({
           <Button
             variant="contained"
             disabled={busy || (review.to_accept.length > 0 && !accepted)}
+            aria-describedby={mustTick ? reason : undefined}
             onClick={() => void approve()}
           >
             {messages(sending)} gönder

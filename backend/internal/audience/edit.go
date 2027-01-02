@@ -104,19 +104,33 @@ func Drop(r Reading, index int) (Reading, bool) {
 		})
 	}
 	after.Segment = without(r.Segment, only)
-	if after.Segment.Scope == segment.Filtered && after.Segment.Rule == nil && len(Open(after.Phrases, after.Segment)) == 0 {
-		// Nothing is left to filter by, and nobody is asked any more.
+	after.askAboutPeople()
+	if after.Segment.Scope == segment.Filtered && after.Segment.Rule == nil && len(Open(after.Phrases, after.Segment)) == 0 &&
+		slices.ContainsFunc(after.Phrases, func(q Phrase) bool { return q.Role == RoleAudience }) {
+		// Nothing is left to filter by, and nobody is asked any more. A brief
+		// that never named an audience still has to be given one.
 		after.Segment = segment.Segment{Scope: segment.Everyone}
 	}
-	after.Warnings = Carry(r, after, "") // the offer is the same, so the brief is not looked at
+	after.Warnings = carry(r, after, "") // the offer is the same, so this needs no brief
 	return after, true
 }
 
-// Carry returns the warnings of a reading that are still true after a person has
+// Again returns a reading after a person has written another rule, other channels
+// or another offer into it. What its phrases say of people is looked at once more,
+// and the warnings that are still true go along.
+func Again(before, after Reading, brief string) Reading {
+	after.Phrases = clonePhrases(after.Phrases)
+	after.askAboutPeople()
+	after.Warnings = carry(before, after, brief)
+	return after
+}
+
+// carry returns the warnings of a reading that are still true after a person has
 // changed its rule or its offer. A warning about a condition goes when the
 // condition is gone or says something else now: whoever changed it has seen it.
-// The others stay, since nobody has answered them.
-func Carry(before, after Reading, brief string) []Warning {
+// Whether a phrase may name people who are not the audience depends on the rule,
+// so that is told anew. The others stay, since nobody has answered them.
+func carry(before, after Reading, brief string) []Warning {
 	says := func(s segment.Segment, id string) string {
 		for _, c := range contents(s.Rule) {
 			if c.id == id {
@@ -128,6 +142,7 @@ func Carry(before, after Reading, brief string) []Warning {
 	out := []Warning{}
 	for _, w := range before.Warnings {
 		switch {
+		case w.Kind == PeopleElsewhere:
 		case w.ConditionID != "" && (says(after.Segment, w.ConditionID) == "" || says(after.Segment, w.ConditionID) != says(before.Segment, w.ConditionID)):
 		case w.Kind == CartPair:
 			// It names the window, which may be another one now.
@@ -140,7 +155,7 @@ func Carry(before, after Reading, brief string) []Warning {
 			out = append(out, w)
 		}
 	}
-	return out
+	return append(out, after.mayNameOthers()...)
 }
 
 // stillWrong returns what is left of a warning about an offer now that there is

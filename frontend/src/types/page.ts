@@ -38,6 +38,16 @@ export interface Piece {
   phrase?: Phrase;
 }
 
+/** What was said about one version of an audience before its approval. */
+export interface Said {
+  version: number;
+  everyone?: boolean;
+  asked?: boolean;
+  error?: unknown;
+  /** The error is about the version before this one, and goes with the next. */
+  carried?: boolean;
+}
+
 /** What somebody edits: the version they began with, and what they have saved over it. */
 export interface Edited<T> {
   version: number;

@@ -8,7 +8,7 @@ import { CHANNEL, count } from '../words';
 export function ReviewDifference({ changed }: { changed: Changed }) {
   const names = (people: Changed['left'], n: number) => {
     const shown = people.map((p) => `${p.name} (${CHANNEL[p.channel]})`).join(', ');
-    return n > people.length ? `${shown} ve ${count(n - people.length)} kişi daha` : shown;
+    return n > people.length ? `${shown} ve ${count(n - people.length)} mesaj daha` : shown;
   };
   return (
     <Alert severity="warning" role="alert">
@@ -18,7 +18,11 @@ export function ReviewDifference({ changed }: { changed: Changed }) {
       {changed.texts > 0 && <Typography>{count(changed.texts)} kişinin metni değişti.</Typography>}
       {changed.edited && <Typography>Kampanyanın kitlesi, teklifi ya da metni düzenlendi.</Typography>}
       {changed.everyone && (
-        <Typography>Kitle artık bütün müşteriler ya da artık herkes değil. Kuralı yeniden okuyun.</Typography>
+        <Typography>
+          {changed.everyone_now
+            ? 'Kitle artık bütün müşteriler ya da neredeyse hepsi. Kuralı yeniden okuyun.'
+            : 'Kitle artık neredeyse herkes değil. Kuralı yeniden okuyun.'}
+        </Typography>
       )}
     </Alert>
   );

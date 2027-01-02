@@ -1,6 +1,7 @@
 package audience
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,11 @@ func TestDrop(t *testing.T) {
 	if both.Segment.Scope != segment.Everyone || both.Segment.Rule != nil || outcome(both) != Ready {
 		t.Errorf("with every phrase dropped: %+v", both.Segment)
 	}
+	// The brief never said who should get it, and that is still to be said.
+	r = Reading{Phrases: []Phrase{{Text: "VIP üyelere", Role: RoleOffer, Verdict: Unclear}}, Segment: segment.Segment{Scope: segment.Filtered}}
+	if nobody, ok := Drop(r, 0); !ok || nobody.Segment.Scope != segment.Filtered || outcome(nobody) != NoAudience {
+		t.Errorf("without an audience: %+v, %v", nobody.Segment, ok)
+	}
 }
 
 // A warning goes when a person has changed what it is about, and stays when
@@ -108,7 +114,7 @@ func TestCarry(t *testing.T) {
 		"the offer has what lacked": {cart("c1", "c2"), Offer{Discount: "%20", Code: "KIS20"}, []string{AssumedNumber, AssumedWindow, UnusedText, OfferInvented, CartPair}},
 		"the invented code is gone": {cart("c1", "c2"), Offer{}, []string{AssumedNumber, AssumedWindow, UnusedText, OfferMissing, CartPair}},
 	} {
-		if got := kinds(Carry(before, Reading{Segment: c.after, Offer: c.offer}, "%20 indirim")); !slices.Equal(got, c.want) {
+		if got := kinds(carry(before, Reading{Segment: c.after, Offer: c.offer}, "%20 indirim")); !slices.Equal(got, c.want) {
 			t.Errorf("%s changed: %v, want %v", what, got, c.want)
 		}
 	}
@@ -116,7 +122,7 @@ func TestCarry(t *testing.T) {
 	// stay so until the offer is another one.
 	invented := []Warning{{Kind: OfferInvented, Value: "31 Aralık"}, {Kind: OfferInvented, Value: "ücretsiz kargo"}}
 	for want, o := range map[int]Offer{2: {Discount: "ücretsiz kargo", Ends: "31 Aralık"}, 1: {Ends: "31 Aralık"}, 0: {Discount: "%20"}} {
-		if got := Carry(Reading{Warnings: invented, Offer: Offer{Discount: "ücretsiz kargo", Ends: "31 Aralık"}}, Reading{Offer: o}, "Konya'daki müşterilere"); len(got) != want {
+		if got := carry(Reading{Warnings: invented, Offer: Offer{Discount: "ücretsiz kargo", Ends: "31 Aralık"}}, Reading{Offer: o}, "Konya'daki müşterilere"); len(got) != want {
 			t.Errorf("with the offer %+v: %+v, want %d of the warnings", o, got, want)
 		}
 	}
@@ -152,6 +158,7 @@ func TestCarryKeepsWhatWasMadeUp(t *testing.T) {
 		"corrected to what the brief says": {offer("hediye kartı", "", ""), []Offer{offer("hediye çeki", "", "")}, nil},
 		"a number":                         {offer("%20 ve 12 taksit", "", ""), []Offer{offer("%25 ve 12 taksit", "", "")}, []string{"12 taksit"}},
 		"two numbers, and a word is added": {offer("%20, on hediye ve beş çeki", "", ""), []Offer{offer("%20, on hediye, beş çeki ve montaj", "", "")}, []string{"on, beş"}},
+		"the second of two words":          {offer("%20, on hediye ve beş yüz çeki", "", ""), []Offer{offer("%20, on hediye, beş yüz çeki ve montaj", "", "")}, []string{"on, beş yüz"}},
 		"one of two numbers is left":       {offer("%20, on hediye ve beş çeki", "", ""), []Offer{offer("%20, on hediye", "", "")}, []string{"on"}},
 		"a number, and then a part of it":  {offer("%20 ve on beş hediye", "", ""), []Offer{offer("%20 ve on hediye", "", "")}, nil},
 		"a percentage in other words":      {offer("%30 indirim", "", ""), []Offer{offer("yüzde 30", "", "")}, []string{"%30"}},
@@ -169,7 +176,7 @@ func TestCarryKeepsWhatWasMadeUp(t *testing.T) {
 		}
 		for _, o := range c.edits {
 			after := Reading{Offer: o}
-			after.Warnings = Carry(r, after, brief)
+			after.Warnings = carry(r, after, brief)
 			r = after
 		}
 		var got []string
@@ -306,6 +313,127 @@ func TestDropKeepsWhatAPersonKept(t *testing.T) {
 	}
 }
 
+// The offer names the gold members, and was in order while the rule had them.
+// When a person goes on without them, the offer would go to every tier.
+func TestDropAsksAgainAboutPeople(t *testing.T) {
+	in := func(id, field, value string) segment.Condition {
+		return segment.Condition{ID: id, Type: segment.Attribute, Field: field, Operator: segment.In, Values: []string{value}}
+	}
+	r := Reading{
+		Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{in("c1", "city", "Konya"), in("c2", "loyalty_tier", "gold")}}},
+		Phrases: []Phrase{
+			{Text: "Konya'daki", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1"}},
+			{Text: "gold üyelere", Role: RoleAudience, Verdict: Unclear, ConditionIDs: []string{"c2"}},
+			{Text: "gold üyelere %20", Role: RoleOffer, Verdict: Mapped},
+			{Text: "Konya'ya özel", Role: RoleTone, Verdict: Mapped},
+		},
+	}
+	after, ok := Drop(r, 1)
+	open := Open(after.Phrases, after.Segment)
+	if !ok || len(open) != 1 || open[0].Text != "gold üyelere %20" || !strings.Contains(open[0].Note, "teklif sayılmıştı") {
+		t.Fatalf("%v, open %+v; want the offer to be asked about", ok, open)
+	}
+	// And once more without the offer: then nobody is asked again.
+	if last, ok := Drop(after, 2); !ok || len(Open(last.Phrases, last.Segment)) != 0 {
+		t.Errorf("%v, still open: %+v", ok, Open(last.Phrases, last.Segment))
+	}
+
+	// "Gold üyeye özel" may be about the words and not about the people. It
+	// said nothing new while the rule had them, and is told now.
+	r.Phrases[2].Text = "gold üyeye özel %20"
+	after, ok = Drop(r, 1)
+	about := func(w Warning) bool { return w.Kind == PeopleElsewhere && w.Value == "gold üyeye özel %20" }
+	if !ok || len(Open(after.Phrases, after.Segment)) != 0 || !slices.ContainsFunc(after.Warnings, about) {
+		t.Errorf("%v, open %+v, warnings %+v; want the offer to be told", ok, Open(after.Phrases, after.Segment), after.Warnings)
+	}
+
+	// The same when the person took the condition out by hand before that.
+	byHand := r
+	byHand.Segment = segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: r.Segment.Rule.Conditions[:1]}}
+	if after, ok = Drop(byHand, 1); !ok || !slices.ContainsFunc(after.Warnings, about) {
+		t.Errorf("%v, warnings %+v; want the offer to be told also after an edit", ok, after.Warnings)
+	}
+
+	// What was told about a phrase is not told any more when somebody is asked
+	// about it, and not when it is gone.
+	r.Phrases[2].Text, r.Phrases[3].Text = "gold üyelere %20", "Ankara'ya özel"
+	r.Warnings = []Warning{mayNameSomebody(r.Phrases[2]), mayNameSomebody(r.Phrases[3])}
+	if after, _ = Drop(r, 1); len(after.Warnings) != 1 || after.Warnings[0].Value != "Ankara'ya özel" {
+		t.Errorf("the warnings: %+v, want only the one of the tone", after.Warnings)
+	}
+}
+
+// A person writes another rule by hand. The offer is for the gold members, and
+// the rule takes others too now, or has nobody of them.
+func TestAgainLooksAtTheOffer(t *testing.T) {
+	tiers := func(values ...string) segment.Segment {
+		return segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
+			{ID: "c1", Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: values}}}}
+	}
+	first := Reading{Segment: tiers("gold"), Phrases: []Phrase{
+		{Text: "gold üyelere", Role: RoleAudience, Verdict: Mapped, ConditionIDs: []string{"c1"}},
+		{Text: "gold üyelere %20", Role: RoleOffer, Verdict: Mapped},
+		{Text: "gold üyeye özel", Role: RoleTone, Verdict: Mapped},
+	}}
+	edited := func(r Reading, s segment.Segment) Reading {
+		after := r
+		after.Segment = s
+		return Again(r, after, "")
+	}
+	for what, s := range map[string]segment.Segment{
+		"another tier": tiers("silver"), "one tier more": tiers("gold", "silver"), "everyone": {Scope: segment.Everyone},
+	} {
+		after := edited(first, s)
+		open := slices.DeleteFunc(Open(after.Phrases, after.Segment), func(p Phrase) bool { return p.Role == RoleAudience })
+		if len(open) != 1 || open[0].Text != "gold üyelere %20" || !strings.Contains(open[0].Note, "teklif sayılmıştı") {
+			t.Errorf("%s: open %+v, want the offer to be asked about", what, open)
+		}
+		if len(after.Warnings) != 1 || after.Warnings[0].Kind != PeopleElsewhere || after.Warnings[0].Value != "gold üyeye özel" {
+			t.Errorf("%s: warnings %+v, want one about the tone", what, after.Warnings)
+		}
+		if first.Phrases[1].Verdict != Mapped {
+			t.Fatalf("%s: the reading of before was changed", what)
+		}
+		// The same edit sent again tells nothing twice, and with the gold members
+		// alone both are in order again.
+		if twice := edited(after, s); !reflect.DeepEqual(twice, after) {
+			t.Errorf("%s, sent twice:\n%+v\n%+v", what, twice, after)
+		}
+		if back := edited(after, tiers("gold")); len(Open(back.Phrases, back.Segment)) != 0 || len(back.Warnings) != 0 || back.Phrases[1].Note != "" {
+			t.Errorf("%s, and back: %+v, want nothing open and nothing told", what, back)
+		}
+	}
+	// What a person went on without stays so, and what the model could not map
+	// is no question of ours.
+	dropped := edited(first, tiers("silver"))
+	dropped.Phrases[1].Resolution = Dropped
+	unclear := first
+	unclear.Phrases = clonePhrases(first.Phrases)
+	unclear.Phrases[1].Verdict, unclear.Phrases[1].Note = Unclear, "Belli değil."
+	if p := edited(dropped, tiers("gold")).Phrases[1]; p.Resolution != Dropped || p.Verdict != Unclear {
+		t.Errorf("a phrase that was given up: %+v", p)
+	}
+	if p := edited(unclear, tiers("gold")).Phrases[1]; p.Verdict != Unclear || p.Note != "Belli değil." {
+		t.Errorf("a phrase that the model could not map: %+v", p)
+	}
+}
+
+// "Herkese %10" was told while the rule had a filter. When a person goes on
+// without the only phrase about the audience, the campaign is for everyone.
+func TestDropEndsWhatIsTrueNoMore(t *testing.T) {
+	r := Reading{Segment: segment.Segment{Scope: segment.Filtered}, Phrases: []Phrase{
+		{Text: "podcast dinleyenlere", Role: RoleAudience, Verdict: Unsupported},
+		{Text: "herkese %10", Role: RoleOffer, Verdict: Mapped},
+	}}
+	r.Warnings = r.mayNameOthers()
+	if len(r.Warnings) != 1 {
+		t.Fatalf("the reading has the warnings %+v, want one", r.Warnings)
+	}
+	if after, ok := Drop(r, 0); !ok || after.Segment.Scope != segment.Everyone || len(after.Warnings) != 0 {
+		t.Errorf("%v, %+v; want everyone, and nothing told", ok, after)
+	}
+}
+
 // The warning about a cart and no buying names the window. With another one
 // it says so, and without the pair it is gone.
 func TestTheWarningOfACartFollowsItsWindow(t *testing.T) {
@@ -315,10 +443,10 @@ func TestTheWarningOfACartFollowsItsWindow(t *testing.T) {
 			{ID: "c2", Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: &days}}}}
 	}
 	told := []Warning{cartPair(20)}
-	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: pair(90)}, ""); len(got) != 1 || !strings.Contains(got[0].Text, "Son 90 günde") {
+	if got := carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: pair(90)}, ""); len(got) != 1 || !strings.Contains(got[0].Text, "Son 90 günde") {
 		t.Errorf("another window: %+v", got)
 	}
-	if got := Carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: rule("c1")}, ""); len(got) != 0 {
+	if got := carry(Reading{Warnings: told, Segment: pair(20)}, Reading{Segment: rule("c1")}, ""); len(got) != 0 {
 		t.Errorf("no pair: %+v", got)
 	}
 }

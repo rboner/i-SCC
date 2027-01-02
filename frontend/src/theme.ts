@@ -1,3 +1,4 @@
+import { trTR } from '@mui/material/locale';
 import { createTheme } from '@mui/material/styles';
 
 import type { Phrase, Role } from './types/api';
@@ -15,23 +16,28 @@ export const PENS: Record<Role | 'open', { paper: string; ink: string }> = {
 
 export const penOf = (phrase: Phrase) => PENS[phrase.open ? 'open' : phrase.role];
 
-export const theme = createTheme({
-  palette: {
-    primary: { main: '#0b5c6b' },
-    error: { main: '#8c1d0e' },
-    background: { default: '#eef1f4', paper: '#ffffff' },
-    text: { primary: '#17263a', secondary: '#4a5a6c' },
+// The library has words of its own, for a button that opens a list or closes a
+// message.
+export const theme = createTheme(
+  {
+    palette: {
+      primary: { main: '#0b5c6b' },
+      error: { main: '#8c1d0e' },
+      background: { default: '#eef1f4', paper: '#ffffff' },
+      text: { primary: '#17263a', secondary: '#4a5a6c' },
+    },
+    shape: { borderRadius: 4 },
+    typography: {
+      fontFamily: 'Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", "Source Sans 3", sans-serif',
+      h1: { fontSize: '1.9rem', fontWeight: 600, lineHeight: 1.2 },
+      h2: { fontSize: '1.35rem', fontWeight: 600, lineHeight: 1.3 },
+      h3: { fontSize: '1.05rem', fontWeight: 600, lineHeight: 1.4 },
+      button: { textTransform: 'none', fontWeight: 600 },
+    },
+    components: {
+      MuiButton: { defaultProps: { disableElevation: true } },
+      MuiPaper: { defaultProps: { elevation: 0 } },
+    },
   },
-  shape: { borderRadius: 4 },
-  typography: {
-    fontFamily: 'Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", "Source Sans 3", sans-serif',
-    h1: { fontSize: '1.9rem', fontWeight: 600, lineHeight: 1.2 },
-    h2: { fontSize: '1.35rem', fontWeight: 600, lineHeight: 1.3 },
-    h3: { fontSize: '1.05rem', fontWeight: 600, lineHeight: 1.4 },
-    button: { textTransform: 'none', fontWeight: 600 },
-  },
-  components: {
-    MuiButton: { defaultProps: { disableElevation: true } },
-    MuiPaper: { defaultProps: { elevation: 0 } },
-  },
-});
+  trTR,
+);

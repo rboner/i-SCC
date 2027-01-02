@@ -9,12 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/rboner/i-SCC/backend/internal/audience"
 	"github.com/rboner/i-SCC/backend/internal/broker"
 	"github.com/rboner/i-SCC/backend/internal/campaign"
 	"github.com/rboner/i-SCC/backend/internal/content"
 	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/segment"
+	"github.com/rboner/i-SCC/backend/internal/testdb"
 	"github.com/rboner/i-SCC/backend/internal/writer"
 )
 
@@ -61,7 +64,7 @@ func TestAReviewShowsWhatIsSent(t *testing.T) {
 	if n := count(t, conn, "select count(*) from reviews where recipients::text like '%indirim%'"); n != 0 {
 		t.Error("the review holds the texts, and their hashes are enough")
 	}
-	if _, err := campaign.OpenReview(ctx, conn, id, false, now); !errors.Is(err, campaign.ErrApproved) {
+	if _, err := campaign.OpenReview(ctx, conn, id, 0, false, now); !errors.Is(err, campaign.ErrApproved) {
 		t.Errorf("a review of an approved campaign: %v", err)
 	}
 }
@@ -193,7 +196,7 @@ func TestANameThatGrewIsADifference(t *testing.T) {
 	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); !errors.As(err, &changed) || changed.Texts != 1 || changed.LeftCount != 0 || changed.JoinedCount != 0 || changed.Edited {
 		t.Errorf("want one other text and nothing else, got %+v: %v", changed, err)
 	}
-	if _, err := campaign.OpenReview(ctx, conn, id, false, now); !strings.Contains(problem(err), "1 alıcıda") {
+	if _, err := campaign.OpenReview(ctx, conn, id, 0, false, now); !strings.Contains(problem(err), "1 alıcıda") {
 		t.Errorf("the next review: %v", err)
 	}
 }
@@ -209,6 +212,10 @@ func TestADifferenceOfManyPeople(t *testing.T) {
 		if _, err := conn.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Enough others elsewhere, so that these are not nearly everyone.
+	if _, err := conn.Exec(ctx, "insert into customers (id, last_name, birth_date, language, loyalty_tier, city) select n, 'S', '1990-01-01', 'tr', 'standard', $1 from generate_series(20001, 20010) n", elsewhere); err != nil {
+		t.Fatal(err)
 	}
 	id := ready(t, conn)
 	r := review(t, conn, id)
@@ -368,7 +375,7 @@ func TestWhatHasToBeAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 	texts(t, conn, all)
-	if _, err := campaign.OpenReview(ctx, conn, all, false, now); !errors.Is(err, campaign.ErrEveryone) {
+	if _, err := campaign.OpenReview(ctx, conn, all, 0, false, now); !errors.Is(err, campaign.ErrEveryone) {
 		t.Errorf("everyone, without the word for it: %v", err)
 	}
 	if _, err := approve(ctx, conn, all, true, now); err != nil {
@@ -472,14 +479,14 @@ func TestTheReachOfAnAudience(t *testing.T) {
 	if r.Matched != 5 || !strings.Contains(r.Conditions["c1"].Note, "neredeyse tamamı") {
 		t.Errorf("everybody because of one: %+v", r)
 	}
-	if r.Everyone {
-		t.Error("five of seven are not everyone")
+	if r.Everyone || r.Customers != 7 {
+		t.Errorf("five of seven are not everyone: %+v", r)
 	}
 	// Every customer: there is no condition to say anything about.
 	if _, _, err := campaign.SetSegment(ctx, conn, id, segment.Segment{Scope: segment.Everyone}, both, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if r, err = campaign.ReadReach(ctx, conn, id, now); err != nil || r.Matched != 7 || !r.Everyone || r.Conditions == nil || len(r.Conditions) != 0 || r.Channels[broker.SMS].Matched != 7 {
+	if r, err = campaign.ReadReach(ctx, conn, id, now); err != nil || r.Matched != 7 || r.Customers != 7 || !r.Everyone || r.Conditions == nil || len(r.Conditions) != 0 || r.Channels[broker.SMS].Matched != 7 {
 		t.Errorf("everyone: %+v, %v", r, err)
 	}
 	// The page shows for "everyone" what it shows for a condition.
@@ -502,17 +509,22 @@ func TestARuleThatSelectsEverybody(t *testing.T) {
 	id := ready(t, conn)
 	everybody := segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: []segment.Condition{
 		{ID: "c1", Type: segment.Attribute, Field: "language", Operator: segment.In, Values: []string{"tr", "en"}}}}}
-	if _, _, err := campaign.SetSegment(ctx, conn, id, everybody, both, nil, now); err != nil {
+	version, _, err := campaign.SetSegment(ctx, conn, id, everybody, both, nil, now)
+	if err != nil {
 		t.Fatal(err)
 	}
 	texts(t, conn, id)
 	if r, err := campaign.ReadReach(ctx, conn, id, now); err != nil || !r.Everyone || r.Matched != 7 {
 		t.Errorf("the reach: %+v, %v", r, err)
 	}
-	if _, err := campaign.OpenReview(ctx, conn, id, false, now); !errors.Is(err, campaign.ErrEveryone) {
+	if _, err := campaign.OpenReview(ctx, conn, id, 0, false, now); !errors.Is(err, campaign.ErrEveryone) {
 		t.Errorf("without the word: %v", err)
 	}
-	r, err := campaign.OpenReview(ctx, conn, id, true, now)
+	// The word was given for another audience than the campaign has.
+	if _, err := campaign.OpenReview(ctx, conn, id, version-1, true, now); !errors.Is(err, campaign.ErrMoved) {
+		t.Errorf("the word for another audience: %v", err)
+	}
+	r, err := campaign.OpenReview(ctx, conn, id, version, true, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +543,7 @@ func TestARuleThatSelectsEverybody(t *testing.T) {
 		t.Fatal(err)
 	}
 	texts(t, conn, other)
-	seven, err := campaign.OpenReview(ctx, conn, other, false, now)
+	seven, err := campaign.OpenReview(ctx, conn, other, 0, false, now)
 	if err != nil {
 		t.Fatalf("seven of eight: %v", err)
 	}
@@ -541,8 +553,164 @@ func TestARuleThatSelectsEverybody(t *testing.T) {
 		t.Fatal(err)
 	}
 	var changed *campaign.Changed
-	if _, err := campaign.Approve(ctx, conn, other, seven.ID, true, now); !errors.As(err, &changed) || !changed.Everyone || changed.LeftCount != 0 || changed.JoinedCount != 0 || changed.Texts != 0 || changed.Edited {
+	if _, err := campaign.Approve(ctx, conn, other, seven.ID, true, now); !errors.As(err, &changed) || !changed.Everyone || !changed.EveryoneNow || changed.LeftCount != 0 || changed.JoinedCount != 0 || changed.Texts != 0 || changed.Edited {
 		t.Errorf("all eight at the approval: %+v, %v", changed, err)
+	}
+}
+
+// Nearly everyone needs the word as well, by those who match and not by those
+// who can be reached, and what is written down says how many it is.
+func TestARuleThatSelectsNearlyEverybody(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	do := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 5 of 7 live here; with 13 more it is 18 of 20.
+	do("insert into customers (id, last_name, birth_date, language, loyalty_tier, city) select n, 'S', '1990-01-01', 'tr', 'standard', $1 from generate_series(101, 113) n", here)
+	id := ready(t, conn)
+	if r, err := campaign.ReadReach(ctx, conn, id, now); err != nil || !r.Everyone || r.Matched != 18 || r.Customers != 20 {
+		t.Errorf("the reach: %+v, %v", r, err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, id, 0, false, now); !errors.Is(err, campaign.ErrEveryone) {
+		t.Errorf("18 of 20 without the word: %v", err)
+	}
+	r, err := campaign.OpenReview(ctx, conn, id, 0, true, now)
+	if err != nil || r.Customers != 20 || r.Channels[broker.SMS].Counts.Matched != 18 {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	// One more elsewhere, and it is 18 of 21: the word was for something else.
+	do("insert into customers (id, last_name, birth_date, language, loyalty_tier, city) values (120, 'S', '1990-01-01', 'tr', 'standard', $1)", elsewhere)
+	var changed *campaign.Changed
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); !errors.As(err, &changed) || !changed.Everyone || changed.EveryoneNow || changed.LeftCount+changed.JoinedCount+changed.Texts != 0 {
+		t.Errorf("18 of 21 at the approval: %+v, %v", changed, err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, id, 0, false, now); err != nil {
+		t.Errorf("18 of 21 without the word: %v", err)
+	}
+	do("delete from customers where id = 120")
+	if r, err = campaign.OpenReview(ctx, conn, id, 0, true, now); err != nil {
+		t.Fatal(err)
+	}
+	// Another customer whom nobody can reach lives here now. What is written down is
+	// what was shown, and that is the numbers of the review.
+	do("insert into customers (id, last_name, birth_date, language, loyalty_tier, city) values (121, 'S', '1990-01-01', 'tr', 'standard', $1)", here)
+	// The sentence about everyone is no item of the list, so there is nothing to accept.
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, conn, `select count(*) from reviews where acknowledgements = '[{"kind": "everyone", "text": "Kampanya neredeyse herkese gider: 20 müşteriden 18 müşteri."}]'`); n != 1 {
+		t.Error("what was accepted does not say how many")
+	}
+}
+
+// Without a single customer a rule is not everyone, and there is nobody.
+func TestARuleWithoutCustomers(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	if _, err := conn.Exec(ctx, "delete from customers"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := campaign.OpenReview(ctx, conn, ready(t, conn), 0, false, now); !errors.Is(err, campaign.ErrEmpty) {
+		t.Errorf("%v, want that there is nobody", err)
+	}
+}
+
+// Somebody else has approved from a newer review. Whoever approves an older
+// one, or none, is told so: what went out is not what they saw. The one who
+// approved is told that it was done.
+func TestAnApprovalOfAnotherReview(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	first, second := review(t, conn, id), review(t, conn, id)
+	if _, err := campaign.Approve(ctx, conn, id, second.ID, true, now); err != nil {
+		t.Fatal(err)
+	}
+	of := review(t, conn, ready(t, conn))
+	for what, other := range map[string]int64{"an older one": first.ID, "one of another campaign": of.ID, "one that is none": 999, "none": 0} {
+		if a, err := campaign.Approve(ctx, conn, id, other, true, now); !errors.Is(err, campaign.ErrApprovedOther) || a.Already {
+			t.Errorf("%s: %+v, %v", what, a, err)
+		}
+	}
+	for _, at := range []time.Time{now, now.Add(time.Hour)} {
+		if a, err := campaign.Approve(ctx, conn, id, second.ID, true, at); err != nil || !a.Already {
+			t.Errorf("the same one: %+v, %v", a, err)
+		}
+	}
+	if n := count(t, conn, "select count(*) from deliveries where campaign_id = $1", id); n != 6 {
+		t.Errorf("%d rows, want 6", n)
+	}
+	// From before there were reviews.
+	if _, err := conn.Exec(ctx, "update reviews set approved_at = null where campaign_id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := campaign.Approve(ctx, conn, id, 0, true, now); err != nil || !a.Already {
+		t.Errorf("a campaign without an approved review: %+v, %v", a, err)
+	}
+}
+
+// The one who comes second waits for the campaign and is then told of the
+// approval it waited for.
+func TestTwoReviewsAreApprovedAtTheSameMoment(t *testing.T) {
+	ctx := context.Background()
+	conn, database := openAt(t)
+	id := ready(t, conn)
+	first, second := review(t, conn, id), review(t, conn, id)
+	release := held(t, conn, id)
+	type result struct {
+		approval campaign.Approval
+		err      error
+	}
+	ask := func(db *pgx.Conn, review int64) chan result {
+		out := make(chan result, 1)
+		go func() {
+			a, err := campaign.Approve(ctx, db, id, review, true, now)
+			out <- result{a, err}
+		}()
+		return out
+	}
+	newer := ask(testdb.Connect(t, database), second.ID)
+	waiting(t, database, 1)
+	older := ask(testdb.Connect(t, database), first.ID)
+	waiting(t, database, 2)
+	release()
+	if r := <-newer; r.err != nil || r.approval.Already {
+		t.Errorf("the newer review: %+v", r)
+	}
+	if r := <-older; !errors.Is(r.err, campaign.ErrApprovedOther) {
+		t.Errorf("the older review: %+v", r)
+	}
+}
+
+// The longest SMS is not always the one that costs most: a letter outside of
+// the basic alphabet makes a short one two.
+func TestTheMostAnSMSIsChargedAs(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	for id, name := range map[int]string{1: "Ayşegül", 2: "Alexander Maximilian Johann", 4: "Ali"} {
+		if _, err := conn.Exec(ctx, "update customers set first_name = $2 where id = $1", id, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One of the two with the shared phone is greeted without a name, so
+	// that phone is taken from the other.
+	if _, err := conn.Exec(ctx, "update customers set phone = null where id = 3"); err != nil {
+		t.Fatal(err)
+	}
+	id := ready(t, conn)
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", "Merhaba {{first_name}}, indirim devam ediyor, hepinizi bekleriz.", now); err != nil {
+		t.Fatal(err)
+	}
+	r := review(t, conn, id)
+	if sms := r.Channels[broker.SMS]; sms.Longest.Parts != 1 || sms.Longest.Name != "Alexander Maximilian Johann" || sms.MostParts != 2 {
+		t.Errorf("the longest: %+v, the most parts: %d", sms.Longest, sms.MostParts)
+	}
+	if said, err := json.Marshal(r.Channels[broker.Email]); err != nil || strings.Contains(string(said), "most_parts") {
+		t.Errorf("an e-mail is charged as SMS: %s, %v", said, err)
 	}
 }
 
@@ -553,17 +721,17 @@ func TestAReviewWhileATextIsWritten(t *testing.T) {
 	conn := open(t)
 	id := ready(t, conn)
 	asked := start(t, conn, id, broker.SMS)
-	if _, err := campaign.OpenReview(ctx, conn, id, false, now); !errors.Is(err, campaign.ErrWriting) {
+	if _, err := campaign.OpenReview(ctx, conn, id, 0, false, now); !errors.Is(err, campaign.ErrWriting) {
 		t.Errorf("while the SMS is written: %v", err)
 	}
 	// One that a process left behind stops nothing.
-	if r, err := campaign.OpenReview(ctx, conn, id, false, now.Add(campaign.Abandoned+time.Second)); err != nil || kindsOf(r.ToAccept) != "sms "+campaign.NewerFailed {
+	if r, err := campaign.OpenReview(ctx, conn, id, 0, false, now.Add(campaign.Abandoned+time.Second)); err != nil || kindsOf(r.ToAccept) != "sms "+campaign.NewerFailed {
 		t.Errorf("long after: %q, %v; want to be told that the text before it goes out", kindsOf(r.ToAccept), err)
 	}
 	if written, err := asked.Finish(ctx, conn, author(&reader{answer: llm.Answer{StopReason: llm.Refusal, Refused: "cyber"}}), quietly); err != nil || written.Outcome != writer.Refused {
 		t.Fatalf("%+v, %v", written, err)
 	}
-	r, err := campaign.OpenReview(ctx, conn, id, false, now)
+	r, err := campaign.OpenReview(ctx, conn, id, 0, false, now)
 	if err != nil || kindsOf(r.ToAccept) != "sms "+campaign.NewerFailed {
 		t.Errorf("after a text that failed: %q, %v", kindsOf(r.ToAccept), err)
 	}
@@ -572,7 +740,7 @@ func TestAReviewWhileATextIsWritten(t *testing.T) {
 	if _, _, err := campaign.SetSegment(ctx, conn, id, in(here), []string{broker.Email}, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.OpenReview(ctx, conn, id, false, now); err != nil {
+	if _, err := campaign.OpenReview(ctx, conn, id, 0, false, now); err != nil {
 		t.Errorf("a text for a channel that is off: %v", err)
 	}
 }

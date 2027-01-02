@@ -303,13 +303,15 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		// Everyone has to be true when the audience is every customer.
+		// Everyone has to be true when the audience is every customer or nearly.
 		Everyone bool `json:"everyone"`
+		// Version is the audience that was looked at. It may be left out.
+		Version int64 `json:"version"`
 	}
 	if !s.decode(w, r, &request) {
 		return
 	}
-	review, err := campaign.OpenReview(r.Context(), s.db, id, request.Everyone, s.now())
+	review, err := campaign.OpenReview(r.Context(), s.db, id, request.Version, request.Everyone, s.now())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -441,7 +443,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &changed):
 		answer(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "changed", "changed": map[string]any{
-			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited, "everyone": changed.Everyone}})
+			"left": changed.Left, "left_count": changed.LeftCount, "joined": changed.Joined, "joined_count": changed.JoinedCount, "texts": changed.Texts, "edited": changed.Edited, "everyone": changed.Everyone, "everyone_now": changed.EveryoneNow}})
 	case errors.As(err, &invalid):
 		code := "invalid"
 		if invalid.OfText {
@@ -452,6 +454,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		refuse(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, campaign.ErrApproved):
 		conflict("approved")
+	case errors.Is(err, campaign.ErrApprovedOther):
+		conflict("approved_other")
 	case errors.Is(err, campaign.ErrMoved):
 		conflict("moved")
 	case errors.Is(err, campaign.ErrWriting):

@@ -7,10 +7,13 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 
 import { api, ApiError } from '../api';
-import type { Audience, Campaign, Review } from '../types/api';
-import { CHANNEL, UNSAVED } from '../words';
+import type { Audience, Campaign, Reach, Review } from '../types/api';
+import type { Said } from '../types/page';
+import { CHANNEL, count, UNSAVED } from '../words';
 import { Failure } from './Failure';
 import { ReviewDialog } from './ReviewDialog';
+
+const moved = (error: unknown) => error instanceof ApiError && error.code === 'moved';
 
 /** The way to the preview, and what has to be done before it. */
 export function Approval({
@@ -18,27 +21,40 @@ export function Approval({
   audience,
   unsaved,
   everybody,
+  reach,
   onRefused,
   onApproved,
+  onElsewhere,
 }: {
   campaign: Campaign;
   audience: Audience;
   unsaved: boolean;
-  /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
+  /** The audience is every customer or nearly: by its scope, or because the rule leaves hardly anybody out. */
   everybody: boolean;
+  reach: Reach | undefined;
   /** The customers can be others than when they were counted, and the campaign another one than it was. */
-  onRefused: (why: unknown) => void;
-  onApproved: (already: boolean) => void;
+  onRefused: (why: unknown) => Promise<void>;
+  onApproved: () => void;
+  onElsewhere: () => void;
 }) {
   const [review, setReview] = useState<Review>();
-  // The version of the audience that somebody meant everybody by. Another one is asked about again.
-  const [meant, setMeant] = useState<number>();
-  const everyone = meant !== undefined && meant === campaign.version;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
+  // Another audience is another decision, so what was said about one version
+  // of it is forgotten with the next: the word for everyone, that the server
+  // has asked for it, and what went wrong. Only that it has moved is still
+  // told at the version that came of it.
+  const version = campaign.version ?? 0;
+  const [said, setSaid] = useState<Said>({ version });
+  if (said.version !== version) {
+    setSaid({ version, ...(moved(said.error) && !said.carried && { error: said.error, carried: true }) });
+  }
+  const { everyone = false, asked = false, error }: Partial<Said> = said.version === version ? said : {};
+  const say = (more: Partial<Said>) => setSaid((s) => ({ ...(s.version === version ? s : {}), ...more, version }));
   // Somebody does something about it, or about something else.
-  if (unsaved && error !== undefined) setError(undefined);
+  if (unsaved && error !== undefined) say({ error: undefined });
 
+  // Also when the server has just said so and the numbers could not be loaded.
+  const needsWord = everybody || asked;
   const missing = audience.channels.filter((c) => !campaign.texts[c]?.current).map((c) => CHANNEL[c]);
   const why = audience.criteria.some((p) => p.open)
     ? 'Önce karar bekleyen ifadeye karar verin.'
@@ -46,7 +62,9 @@ export function Approval({
       ? `Önce ${missing.join(' ve ')} metnini yazdırın.`
       : unsaved
         ? UNSAVED
-        : undefined;
+        : needsWord && !everyone
+          ? 'Önce yukarıdaki kutuyu işaretleyin.'
+          : undefined;
 
   // The newest question for a preview. Whoever closes the dialog waits for none.
   const question = useRef(0);
@@ -59,17 +77,18 @@ export function Approval({
     const mine = ++question.current;
     const isLate = () => mine !== question.current;
     setBusy(true);
-    setError(undefined);
+    say({ error: undefined, carried: undefined });
     try {
-      const next = await api.review(campaign.id, everybody && everyone);
+      const next = await api.review(campaign.id, version, needsWord && everyone);
       if (isLate()) return;
       setReview(isTyped.current ? undefined : next);
     } catch (e) {
       if (isLate()) return;
       setReview(undefined);
-      setError(e);
+      const code = e instanceof ApiError ? e.code : undefined;
+      say({ error: e, ...(code === 'everyone' && { asked: true }) });
       // Without an answer there is nothing new to load.
-      if (e instanceof ApiError) onRefused(e);
+      if (e instanceof ApiError) await onRefused(e);
     }
     setBusy(false);
   };
@@ -87,30 +106,27 @@ export function Approval({
       <Typography sx={{ mb: 1.5 }}>
         Önce kimin hangi mesajı alacağını görürsünüz. Siz onaylamadan hiçbir şey gönderilmez.
       </Typography>
-      {everybody && (
+      {needsWord && (
         <Box>
           <FormControlLabel
-            control={
-              <Checkbox
-                checked={everyone}
-                onChange={(e) => setMeant(e.target.checked ? campaign.version : undefined)}
-              />
+            control={<Checkbox checked={everyone} onChange={(e) => say({ everyone: e.target.checked })} />}
+            label={
+              audience.segment.scope === 'everyone' || (reach && reach.matched === reach.customers)
+                ? 'Kitle bütün müşteriler, bunu istiyorum'
+                : reach?.everyone
+                  ? `Kitle neredeyse herkes: ${count(reach.customers)} müşteriden ${count(reach.matched)} müşteri. Bunu istiyorum`
+                  : 'Kitle neredeyse herkes, bunu istiyorum'
             }
-            label="Kitle bütün müşteriler, bunu istiyorum"
           />
         </Box>
       )}
       <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button
-          variant="contained"
-          disabled={busy || why !== undefined || (everybody && !everyone)}
-          onClick={() => void open()}
-        >
+        <Button variant="contained" disabled={busy || why !== undefined} onClick={() => void open()}>
           Önizle ve onayla
         </Button>
         {why && <Typography color="textSecondary">{why}</Typography>}
       </Stack>
-      <Failure error={error} onClose={() => setError(undefined)} />
+      <Failure error={error} onClose={() => say({ error: undefined })} />
       {review && (
         <ReviewDialog
           // Another review is another decision: nothing stays ticked.
@@ -119,9 +135,10 @@ export function Approval({
           review={review}
           loading={busy}
           onAgain={() => void open()}
-          onRefused={onRefused}
+          onRefused={(why) => void onRefused(why)}
           onClose={close}
           onApproved={onApproved}
+          onElsewhere={onElsewhere}
         />
       )}
     </Box>

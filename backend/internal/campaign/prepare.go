@@ -66,9 +66,11 @@ type prepared struct {
 	counts     map[string]Counts
 	recipients []delivery.Recipient
 	names      []string // of the recipients, to greet with
-	// everyone is set when the audience is every customer there is: by its
-	// scope, or by a rule that leaves nobody out.
+	// everyone is set when the audience is every customer there is, or
+	// nearly: by its scope, or by a rule that leaves hardly anybody out.
 	everyone bool
+	// matched is how many customers the rule selects, of all customers.
+	matched, customers int
 	// complete is set when the recipients are all there. An error next to it
 	// is about them: there is nobody, or a text does not fit one of them.
 	complete bool
@@ -91,9 +93,11 @@ func prepare(ctx context.Context, tx pgx.Tx, c campaignRow, asOf time.Time) (pre
 	if err != nil {
 		return p, fmt.Errorf("work out the audience of campaign %d: %w", c.id, err)
 	}
-	if p.everyone, err = everybody(ctx, tx, p.reading.Segment, ids); err != nil {
+	if p.customers, err = customers(ctx, tx); err != nil {
 		return p, err
 	}
+	p.matched = len(ids)
+	p.everyone = nearlyEveryone(p.reading.Segment.Scope, p.matched, p.customers)
 	unfit, err := p.address(ctx, tx, c, ids, texts)
 	if err != nil {
 		return p, err
@@ -269,17 +273,21 @@ func (p prepared) fingerprint(c campaignRow) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// everybody says whether an audience is every customer. A rule can say that
-// in many ways that do not look like it, "language is tr or en" for one, and
-// a brief can talk a model into any of them. So the people are counted, and
-// the rule is not asked.
-func everybody(ctx context.Context, tx pgx.Tx, s segment.Segment, ids []int64) (bool, error) {
-	if s.Scope == segment.Everyone {
-		return true, nil
+// customers counts all customers there are.
+func customers(ctx context.Context, tx pgx.Tx) (n int, err error) {
+	if err := tx.QueryRow(ctx, "select count(*) from customers").Scan(&n); err != nil {
+		return 0, fmt.Errorf("count the customers: %w", err)
 	}
-	var customers int
-	if err := tx.QueryRow(ctx, "select count(*) from customers").Scan(&customers); err != nil {
-		return false, fmt.Errorf("count the customers: %w", err)
-	}
-	return len(ids) > 0 && len(ids) == customers, nil
+	return n, nil
+}
+
+// nearlyEveryone says whether an audience is so large that somebody has to say
+// that it is meant: every customer, or at least nine in ten. A rule can say
+// "everybody" in many ways that do not look like it, "language is tr or en"
+// for one, and "in Konya or not in Konya" leaves out only those without a
+// city; a brief can talk a model into any of them. So the people are counted,
+// and the rule is not asked. Those who match are counted and not those who
+// can be reached: it is about what the rule means.
+func nearlyEveryone(scope segment.Scope, matched, all int) bool {
+	return scope == segment.Everyone || matched > 0 && 10*matched >= 9*all
 }

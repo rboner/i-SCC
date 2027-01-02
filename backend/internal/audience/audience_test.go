@@ -104,6 +104,11 @@ func TestAVisitHasNoCategory(t *testing.T) {
 	if len(faults) != 0 || outcome(r) != NeedsDecision || len(ids(r.Segment)) != 1 || r.Phrases[1].Verdict != Unclear || !strings.Contains(r.Phrases[1].Note, "elektronik") || strings.Contains(r.Phrases[1].Note, "Katalogda") {
 		t.Errorf("%+v, %v", r, faults)
 	}
+	// One phrase with a city that is none as well: each is called what it is.
+	r, _ = check(written(t, "filtered", all(visit, strings.NewReplacer("c1", "c2", "Konya", "Atlantis").Replace(konya)), p("Atlantis'te elektronik bakmayanlara", "c1", "c2")), "Atlantis'te elektronik bakmayanlara")
+	if note := r.Phrases[0].Note; r.Phrases[0].Verdict != Unclear || note != "Katalogda böyle bir değer yok: Atlantis. Ziyaretlerin kategorisi kayıtlı değil: elektronik." {
+		t.Errorf("%q", note)
+	}
 }
 
 // No rule is an answer when a phrase is open. When none is, the brief does
@@ -434,5 +439,217 @@ func TestTheWarningsOfAReading(t *testing.T) {
 				t.Errorf("%s: a warning of the kind %s without words", what, w.Kind)
 			}
 		}
+	}
+}
+
+// Who gets the message, called a part of the offer, the tone or the channel. A
+// city, a tier or "VIP" stops the campaign when the rule is about others.
+// Anything else that may name people is told.
+func TestPeopleCalledSomethingElse(t *testing.T) {
+	const stops, told = "stops", "told"
+	konya := []segment.Condition{{ID: "c1", Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Konya"}}}
+	for _, c := range []struct {
+		role, text string
+		want       string
+	}{
+		{RoleOffer, "VIP üyelere %20 indirim", stops},
+		{RoleTone, "VIP ÜYELERİMİZE samimi bir dille", stops},
+		{RoleOffer, "VIP’lere kahve", stops},
+		{RoleOffer, "VIP'leri davet edelim", stops},
+		{RoleOffer, "“VIP” üyelere %20", stops},
+		{RoleOffer, "'VIP' üyelere %20", stops},
+		{RoleOffer, "“VIP”lere %20", stops},
+		{RoleOffer, "gold üyelere %20, kod GOLD", stops},
+		{RoleOffer, "gold üyelere %20", stops},
+		{RoleOffer, "gold uyelere %20", stops},
+		{RoleOffer, "altın üyelerimize %20", stops},
+		{RoleOffer, "gold'lara %20", stops},
+		{RoleOffer, "sadece gold üyelere özel %20", stops},
+		{RoleOffer, "üyelere %10, gold üyelere %20 indirim", stops},
+		{RoleOffer, "Bursa'dakiler hariç", stops},
+		{RoleOffer, "Ankaradakilere kahve", stops},
+		{RoleOffer, "İzmir'deki müşterilere kargo bedava", stops},
+		{RoleOffer, "Bursa'daki tüm müşterilere kargo bedava", stops},
+		{RoleOffer, "Bursa'daki herkese kargo bedava", stops},
+		{RoleOffer, "Kayseri müşterilerimize %20", stops},
+		{RoleOffer, "Bursalı müşterilerimize %20", stops},
+		{RoleOffer, "Bursalılara %20", stops},
+		{RoleOffer, "Ankara'da değerli müşterilerimize %10", stops},
+		{RoleOffer, "Konya'daki gold üyelere %20", stops},
+		{RoleOffer, "Konya'daki VIP üyelere %20", stops},
+		{RoleOffer, "Bursa'daki, Ankara'daki üyelere %20", stops},
+		{RoleOffer, "Bursa, Konya'dakilere %20", told}, // everybody of the rule is in it
+		// The people of the rule, in the same words or others.
+		{RoleOffer, "Konya'dakilere özel açılış indirimi", ""},
+		{RoleOffer, "sadece Konyadaki üyelere özel %20", ""},
+		{RoleOffer, "tüm Konyalı müşterilerimize %20", ""},
+		{RoleOffer, "tüm Konyalılara %20", ""},
+		{RoleOffer, "Konya'daki herkese %20", ""},
+		{RoleOffer, "Konya'daki tüm müşterilere %20", ""},
+		{RoleOffer, "üyelere özel %20 indirim", ""},
+		{RoleOffer, "abonelere ve üyelere özel %20", ""},
+		{RoleOffer, "sadece üyelere özel %20", ""},
+		{RoleOffer, "değerli müşterilerimize %20", ""},
+		{RoleOffer, "müşterilerimize kargo bedava, üyelerimize %10", ""},
+		{RoleTone, "Sayın müşterilerimiz diye başlasın", ""},
+		{RoleTone, "“Değerli müşterilerimiz” diye başlasın", ""},
+		{RoleTone, "Esprili, müşterilerimizi gülümseten bir dil", ""},
+		{RoleTone, "Samimi ve eğlenceli, üyelerimize değer verdiğimizi hissettiren", ""},
+		{RoleChannel, "SMS ile müşterilerimize", ""},
+		{RoleChannel, "SMS ile değerli müşterilerimize", ""},
+		{RoleOffer, "yeni koleksiyon için müşterilerimize", ""},
+		{RoleOffer, "%20 müşterilerimize", ""},
+		// Perhaps others. Going on without such a phrase would take the
+		// condition of an offer away.
+		{RoleOffer, "30 yaş üstü müşterilere %20", told},
+		{RoleOffer, "30 yaş altındaki üyelere %20", told}, // not altın
+		{RoleOffer, "25 yaşındakilere %20", told},
+		{RoleOffer, "öğrenci kullanıcılarımıza %10", told},
+		{RoleOffer, "yeni uyelere özel %10", told},
+		{RoleOffer, "üyelere kahve, yeni üyelere çay", told},
+		{RoleOffer, "Konya'dakilere %10, yeni üyelere %20", told},
+		{RoleOffer, "kadın Konyalı üyelere çiçek", told},
+		{RoleOffer, "30 yaş üstü Konyalılara %20", told},
+		{RoleOffer, "kadın Konya'dakilere çiçek", told},
+		{RoleOffer, "Bursa'daki kadın üyelere çiçek", told}, // not right in front of them
+		{RoleOffer, "Konya ve Bursa'daki üyelere %20", told},
+		{RoleOffer, "doğum günü olan müşterilere %20", told},
+		{RoleOffer, "siparişini tamamlayan müşterilere kargo bedava", told},
+		{RoleOffer, "5.000 TL harcayan müşterilere kargo bedava", told},
+		{RoleOffer, "yeni koleksiyonu müşterilerimize tanıtalım", told},
+		{RoleTone, "samimi bir dille müşterilerimize", told},
+		{RoleOffer, "Bursa'daki mağazamızda müşterilerimize kahve", told},
+		{RoleOffer, "yeni mağazamız Bursa'da, üyelerimize kahve", told},
+		{RoleOffer, "yeni mağazamız Bursa'da", told},
+		{RoleOffer, "Konyalı üyelere %10, Bursa'da, üyelerimize kahve", told},
+		{RoleOffer, "VIP", told},
+		{RoleOffer, "“GOLD” koduyla %20", told}, // a code of that name, too
+		{RoleOffer, "kod: GOLD, üyelere özel", told},
+		{RoleOffer, "gold üyeye özel %20", told},
+		{RoleOffer, "VIP'e özel %20", told},
+		{RoleOffer, "Bursa'da oturanlara kargo bedava", told},
+		{RoleOffer, "tüm müşterilere %20", told},
+		{RoleChannel, "e-posta ile herkese", told},
+		// Something else that sounds like people.
+		{RoleOffer, "tüm ürünlere %20 indirim, yazlıklara %30", ""},
+		{RoleOffer, "3 ay ücretsiz abonelik, ücretsiz üyelik, kişiye özel %10", ""},
+		{RoleOffer, "TV'lerde %15, iPhone'lara %10, %50'lere varan, sepetindekilere %10, takılara %5", ""},
+		{RoleOffer, "altınlarda, gümüşlerde %20", ""},
+		{RoleTone, "marka standartlarımıza uygun, 90'lar temalı, herkesin anlayacağı bir dille", ""},
+		{RoleOffer, "kod HERKES10", ""},
+		// Known misses, for the reader of this list.
+		{RoleOffer, "podcast dinleyenlere, kadınlara, VIPlere %10", ""},
+		{RoleOffer, "öğrenci", ""},
+	} {
+		r := Reading{
+			Segment: segment.Segment{Scope: segment.Filtered, Rule: &segment.Rule{Match: segment.All, Conditions: konya}},
+			Phrases: []Phrase{{Text: "Konya'daki", Role: RoleAudience, ConditionIDs: []string{"c1"}}, {Text: c.text, Role: c.role}},
+		}
+		if got := map[elsewhere]string{certainly: stops, perhaps: told}[peopleIn(r, r.Phrases[1])]; got != c.want {
+			t.Errorf("%q: %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
+// Whether a group is the audience is held against the rule and not against the
+// words of the brief, so it does not matter how either of them says it.
+func TestAGroupAndTheRule(t *testing.T) {
+	const stops, told = "stops", "told"
+	where := func(field, operator string, values ...string) segment.Condition {
+		return segment.Condition{Type: segment.Attribute, Field: field, Operator: operator, Values: values}
+	}
+	tier := func(operator string, values ...string) segment.Condition {
+		return where("loyalty_tier", operator, values...)
+	}
+	bursa, gold := where("city", segment.In, "Bursa"), tier(segment.In, "gold")
+	for _, c := range []struct {
+		match segment.Match
+		rule  []segment.Condition
+		offer string
+		want  string
+	}{
+		{segment.All, []segment.Condition{bursa, gold}, "Bursa'daki gold üyelere özel", ""},
+		{segment.All, []segment.Condition{bursa, gold}, "gold üyelere özel", ""},
+		{segment.All, []segment.Condition{bursa, gold}, "silver üyelere özel", stops},
+		{segment.All, []segment.Condition{bursa, gold}, "gold üyelere %10, yeni mağazamız Ankara'da, üyelerimize kahve", told},
+		{segment.All, []segment.Condition{where("city", segment.In, "Bursa", "Ankara")}, "Bursa'daki, Ankara'daki üyelere kahve", told},
+		{segment.All, []segment.Condition{gold}, "30 yaş üstü gold üyelere özel", told},
+		{segment.All, []segment.Condition{gold}, "30 yaş altındaki üyelere özel", told},
+		{segment.All, []segment.Condition{tier(segment.In, "silver")}, "gümüş üyelere kahve", ""},
+		{segment.All, []segment.Condition{tier(segment.In, "silver", "gold")}, "gold üyelere kahve", stops},
+		{segment.All, []segment.Condition{tier(segment.In, "silver", "gold")}, "gold ve silver üyelere kahve", told},
+		{segment.All, []segment.Condition{tier(segment.In, "silver", "gold")}, "gold üyelere %10, silver üyelere %20", told},
+		{segment.All, []segment.Condition{tier(segment.NotIn, "gold")}, "gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki veya gold üyelere kahve", told},
+		// Side by side they are the gold ones of Bursa, and the rule takes more.
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki tüm gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold üyelere kahve", told},
+		{segment.Any, []segment.Condition{where("city", segment.In, "Bursa", "Ankara")}, "Bursa Ankara'daki üyelere kahve", told},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold ve VIP üyelere kahve", stops},
+		{segment.Any, []segment.Condition{gold}, "gold üyelere kahve", ""},
+		{segment.Any, []segment.Condition{gold}, "gold ve VIP üyelere kahve", stops},
+		{segment.All, []segment.Condition{where("city", segment.In, "Eskişehir")}, "Eskişehirlilere kahve", ""},
+		{segment.All, nil, "gold üyelere kahve", stops},
+	} {
+		s := segment.Segment{Scope: segment.Filtered}
+		if c.rule != nil {
+			s.Rule = &segment.Rule{Match: c.match, Conditions: c.rule}
+		}
+		if got := map[elsewhere]string{certainly: stops, perhaps: told}[peopleIn(Reading{Segment: s}, Phrase{Text: c.offer, Role: RoleOffer})]; got != c.want {
+			t.Errorf("%s %+v with %q: %q, want %q", c.match, c.rule, c.offer, got, c.want)
+		}
+	}
+}
+
+// What becomes of such a phrase in a whole reading.
+func TestAReadingWithPeopleInTheOffer(t *testing.T) {
+	as := func(role, text string) Phrase { return Phrase{Text: text, Role: role} }
+	a := written(t, "filtered", all(konya), p("Konya'daki", "c1"), as(RoleOffer, "VIP üyelere %20"), as(RoleTone, "gold üyelere samimi"), as(RoleOffer, "yeni üyelere kahve"))
+	a.Offer.Discount = "%20"
+	r, faults := check(a, "Konya'daki VIP üyelere %20, gold üyelere samimi, yeni üyelere kahve")
+	open := Open(r.Phrases, r.Segment)
+	if len(faults) != 0 || outcome(r) != NeedsDecision || len(open) != 2 || !strings.Contains(open[0].Note, "teklif sayılmıştı") || !strings.Contains(open[0].Note, "teklifteki indirim kalır") ||
+		!strings.Contains(open[1].Note, "dil sayılmıştı") || strings.Contains(open[1].Note, "indirim") {
+		t.Errorf("two groups of the catalogue: %+v, %v", open, faults)
+	}
+	if !slices.Equal(kinds(r.Warnings), []string{PeopleElsewhere}) || r.Warnings[0].Value != "yeni üyelere kahve" || !strings.Contains(r.Warnings[0].Text, "teklif sayıldı. Kime gideceğini söylüyorsa") {
+		t.Errorf("a group of other words: %+v", r.Warnings)
+	}
+	// Who goes on without the phrases has answered, and the other one stays told.
+	for _, i := range []int{1, 2} {
+		var ok bool
+		if r, ok = Drop(r, i); !ok {
+			t.Fatalf("phrase %d waits for nothing", i)
+		}
+	}
+	if outcome(r) != Ready || r.Segment.Rule == nil || len(r.Warnings) != 1 {
+		t.Errorf("without the phrases: %+v", r)
+	}
+	// The audience is everybody, and the offer says so again.
+	a = written(t, "everyone", "null", p("Bütün müşterilere", EveryoneID), as(RoleOffer, "herkese %10"), as(RoleOffer, "tüm üyelere kahve"), as(RoleOffer, "VIP üyelere çay"))
+	if r, faults := check(a, "Bütün müşterilere herkese %10, tüm üyelere kahve, VIP üyelere çay"); len(faults) != 0 || len(Open(r.Phrases, r.Segment)) != 1 || r.Phrases[3].Verdict != Unclear || slices.Contains(kinds(r.Warnings), PeopleElsewhere) {
+		t.Errorf("everybody, said twice: %+v, %+v, %v", r.Phrases, r.Warnings, faults)
+	}
+	a = written(t, "everyone", "null", p("Müşterilerimize", EveryoneID), as(RoleOffer, "herkese %10"))
+	if r, faults := check(a, "Müşterilerimize herkese %10"); len(faults) != 0 || outcome(r) != Ready {
+		t.Errorf("everybody, in two words: %+v, %v", r.Phrases, faults)
+	}
+	// Called nothing at all, it is told as before and not asked about.
+	a = written(t, "filtered", all(konya), p("Konya'daki", "c1"), as(RoleOther, "VIP üyelere"))
+	if r, faults := check(a, "Konya'daki VIP üyelere"); len(faults) != 0 || outcome(r) != Ready || !slices.Equal(kinds(r.Warnings), []string{OtherText}) {
+		t.Errorf("a phrase of no role: %+v, %v", r, faults)
+	}
+}
+
+// The correction may not turn a group of people into something else.
+func TestACorrectionThatCallsPeopleAnOffer(t *testing.T) {
+	const brief = "Konya'daki VIP üyelere %20 indirim"
+	first := written(t, "filtered", all(konya), p("Konya'daki", "c1"), p("VIP üyelere"), Phrase{Text: "%20 indirim", Role: RoleOffer})
+	second := written(t, "filtered", all(konya), p("Konya'daki", "c1"), Phrase{Text: "VIP üyelere", Role: RoleOffer}, Phrase{Text: "%20 indirim", Role: RoleOffer})
+	result, _, _, err := understand(t, brief, text(t, first), text(t, second))
+	if err != nil || result.Outcome == Ready {
+		t.Errorf("%+v, %v", result, err)
 	}
 }

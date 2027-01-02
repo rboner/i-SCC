@@ -60,6 +60,9 @@ type ChannelReview struct {
 	// Typical is a message of middle length, and Longest the longest one.
 	Typical *Sample `json:"typical"`
 	Longest *Sample `json:"longest"`
+	// MostParts is the highest number of messages that an SMS to anybody here
+	// is charged as. It need not be the longest: one ş makes 71 letters two.
+	MostParts int `json:"most_parts,omitempty"`
 }
 
 // Review is a campaign as it is to be approved: who gets which message, at
@@ -68,6 +71,8 @@ type Review struct {
 	ID        int64     `json:"id"`
 	AsOf      time.Time `json:"as_of"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Customers is how many there are, next to those who match.
+	Customers int `json:"customers"`
 	// Audience has the rule with the dates of that moment, and the phrases
 	// of the brief with what became of each.
 	Audience View                     `json:"audience"`
@@ -79,8 +84,10 @@ type Review struct {
 // OpenReview works out what the campaign would send at this moment, and keeps
 // it for ReviewLasts. It does not begin while a text is being written: what
 // it would show is about to be another one. everyone has to be set when the
-// audience is every customer: no sentence of a brief stands in for that word.
-func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Time) (Review, error) {
+// audience is every customer or nearly: no sentence of a brief stands in for
+// that word. version is the audience that the word was given for, and a
+// campaign that has another one by now gets no review; 0 asks for none.
+func OpenReview(ctx context.Context, db DB, id, version int64, everyone bool, now time.Time) (Review, error) {
 	// PostgreSQL keeps a moment to the microsecond, and the approval works
 	// with the moment that it reads back.
 	r := Review{AsOf: now.Truncate(time.Microsecond), ExpiresAt: now.Add(ReviewLasts).Truncate(time.Microsecond)}
@@ -92,6 +99,9 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 		if c.status != "draft" {
 			return ErrApproved
 		}
+		if version != 0 && (c.segment == nil || *c.segment != version) {
+			return ErrMoved
+		}
 		if err := noTextOnItsWay(ctx, tx, c, now); err != nil {
 			return err
 		}
@@ -102,7 +112,7 @@ func OpenReview(ctx context.Context, db DB, id int64, everyone bool, now time.Ti
 		if p.everyone && !everyone {
 			return ErrEveryone
 		}
-		r.Audience, r.ToAccept, r.Channels = view(p.reading, r.AsOf), p.items, map[string]ChannelReview{}
+		r.Audience, r.ToAccept, r.Channels, r.Customers = view(p.reading, r.AsOf), p.items, map[string]ChannelReview{}, p.customers
 		for _, channel := range p.reading.Channels {
 			r.Channels[channel] = p.show(channel)
 		}
@@ -141,7 +151,12 @@ func (r *Review) keep(ctx context.Context, tx pgx.Tx, c campaignRow, p prepared)
 	if err != nil {
 		return fmt.Errorf("encode the counts: %w", err)
 	}
-	items, err := json.Marshal(p.items)
+	kept := p.items
+	if p.everyone {
+		// With the numbers that are shown now. The approval writes down these.
+		kept = append([]Item{p.toEveryone()}, kept...)
+	}
+	items, err := json.Marshal(kept)
 	if err != nil {
 		return fmt.Errorf("encode what is to be accepted: %w", err)
 	}
@@ -166,6 +181,7 @@ func (p prepared) show(channel string) ChannelReview {
 		s := Sample{Name: p.names[i], Subject: r.Subject, Body: r.Body, Letters: utf8.RuneCountInString(r.Subject)}
 		if channel == broker.SMS {
 			s.Letters, s.Parts = utf8.RuneCountInString(r.Body), content.Parts(r.Body)
+			out.MostParts = max(out.MostParts, s.Parts)
 		}
 		all = append(all, s)
 	}

@@ -12,7 +12,7 @@ import { SentCampaign } from './SentCampaign';
 export function CampaignPage({ id }: { id: number }) {
   const { value: campaign, error, reload } = useLoaded((signal) => api.read(id, signal), String(id));
   const { value: catalog, error: noCatalog } = useLoaded(api.catalog, 'catalog');
-  const [approved, setApproved] = useState<'here' | 'meanwhile'>();
+  const [approved, setApproved] = useState<'here' | 'elsewhere'>();
   // Whoever saw a draft here and did not send it is told that it has been sent.
   const [draft, setDraft] = useState(false);
   if (!draft && campaign?.status === 'draft') setDraft(true);
@@ -36,8 +36,12 @@ export function CampaignPage({ id }: { id: number }) {
           campaign={campaign}
           catalog={catalog}
           onChange={reload}
-          onApproved={(already) => {
-            setApproved(already ? 'meanwhile' : 'here');
+          onApproved={() => {
+            setApproved('here');
+            void reload();
+          }}
+          onElsewhere={() => {
+            setApproved('elsewhere');
             void reload();
           }}
         />

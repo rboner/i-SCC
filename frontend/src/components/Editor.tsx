@@ -1,3 +1,5 @@
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -7,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { api, mayHaveChanged } from '../api';
 import type { Catalog, Channel, Text } from '../types/api';
 import { useKeyboard } from '../useKeyboard';
+import { CHANNEL } from '../words';
 import { Counter } from './Counter';
 import { Failure } from './Failure';
 import { Preview } from './Preview';
@@ -83,6 +86,16 @@ export function Editor({
         if ((changed || outdated) && !saving) void save();
       }}
     >
+      {/* They are about the text that is saved, and say nothing about one that is being typed. */}
+      {text.warnings.length > 0 && !changed && (
+        <Alert severity="warning" role="note" sx={{ mb: 2 }}>
+          <Box component="ul" sx={{ m: 0, pl: 2 }} aria-label={`${CHANNEL[channel]}: dikkat edilecekler`}>
+            {text.warnings.map((w) => (
+              <li key={w.code + w.value}>{w.text}</li>
+            ))}
+          </Box>
+        </Alert>
+      )}
       {channel === 'email' && (
         <TextField
           label="Konu"
@@ -138,11 +151,6 @@ export function Editor({
         )}
       </Stack>
       {catalog && <Preview channel={channel} subject={subject} body={body} text={catalog.text} />}
-      {text.warnings.map((w) => (
-        <Typography key={w.code + w.value} variant="body2" sx={{ mt: 1 }}>
-          {w.text}
-        </Typography>
-      ))}
       <Failure error={error} />
     </form>
   );

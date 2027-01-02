@@ -86,6 +86,11 @@ func TestWhatStopsAText(t *testing.T) {
 		"a name that ends in biz":                  {sms("ornek.biz adresinde"), []string{Link}},
 		"a short link":                             {sms("bit.ly/abc"), []string{Link}},
 		"another scheme":                           {sms("app://open"), []string{Link}},
+		"one capital, and a query":                 {sms("Magaza.Online?ref=1 adresinde"), []string{Link}},
+		"one capital, and a port":                  {sms("Magaza.Online:8080/kis"), []string{Link}},
+		"one capital, and a fragment":              {sms("Magaza.Net#kis"), []string{Link}},
+		"no space, and then Online and words":      {sms("İndirim başladı.Online: hemen gelin"), nil},
+		"no space, and a question":                 {sms("Hazır mısınız.Biz? Her zaman"), nil},
 		"an ending behind the variable":            {sms("Merhaba {{first_name}}.com"), []string{Link}},
 		"an ending behind it in the subject":       {mail("{{first_name}}.com.tr", fine), []string{Link}},
 		"a scheme behind the variable":             {sms("{{first_name}}://x"), []string{Link}},
@@ -194,6 +199,9 @@ func TestCompare(t *testing.T) {
 			t.Errorf("%q: %q, want %q", text, got, want)
 		}
 	}
+	if got := Compare(mail("Her siparişe kupa hediye", "%20 indirim, kis-20"), offer); len(got) != 1 || got[0].Value != "hediye" {
+		t.Errorf("a gift at the end of a subject: %+v", got)
+	}
 	if got := Compare(mail("%20 indirim", "Kod: kis-20"), offer); len(got) != 0 {
 		t.Errorf("an e-mail with its offer in two places: %+v", got)
 	}
@@ -236,6 +244,100 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"0 (532) - 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0 (532) - 123 45 67"}},
 		{"12.500 - 15.000 beden, 444.500 adet, 14440500 parça", audience.Offer{}, nil},
 		{"31 Aralığa kadar", audience.Offer{Ends: "31 Aralık"}, nil},
+		// A number right behind a word, and what only looks like one.
+		{"Tel-0850-123-45-67", audience.Offer{}, []string{PhoneInIt + " 0850-123-45-67"}},
+		{"WhatsApp-05321112233", audience.Offer{}, []string{PhoneInIt + " 05321112233"}},
+		{"tel0850 123 45 67 ya da gsm0532 111 22 33", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67", PhoneInIt + " 0532 111 22 33"}},
+		{"Tel-0850 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"Whatsapp905321112233, Tel-444 1 234", audience.Offer{}, []string{PhoneInIt + " 905321112233", PhoneInIt + " 444 1 234"}},
+		{"Tel-532 111 22 33, tel-90-850-123-45-67", audience.Offer{}, []string{PhoneInIt + " 532 111 22 33", PhoneInIt + " 90-850-123-45-67"}},
+		{"0850 123 45 67, tekrar 0850 123 45 67", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"fiyatlar-500 600 700 8, no-505 1200 300", audience.Offer{}, nil},
+		{"TEL-0850-123-45-67", audience.Offer{}, []string{NotOffered + " TEL-0850-123-45-67"}},
+		{"Kod KIS4442027", audience.Offer{Code: "KIS4442027"}, nil},
+		{"Kod kis4442027", audience.Offer{Code: "kis4442027"}, nil},
+		{"Kod 1234567890", audience.Offer{Code: "1234567890"}, nil},
+		{"Kod KUPON1234567890", audience.Offer{Code: "KUPON1234567890"}, nil},
+		{"Kod KIS4442027", audience.Offer{Code: "KIS20"}, []string{NotOffered + " KIS4442027", OfferLeft + " KIS20"}},
+		{"Kod TELEFON500 0850 123 45 67", audience.Offer{Code: "TELEFON500"}, []string{PhoneInIt + " 0850 123 45 67"}},
+		{"Sipariş-2026123456 yolda, no5 ve no:5, seanslar-10-12-14-16-18", audience.Offer{}, nil},
+		{"12.500-15.000 arası beden", audience.Offer{}, nil},
+		// Promises without a number.
+		{"Ücretsiz kargo", audience.Offer{}, []string{NotOffered + " ücretsiz"}},
+		{"ÜCRETSİZ KARGO", audience.Offer{}, []string{NotOffered + " ücretsiz"}},
+		{"Ucretsiz kargo", audience.Offer{}, []string{NotOffered + " ucretsiz"}},
+		{"Kargo bedava, montaj da ücretsiz", audience.Offer{}, []string{NotOffered + " ücretsiz"}},
+		{"YARI FİYATINA", audience.Offer{}, []string{NotOffered + " yarı fiyat"}},
+		{"Her siparişe kahve hediye!", audience.Offer{}, []string{NotOffered + " hediye"}},
+		{"Hediyeniz hazır", audience.Offer{}, []string{NotOffered + " hediyeniz"}},
+		{"%20 indirim ve ücretsiz kargo", audience.Offer{Discount: "%20"}, []string{NotOffered + " ücretsiz"}},
+		{"%20 indirim", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz"}},
+		{"%20 indirim, kargo bizden bedava", audience.Offer{Discount: "%20 indirim ve ücretsiz kargo"}, nil},
+		{"Kargo bedava", free, []string{OfferLeft + " ücretsiz kargo"}},
+		{"Kargo bizden", audience.Offer{}, []string{NotOffered + " kargo bizden"}},
+		{"300 TL ve üzeri kargo bizden", audience.Offer{Discount: "300 TL üzeri ücretsiz kargo"}, nil},
+		{"Yarı fiyatına", audience.Offer{Discount: "%50 indirim"}, nil},
+		{"%20 indirim, ikinci ürüne %50", audience.Offer{Discount: "%20 indirim, ikinci ürün yarı fiyatına"}, nil},
+		{"%50 indirim", audience.Offer{Discount: "yarı fiyat"}, nil},
+		{"%50 indirim", audience.Offer{Discount: "yarı fiyat ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz"}},
+		{"Kapınıza gelir", audience.Offer{Discount: "yarı fiyat ve ücretsiz kargo"}, []string{OfferLeft + " ücretsiz", OfferLeft + " yarı fiyat"}},
+		{"%60 indirim", audience.Offer{Discount: "yarı fiyat"}, []string{NotOffered + " %60", OfferLeft + " yarı fiyat"}},
+		{"Kodunuz: BEDAVA-20", audience.Offer{Code: "BEDAVA-20"}, nil},
+		{"Kodunuz: BEDAVA. Montaj da bedava.", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"%10 indirim. Kodunuz: ucretsizkargo.", audience.Offer{Discount: "%10 ve ücretsiz kargo", Code: "UCRETSIZKARGO"}, []string{OfferLeft + " ücretsiz"}},
+		{"KARGO BEDAVA! Kod: BEDAVA", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"KARGO BEDAVA! BEDAVA koduyla", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"BEDAVA ile alın", audience.Offer{Code: "BEDAVA"}, nil},
+		// A code is called one before it and behind it, in any case of its letters,
+		// and in the offer as well as in the text. Without that it is a word.
+		{"%10 indirim, kod BEDAVA", audience.Offer{Discount: "%10 indirim, kod BEDAVA", Code: "BEDAVA"}, nil},
+		{"bedava koduyla alın", audience.Offer{Code: "BEDAVA"}, nil},
+		{"Kodunuz: ücretsiz", audience.Offer{Code: "ÜCRETSİZ"}, nil},
+		{"Kodunuz: bedava", audience.Offer{Code: "BEDAVA"}, nil},
+		{"Kargo bedava", audience.Offer{Code: "BEDAVA"}, []string{NotOffered + " bedava"}},
+		{"KARGO BEDAVA! Kod: BEDAVA", audience.Offer{Discount: "KARGO BEDAVA", Code: "BEDAVA"}, nil},
+		{"%10 indirim. Kodunuz: UCRETSIZKARGO.", audience.Offer{Discount: "%10 ve ücretsiz kargo", Code: "UCRETSIZKARGO"}, []string{OfferLeft + " ücretsiz"}},
+		// A gift that is the discount, and one that comes on top of it.
+		{"250 TL indirim hediye ediyoruz", audience.Offer{Discount: "250 TL"}, nil},
+		{"Teşekkür hediyemiz: 250 TL indirim", audience.Offer{Discount: "250 TL"}, nil},
+		{"Teşekkür hediyemiz: 250 TL indirim\n\nBekleriz.", audience.Offer{Discount: "250 TL"}, nil},
+		{"Hediyemiz: 250 TL'lik indirim.", audience.Offer{Discount: "250 TL"}, nil},
+		{"Hediyeniz: 250 TL. Bekleriz.", audience.Offer{Discount: "250 TL"}, nil},
+		{"Hediyemiz: 250 TL, hemen gelin", audience.Offer{Discount: "250 TL"}, nil},
+		{"Hediyemiz: 250 TL, kupa", audience.Offer{Discount: "250 TL"}, nil}, // the price of the one above
+		{"Teşekkür hediyemiz: 250 TL değerinde kupa", audience.Offer{Discount: "250 TL"}, []string{NotOffered + " hediyemiz"}},
+		{"Teşekkür hediyemiz: 250 TL indirim ve kupa", audience.Offer{Discount: "250 TL"}, []string{NotOffered + " hediyemiz"}},
+		{"Teşekkür hediyemiz: kupa ve 250 TL indirim", audience.Offer{Discount: "250 TL"}, []string{NotOffered + " hediyemiz"}},
+		{"100 TL indirim hediyeniz sizi bekliyor", audience.Offer{Discount: "100 TL"}, nil},
+		{"%20 indirim ve kupa hediye", audience.Offer{Discount: "%20"}, []string{NotOffered + " hediye"}},
+		{"%20 indirim, kupa hediyemiz de var", audience.Offer{Discount: "%20"}, []string{NotOffered + " hediyemiz"}},
+		{"100 TL hediye çeki", audience.Offer{Discount: "100 TL"}, []string{NotOffered + " hediye çeki"}},
+		{"%20 indirim", audience.Offer{Discount: "%20 indirim ve kahve hediye"}, []string{OfferLeft + " hediye"}},
+		{"14 Şubat hediyemiz sizi bekliyor", audience.Offer{Ends: "14 Şubat"}, []string{NotOffered + " hediyemiz"}},
+		{"Tel: 0850 123 45 67 hediyeniz hazır", audience.Offer{}, []string{PhoneInIt + " 0850 123 45 67", NotOffered + " hediyeniz"}},
+		{"#hediyeniz hazır", audience.Offer{}, []string{NotOffered + " hediyeniz"}},
+		{"KIS20 hediyemiz sizi bekliyor", audience.Offer{Code: "KIS20"}, []string{NotOffered + " hediyemiz"}},
+		{"%20 indirim", audience.Offer{Discount: "%20 indirim ve hediye kahve"}, []string{OfferLeft + " hediye"}},
+		{"%20 indirim, kahve hediye", audience.Offer{Discount: "%20 indirim ve kahve hediye"}, nil},
+		{"Kahve hediye.", audience.Offer{Discount: "hediye kahve"}, []string{OfferLeft + " hediye kahve"}},
+		{"3 al 2 öde", audience.Offer{}, []string{NotOffered + " 3 al 2 öde"}},
+		{"1 alana 1 bedava", audience.Offer{}, []string{NotOffered + " 1 alana 1 bedava"}},
+		{"1 alana 1 bedava", audience.Offer{Discount: "1 alana 1 bedava"}, nil},
+		{"3 alana 1 bedava", audience.Offer{Discount: "%10 ve 2 alana 1 bedava"}, []string{OfferLeft + " %10", NotOffered + " 3 alana 1 bedava", OfferLeft + " 2 alana 1 bedava"}},
+		{"3 alın 2 ödeyin. 3 AL 2 ÖDE!", audience.Offer{}, []string{NotOffered + " 3 alın 2 ödeyin"}},
+		{"3 kitap alın, 2 kitap ödeyin", audience.Offer{Discount: "3 al 2 öde"}, nil},
+		{"Kapınıza gelir", audience.Offer{Discount: "3 al 2 öde"}, []string{OfferLeft + " 3 al 2 öde"}},
+		{"%10 indirim", audience.Offer{Discount: "%10 indirim ve 3 al 2 öde"}, []string{OfferLeft + " 3 al 2 öde"}},
+		{"2 alana 1 bedava", audience.Offer{Discount: "2 al 1 öde"}, []string{NotOffered + " 2 alana 1 bedava", OfferLeft + " 2 al 1 öde"}},
+		{"1 alana 1 ürün bedava, 2 alana 3. ürün ücretsiz", audience.Offer{}, []string{NotOffered + " 1 alana 1 ürün bedava", NotOffered + " 2 alana 3. ürün ücretsiz"}},
+		{"BİR ALANA BİR HEDİYE", audience.Offer{Discount: "1 alana 1 bedava"}, nil},
+		{"3 masal 2 kitap hediye", audience.Offer{Discount: "2 kitap hediye"}, nil},
+		{"2 alana 100 TL indirim", audience.Offer{Discount: "100 TL"}, nil},
+		// Neither a gift to choose nor a price is a promise.
+		{"Sevdiklerinize hediye seçin, hediyelik ürünler geldi", audience.Offer{}, nil},
+		{"Yılbaşı hediyenizi seçmek için son günler, annenize en güzel hediye!", audience.Offer{}, nil},
+		{"Kargo ücreti 30 TL", audience.Offer{Discount: "30 TL"}, nil},
+		{"500 TL'lik alana 50 TL", audience.Offer{Discount: "500 TL'ye 50 TL"}, nil},
 		// A part of something is no day, and a row of sizes no number to call.
 		{"İkinci ürün 1/2 fiyatına", audience.Offer{}, nil},
 		{"Fiyatın 1/2'si bizden, 3/4 oranında", audience.Offer{}, nil},
@@ -250,6 +352,8 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Son gün 5/12 fiyatlar artıyor", audience.Offer{Ends: "5 Aralık"}, nil},
 		{"Son gün 5/12 ücretsiz kargo", audience.Offer{Discount: "ücretsiz kargo", Ends: "5 Aralık"}, nil},
 		{"4 ocaklı set", audience.Offer{}, nil},
+		{"3/4 kollu bluzlarda %20 indirim", audience.Offer{Discount: "%20 indirim"}, nil},
+		{"3/4 kolay taksit", audience.Offer{}, []string{NotOffered + " 3 Nisan"}},
 		{"10 Ocakta bitiyor", until, nil},
 		{"36 38 40 42 44 beden", audience.Offer{}, nil},
 		{"36-38-40-42-44 numaralar", audience.Offer{}, nil},
@@ -271,8 +375,38 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Son gün 10 Ocak", audience.Offer{Ends: "10 Ocak'a kadar"}, nil},
 		{"Son gün 10 Ocak/18:00", until, nil},
 		{"31.12.2026/23:59'a kadar", audience.Offer{Ends: "31 Aralık"}, nil},
+		{"Son gün 10 Ocak saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Saat 10'da başlar, son gün 18.10", audience.Offer{Ends: "18 Ekim"}, nil},
+		{"Saat 10.10.2027'de duruyor", audience.Offer{Ends: "10 Ekim"}, nil},
 		{"10 Ocak 0:00'a kadar", audience.Offer{Ends: "10 Ocak 00:00"}, nil},
 		{"10 Ocak 00:00", audience.Offer{Ends: "10 Ocak 0:00"}, nil},
+		// "Saat" is a watch and a count of hours as well.
+		{"Son 24 saat 31.12'ye kadar %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " 31 Aralık"}},
+		{"Akıllı saat 18.10'a kadar %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " 18 Ekim"}},
+		{"Son 48 saat\n11.12'ye kadar", audience.Offer{Ends: "11 Aralık"}, nil},
+		{"Son 24 saat 11.12'ye kadar", audience.Offer{Ends: "11 Aralık"}, nil},
+		{"Bugün saat 31.12'ye kadar", audience.Offer{Ends: "31 Aralık"}, nil},
+		{"Son gün saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, []string{OfferLeft + " 10 Ocak"}},
+		{"Son gün 10.01.2027 saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Son gün 10.01 saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Son gün 10/1 saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Son gün 10 Ocak Cuma saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"SON GÜN 10 OCAK CUMARTESİ SAAT 18.10", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Pazartesi saat 18.10'a kadar", audience.Offer{}, nil},
+		{"Salı saat 18.10'a kadar", audience.Offer{}, nil},
+		{"Çarşamba saat 18.10'a kadar", audience.Offer{}, nil},
+		{"Perşembe saat 18.10'a kadar", audience.Offer{}, nil},
+		{"Pazar saat 18.10'a kadar", audience.Offer{}, nil},
+		{"Son gün 10 Ocak, saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Son gün 10 Ocak 2027 saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Kapanış bugün saat\n11.12'ye kadar", audience.Offer{Ends: "11 Aralık"}, nil},
+		{"Son gün 5/12 kol saatlerinde %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " 5 Aralık"}},
+		{"Son gün 3/4 kol saatlerinde %20 indirim", audience.Offer{Discount: "%20 indirim", Ends: "3 Nisan"}, nil},
+		// What stands behind "kodla" is no code.
+		{"%10 indirim, kod: BEDAVA", audience.Offer{Discount: "%10 indirim ve bu kodla bedava kargo", Code: "BEDAVA"}, []string{OfferLeft + " bedava"}},
+		{"%10 indirim, kodunuz: ÜCRETSİZ. Bu kodla ücretsiz kargo!", audience.Offer{Discount: "%10 indirim", Code: "ÜCRETSİZ"}, []string{NotOffered + " ücretsiz"}},
+		{"31 Aralık 18:00'e kadar", audience.Offer{Ends: "31 Aralık 24:00"}, []string{OfferLeft + " 24:00"}},
+		{"31 Aralık saat 24'e kadar", audience.Offer{Ends: "31 Aralık 24:00"}, nil},
 		{"10 Ocak 23:59'a kadar", audience.Offer{Ends: "10 Ocak saat 18'e kadar"}, []string{OfferLeft + " 18:00"}},
 		{"10 Ocak 00:30'a kadar", audience.Offer{Ends: "10 Ocak 0:30"}, nil},
 		{"10 Ocak saat 18'e kadar", audience.Offer{Ends: "10 Ocak 18:00"}, nil},
@@ -297,6 +431,19 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%q: %q, want %q", c.text, got, c.want)
 		}
+	}
+}
+
+// A text that says the offer word for word leaves nothing out and adds
+// nothing, whatever the offer is, and in whichever form its letters came.
+func TestATextThatIsTheOffer(t *testing.T) {
+	for _, offer := range []string{"250 TL hediye", "%20 indirim hediyemiz", "2 ürün alana 100 TL hediye çeki", "100 TL'lik hediye çeki", "3 al 2 öde", "3 al 2 o\u0308de", "2 alana 1 bedava ve ücretsiz kargo", "kahve hediye", "%20 indirim ve kahve hediye", "yarı fiyatına", "ikinci ürün %50 indirimli", "300 TL üzeri kargo bizden", "10 Ocak'a kadar hediye paketi bedava"} {
+		if got := Compare(sms(offer), audience.Offer{Discount: offer}); len(got) != 0 {
+			t.Errorf("%q: %+v, want no warning", offer, got)
+		}
+	}
+	if got := Compare(sms("3 alın 2 ödeyin"), audience.Offer{Discount: "3 al 2 o\u0308de"}); len(got) != 0 {
+		t.Errorf("a letter in two characters: %+v", got)
 	}
 }
 

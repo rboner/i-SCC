@@ -16,8 +16,8 @@ export function SentCampaign({
 }: {
   campaign: Campaign;
   catalog: Catalog | undefined;
-  /** It was approved while this page was open: on it, or somewhere else. */
-  approved: 'here' | 'meanwhile' | undefined;
+  /** It was approved while this page was open: from its own preview, from another one, or nobody knows. */
+  approved: 'here' | 'elsewhere' | 'meanwhile' | undefined;
   onEnd: () => Promise<void>;
 }) {
   // What was sent is what the preview had. The draft that this page still has can be another one.
@@ -26,10 +26,14 @@ export function SentCampaign({
     <>
       <Hidden component="h1">Kampanya {campaign.id}</Hidden>
       {isKnown && <AnnotatedBrief brief={campaign.brief} phrases={campaign.audience?.criteria ?? []} />}
+      {approved === 'elsewhere' && (
+        <Alert severity="warning">
+          Bu kampanya başka bir önizlemeden onaylandı. Giden mesajlar sizin gördüğünüzden farklı olabilir.
+        </Alert>
+      )}
       {approved === 'meanwhile' && (
         <Alert severity="warning">
-          Bu kampanya bu arada onaylandı. Kaydetmediğiniz değişiklikler gönderilmedi.
-          {isKnown && ' Giden kural ve metinler aşağıda.'}
+          Bu kampanya bu arada onaylandı. Kaydetmediğiniz değişiklikler gönderilmedi. Giden kural ve metinler aşağıda.
         </Alert>
       )}
       <Tracking id={campaign.id} ended={campaign.status === 'completed'} focus={approved !== undefined} onEnd={onEnd} />

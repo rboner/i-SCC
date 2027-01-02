@@ -20,11 +20,14 @@ export function DraftCampaign({
   catalog,
   onChange,
   onApproved,
+  onElsewhere,
 }: {
   campaign: Campaign;
   catalog: Catalog | undefined;
   onChange: () => Promise<void>;
-  onApproved: (already: boolean) => void;
+  onApproved: () => void;
+  /** It turns out that somebody has approved it from another preview. */
+  onElsewhere: () => void;
 }) {
   const { reading, isOther, asking, read, failed, onClose } = useReading(campaign, onChange);
   // Why a change of the rule or of a phrase was not taken, also when the campaign has another brief by now.
@@ -148,12 +151,15 @@ export function DraftCampaign({
           audience={audience}
           unsaved={unsaved}
           everybody={audience.segment.scope === 'everyone' || counted?.everyone === true}
+          reach={counted}
           // The numbers come after the campaign: they are those of its rule.
-          onRefused={(why) => {
+          onRefused={async (why) => {
             setRefused({ why, campaign });
-            void onChange().then(reach.reload);
+            await onChange();
+            void reach.reload();
           }}
           onApproved={onApproved}
+          onElsewhere={onElsewhere}
         />
       )}
     </>

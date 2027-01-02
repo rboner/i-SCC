@@ -867,6 +867,87 @@ What day 6 and 7 of the plan ask for and needs no key:
 
 The reviewer of this change had seven advisory findings and no blocking one, and all are closed: `DECISIONS.md` said more than the code does about what a text may promise, and left out that a repeat is only safe while the provider keeps its keys; two choices had no alternative; the tests and the reviewers had been given different breaks, and four failures of the test setup were not mentioned; a mistake that `DECISIONS.md` names had no entry here; and the README and `compose.yaml` each had a sentence from before the sending and the page were there.
 
+### 2026-12-30 What the audits of the review, of the audit fixes and of the page left open
+
+The session that wrote the plan had #26, #27 and #28 tried by agents of its own, #27 and #28 by running them. Nobody could send a campaign that its marketer had not seen. What its lists still had was looked at in the code of #29. Then five agents, who could only read, were each given a group of the claims and the fix that was planned, and told to refute both. All claims that were left were right. Of the planned fixes five would have been wrong, and are not in this change.
+
+**Who is asked**
+
+- The word for "everyone" is needed from nine in ten customers on, exactly nine in ten included. "In Konya or not in Konya" had 4,815 of 5,000 and went out without it. The entry on the audit had left this to the developer; the session that wrote the plan passed on the developer's word on it ("%90'da istensin"). Those who match are counted and not those who can be reached, because it is about what the rule means. The price is that "Kayseri hariç" needs the word as well, so the page no longer calls it "bütün müşteriler" but says how many of how many. Not in Antalya, and age 24 and over, stay just below. The 95% from which a condition is said to leave out nearly everybody is another border and stays. `reviews.everyone` means this from here on; the comment in migration 0008 is from before.
+- The word is given for one version of the audience. A tab that was open had carried it over to an audience that another tab saved in the meantime. The request for a review now names the version, and gets a 409, `moved`, when there is another one. It may be left out, for whoever calls by hand.
+- "VIP üyelere", called a part of the offer and mapped, had opened a campaign to all of Konya without a word. Planned was a warning. It stops now, like every phrase that cannot be a condition: `DECISIONS.md` speaks against a warning for this. That holds for a city, a tier and "VIP". Other words that may name people are a warning after all; "The rule for people was taken back" below says why.
+- An older review than the one that was approved gets a 409, `approved_other`, and not "done". This entry's predecessors had kept that on purpose; the plan (section 14) wants the 409. Which review was approved is asked after the lock and not with it: whoever waited for the lock still sees the reviews of before.
+
+**What is told**
+
+- A promise in words that the offer does not have: "ücretsiz", "bedava", "yarı fiyat", "hediyeniz", "3 al 2 öde". Each row of words is one promise, so "kargo bedava" is the offer "ücretsiz kargo" in other words and no second warning; a plain list would have made the eval count a right text as wrong. "Hediye" alone is no promise, and neither is a gift that is the discount itself.
+- A number to call that stands right behind a word, "Tel-0850 123 45 67". Planned was a count of digits; it would have called the shop's own code KIS4442027 a telephone number. It goes by the shape of a number in Turkey, behind a small letter. "12.500-15.000" was a number to call before and is none now.
+- `texts` in a refusal counts people and not messages. `left_count` and `joined_count` are messages, and the page says so. The English sentence of a refusal says what there is and leaves the zeros out.
+- What the dearest SMS is charged as, next to the longest one: 111 plain letters are one message and 82 with a ş are two.
+- `make reconcile` has a seventh check: every message that the provider accepted while the campaign was sent belongs to a row here. The other six go by our own ids, so none of them saw a message under another key when the row itself looked right: a second one after a lost answer whose repeat did not keep its key. It prints the key and not the address.
+
+**The page**
+
+- What is wrong with an audience or a text stands above it in a yellow box, and what is wrong with a condition next to it. The one of a text is gone while somebody types: it is about the text that is saved.
+- A campaign that is approved while a page still shows it as a draft says so there, and that what was not saved is not in it. "From another preview" is said only when the server knows it: a first version said it to a person whose own approval had gone through and whose answer was lost.
+- The button that sends says what it waits for, and "Listeye git" leads to the box, which can be out of sight.
+- The names that Material UI brings along are Turkish.
+- A page that opened in the moment in which a reading ended said "Brief okunuyor" for ever: it saw the reading when it was drawn, and looked for it a second time when it was gone. It keeps the first. This is older than the change. It was found because a test fell in five breaks that had nothing to do with it, and was not put down to a busy machine.
+
+The three drafts were compared with the code once more. Ten sentences were not right, among them that a rule without a condition is asked about (it is refused), and that a call without a connection is unknown (it is not). Two lines of `docs/guard-tests.md` named guards for requests that cannot be made. The same session passed on that the developer had agreed to its proposals for four open points of the drafts. The drafts say that, and do not say that they were read.
+
+Two more words of the developer came the same way, and are not carried out here: a tolerance of 200 ms for `TestDelayedMessageDoesNotArriveEarly`, and that `CLAUDE.md` and `docs/triage.md` say that the implementer decides about a finding. One loosens a check and the other a rule for agents. The developer is asked directly.
+
+**The change was attacked before it was reviewed**
+
+Four agents who could only read attacked the finished change, each from one side, and four others tried to refute what they found. None of the 37 findings was refuted. Three are left as they are, and of some others a part, because the cure costs more than it is worth here. The two findings that mattered:
+
+- The first form of the rule for people stopped ordinary offers. The page's own example has the code HERKES10, which was read as "herkes"; "TV'lerde %15", "SMS ile müşterilerimize" and "sadece üyelere özel" stopped as well. And it missed the most ordinary groups, "30 yaş üstü müşterilere" and "İzmir'deki müşterilere", because it took every word that ends in i for an object. It compared word by word after that.
+- The word for "everyone" that was carried over, above.
+
+A bundle and a gift are compared in both directions now, "3 alın 2 ödeyin" is seen, and the code BEDAVA no longer stands for a promise. Eight breaks of the page had been caught by no test; each has one now. Left as they are: a 500 of the mock whose database fails after it has kept the message, the comment of migration 0008, "alışveriş yapan müşterilere kargo bedava", which nobody can tell from a group, a gift at the end of a line, and "1 alana ikincisi bedava", which gives two warnings.
+
+**A test that fell by a third of a millisecond**
+
+`TestARoundHasATimeLimit` failed once in the last runs of `make check`: "given up after 599.676ms, want three times its wait of 200 ms". The relay was right. The test began to measure inside the database call, when the clock of the round was already running. It measures from the start of the relay now, and the limit stays at 600 ms: twice the wait instead of three times still fails it. A tolerance would have hidden the same thing.
+
+**What the review of it found**
+
+Three reviewer agents read the change, each with the same packet, and the CI read the text of the pull request and the diff. All they found was right, and it has a test now:
+
+- The text and the offer were not prepared in the same way before their promises were compared. "250 TL hediye" on both sides gave "Teklifte var ama metinde yok: hediye". A test now takes thirteen offers and has the text say each word for word. "Hediyemiz" next to a day was taken for the discount, and an offer of half the price and free shipping lost its warning about the shipping when the text said "%50".
+- "Kayseri müşterilerimize" passed, because Kayseri ends in i like an object. A city of the catalogue is a name now. "Gold hariç tüm üyelere" counted as a phrase that has "gold", so an offer for gold members went to everybody but them. The same kind of test, the audience said twice in the same words, found that a list with a comma stopped without need.
+- When somebody saved another brief while the preview was open, the preview went away with its message that nothing was sent. The page keeps the message where the brief is.
+- "Boş kalan alanı doldurun" stood next to a field with a 0.
+
+- The CI read the fixes once more and found three narrower cases: two phrases that share one list of cities, "SMS ile değerli müşterilerimize", and a message about a change of somebody else that came back later. They are fixed too, and so are two that a reviewer found in these fixes: two lists in one brief were read as one, and the message could still come back under a new reading. The third reading of the CI said that the change does what was asked, and still found a hashtag, "#hediyeniz", that was taken for the discount, and "Sayın müşterilerimiz", that stopped a campaign. Each round found a rarer sentence.
+
+Both kinds of mistake in the words came from rules that were tried with single examples. A sentence that has to hold for every input, "what is the same on both sides gives no warning", finds them sooner than one more example.
+
+**The rule for people was taken back**
+
+A fresh auditor of the session that wrote the plan tried the rule with tables of its own and found that a wrong stop costs more than the one click that had been written here. "Siparişini tamamlayan müşterilere kargo bedava" stopped; whoever went on without it had a text that promised free shipping to everybody, because the phrase, and with it the condition, no longer went to the writer. It proposed to take rules away instead of adding any, and that is what was done:
+
+- The catalogue decides, and not the ends of words. A city, a tier or "VIP" in front of people, or in a plural of its own, stops the campaign unless the rule selects them. The lists of endings, of objects and of words that say which people are gone.
+- Whether such a group is the audience is held against the rule and not against the words of the brief. So "gümüş üyelerimize" and "silver üyelere" are the same, an offer for gold members next to "gold üstü üyelere" stops, which was the one finding left open, and lists, commas and "hariç" need no rule of their own.
+- Everything else that may name people is told, has to be accepted, and stays in the order for the writer. "Herkese" is told too and no longer stops: a rule can only reach fewer than everybody. Instead of: stopping for all of it, as before, or for none. Price: "30 yaş üstü müşterilere %20", taken for an offer, no longer stops, and "yeni koleksiyonu müşterilerimize tanıtalım" is one more line to read.
+
+A first version of this was attacked by three agents who could only read, and all three found the same two holes. It still compared one word with the words of the audience, so "50 yaş üstü" next to "30 yaş üstü" passed without a word; it compares no words of the brief any more. And it cut endings from tiers, so "30 yaş altındaki üyelere" was read as "altın", the tier gold; only cities have endings now. Each cure made the file shorter: from 264 lines to 192, comments included.
+
+Three reviewers and the CI read what came out. They found that a group with the name of the offer's code was hidden ("gold üyelere, kod GOLD"), that "30 yaş üstü Konyalılara" and "“VIP” üyelere" were not judged like their neighbours, and that an "any" rule said twice stopped. None of the cures needed one more word in a list, and one took a branch away: a phrase that is only a name, "VIP" or the code GOLD, is told and no longer stops.
+
+A rule that is changed by hand is held against the offer in the same way, which the AI review of this change found missing: with "gold üyelere %20" and a rule that a person had changed to silver, nobody was asked. The question goes away by itself when the rule has only gold members again. Instead of: leaving it to the person, who has just written the rule. They see the rule and not that the offer names somebody else. Whether a phrase may name other people is worked out anew after every change, and no longer carried along: a warning about "herkese %10" had stayed when the campaign was for everyone in the end.
+
+The auditor also saw that "teşekkür hediyemiz: 250 TL" cost a right text a point in the eval, and that "Yeniden yazdır" was off without a reason next to it. Both are changed.
+
+Broken on purpose, each once: 100 guards of the Go code that this change adds or touches, and 119 of the page, which are all it has. In the end each was caught by a test about it. That was not so at first. One of the page passed: that the customers are counted again after a refusal, because this change had made the test for it say less. One of the Go code passed after the fixes: that a gift of the offer is missed in the text, because the fix had given it a second way. Two more were caught only by the test of the version of the checks, which falls whenever one of those files changes. All four have a test of their own now. So have six of the new rule for people, which the same test alone had caught; one of them was code that did nothing, and is gone.
+
+**Three choices of 2027-01-02, from the open reviews of this step**
+
+- Two names of different fields side by side, "Bursa'daki gold üyelere", are fewer people than a rule takes that wants one or the other, so the campaign stops. With "veya" or a comma between them they are two groups. The other way, to read every list of names as one group, had let an offer for the gold members of Bursa go to all of Bursa.
+- The sentence about nearly everyone is kept with the review, as the first item of the column `to_accept`, and is taken out again when the review is read: nobody ticks it, and the API does not send it. A column of its own would have been cleaner and a migration for one sentence. Until now the approval worked out the numbers anew and wrote down some that nobody had seen.
+- "Saat" makes an hour of "18.10" only behind a day, also with its name, "10 Ocak Cuma saat 18.10", a mark or a word like "gün" and "akşam". Everywhere else a day is read, "akıllı saat 18.10'a kadar": a needless warning costs a look, and a day that is taken for an hour is told to nobody. The first version took any "saat", and all three reviewers found it. They also found "3/4 kol saati" and "bu kodla bedava kargo".
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -973,3 +1054,9 @@ The agent wrote the types of the page, the answers in its tests and the page its
 To see whether a guard has a test, the agent breaks it and runs the tests: when one falls, the guard is "caught". Three times on this day a whole list came back as caught for another reason. The copies of the page lay in a folder that could not be written, so every test failed. Two tests of what serves the page failed without any break. And on a busy machine the first page of a test file took longer than the one second a test waits, so an unrelated test failed in seven breaks, and only the first failure was printed. The agent had reported the first list to the developer as a success.
 
 A break says something only when the same tests pass without it, and when the test that falls is about the guard. The runner now tests the untouched code first and stops when it fails, and prints the failures by name; the list is read for the reason and not only for the word.
+
+### 2026-12-30 A rule that stops campaigns stopped the page's own example
+
+The agent wrote a rule that stops a campaign when a phrase that is called a part of the offer names a group of people. It tried the rule with sentences it had thought of for the rule, twenty of them, and all passed. The page offers seven briefs to begin with, and one of them has the code HERKES10. The rule read that as "herkes", everybody, and would have stopped it for whoever tries the system first. None of the seven was in a test. An agent that was told to attack the change found it, before the pull request was opened.
+
+A rule for words is tried with the sentences that are there already, the examples of the page and the briefs of the eval, and not only with those that were made up for it. `TestTheExamplesOfThePage` has the seven.

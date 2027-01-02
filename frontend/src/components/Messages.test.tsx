@@ -687,11 +687,12 @@ it('does not show the problems of a failed text above one written by hand', asyn
   expect(screen.queryByText(/Henüz metin yok/)).not.toBeInTheDocument();
 });
 
-it('shows the warnings of the present offer while something is typed', async () => {
+it('shows the warnings of the present offer once nothing is typed any more', async () => {
   const { again } = show(withText(written({})));
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
   const warnings = [{ code: 'x', value: '', text: 'Teklifte %10 var.' }];
   again({ ...withText(written({ stale: true, warnings })), version: 3 });
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '{Backspace}');
   expect(screen.getByText('Teklifte %10 var.')).toBeInTheDocument();
   expect(screen.getByText(/başka bir kitle ya da teklif için yazıldı/)).toBeInTheDocument();
 });
@@ -807,9 +808,8 @@ it('forgets the problems of a text once the audience is another one', async () =
 
 it('has no text written anew while a phrase waits', () => {
   show(withText(written({})), undefined, true);
-  // It waits for nothing itself: its text is there.
-  expect(screen.queryByText(/Önce karar bekleyen/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Yeniden yazdır' })).toBeDisabled();
+  expect(screen.getByText('Önce karar bekleyen ifadeye karar verin.')).toBeInTheDocument();
 });
 
 it('keeps the text of a person, and has the other ones written all the same', async () => {
@@ -956,4 +956,22 @@ it('saves nothing when nothing was changed, and shows the subject with a name', 
   expect(part.getByText('Ayşe, merhaba')).toBeInTheDocument();
   await userEvent.type(part.getByRole('textbox', { name: 'Konu' }), '{Enter}');
   expect(asked).not.toHaveBeenCalled();
+});
+
+it('says above a text what is not right with it, until somebody types', async () => {
+  const warnings = [
+    { code: 'not_in_offer', value: '%50', text: 'Metinde var ama teklifte yok: %50' },
+    { code: 'phone_number', value: '444 1 234', text: 'Metinde telefon numarası var: 444 1 234' },
+  ];
+  show(withText(written({ warnings })));
+  const list = () => screen.queryByRole('list', { name: 'SMS: dikkat edilecekler' });
+  const box = screen.getByRole('textbox', { name: 'SMS metni' });
+  expect(within(list() as HTMLElement).getAllByRole('listitem')).toHaveLength(2);
+  expect((list() as HTMLElement).compareDocumentPosition(box)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // It stands there from the beginning, and is not called out.
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await userEvent.type(box, ' ekim');
+  expect(list()).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(list()).toBeInTheDocument();
 });

@@ -146,8 +146,9 @@ func TestAnApprovalRunsTheRuleAsOfItsMoment(t *testing.T) {
 	}
 }
 
-// A second approval changes nothing. It is told how many messages each
-// channel has, and nothing about the numbers nobody kept.
+// A second approval of the same review changes nothing, also when its time is
+// over. It is told how many messages each channel has, and nothing about the
+// numbers nobody kept.
 func TestASecondApprovalChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
@@ -155,7 +156,7 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if _, err := approve(ctx, conn, id, false, now); err != nil {
 		t.Fatal(err)
 	}
-	again, err := approve(ctx, conn, id, false, now.Add(time.Hour))
+	again, err := campaign.Approve(ctx, conn, id, approved(t, conn, id), true, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +194,7 @@ func TestASecondApprovalChangesNothing(t *testing.T) {
 	if err != nil || first.Channels[broker.Email] != (campaign.Counts{Matched: 2, NoConsent: 2}) || first.Channels[broker.SMS].Sending != 2 {
 		t.Fatalf("an approval that writes to one channel of two: %+v, %v", first, err)
 	}
-	again, err = approve(ctx, conn, quiet, false, now)
+	again, err = campaign.Approve(ctx, conn, quiet, approved(t, conn, quiet), true, now)
 	if err != nil || len(again.Channels) != 2 || again.Channels[broker.Email] != (campaign.Counts{SendingOnly: true}) || again.Channels[broker.SMS] != (campaign.Counts{Sending: 2, SendingOnly: true}) {
 		t.Errorf("the second approval of it: %+v, %v, want two messages by SMS and none by e-mail", again, err)
 	}
@@ -375,7 +376,7 @@ func TestAnApprovalChecksTheStoredRuleAgain(t *testing.T) {
 	if _, err := conn.Exec(ctx, "update content_versions set status = 'failed' where id = (select current_sms_content_version_id from campaigns where id = $1)", unfinished); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := campaign.OpenReview(ctx, conn, unfinished, false, now); !wrong(err) || !strings.Contains(err.Error(), "not finished") {
+	if _, err := campaign.OpenReview(ctx, conn, unfinished, 0, false, now); !wrong(err) || !strings.Contains(err.Error(), "not finished") {
 		t.Errorf("a review of a text that failed: %v", err)
 	}
 	nothingWritten(t, conn)

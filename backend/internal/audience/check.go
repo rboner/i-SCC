@@ -55,6 +55,8 @@ func check(a answer, brief string) (Reading, []Fault) {
 	if len(unknown) > 0 {
 		r.openUnknown(a.Rule, unknown)
 	}
+	r.askAboutPeople()
+	r.Warnings = append(r.Warnings, r.mayNameOthers()...)
 	r.Warnings = append(r.Warnings, warnings(r, brief)...)
 	return r, nil
 }
@@ -151,21 +153,84 @@ func (r *Reading) openUnknown(rule *segment.Rule, unknown map[string]string) {
 	r.Segment = without(r.Segment, func(id string) bool { return unknown[id] != "" })
 	for i := range r.Phrases {
 		p := &r.Phrases[i]
-		var missing []string
-		note := "Katalogda böyle bir değer yok: "
+		// A phrase can have both: a city that is none, and a category of a visit.
+		var missing, visited, notes []string
 		for _, id := range p.ConditionIDs {
-			if unknown[id] != "" {
+			switch {
+			case unknown[id] == "":
+			case ofAVisit(rule, id):
+				visited = append(visited, values(rule, id)...)
+			default:
 				missing = append(missing, values(rule, id)...)
 			}
-			if ofAVisit(rule, id) {
-				note = "Ziyaretlerin kategorisi kayıtlı değil: "
-			}
 		}
-		if missing != nil {
-			p.Verdict, p.Note = Unclear, note+strings.Join(missing, ", ")+"."
+		if len(missing) > 0 {
+			notes = append(notes, "Katalogda böyle bir değer yok: "+strings.Join(missing, ", ")+".")
+		}
+		if len(visited) > 0 {
+			notes = append(notes, "Ziyaretlerin kategorisi kayıtlı değil: "+strings.Join(visited, ", ")+".")
+		}
+		if len(notes) > 0 {
+			p.Verdict, p.Note = Unclear, strings.Join(notes, " ")
 		}
 		p.ConditionIDs = slices.DeleteFunc(p.ConditionIDs, func(id string) bool { return unknown[id] != "" })
 	}
+}
+
+// askAboutPeople is for a phrase that says who gets the message and was called a
+// part of the offer, of the tone or of the channels: the rule goes without it,
+// to more people than were meant. The model says of such a phrase that it is
+// mapped, so nothing else asks. It is done again whenever the rule changes:
+// "gold üyelere %20" is in order while the rule has only gold members. When it
+// gets to have only them, the question is answered.
+func (r *Reading) askAboutPeople() {
+	for i, p := range r.Phrases {
+		if p.Resolution == Dropped {
+			continue
+		}
+		if p.Verdict == Unclear && strings.HasPrefix(p.Note, namesPeople(p)) {
+			p.Verdict, p.Note = Mapped, ""
+		}
+		if peopleIn(*r, p) == certainly {
+			p.Verdict, p.Note = Unclear, saysWho(p, r.Offer)
+		}
+		r.Phrases[i] = p
+	}
+}
+
+// mayNameOthers returns a warning for each phrase that may say who gets the
+// message, and that was called something else.
+func (r Reading) mayNameOthers() (told []Warning) {
+	for _, p := range r.Phrases {
+		if peopleIn(r, p) == perhaps {
+			told = append(told, mayNameSomebody(p))
+		}
+	}
+	return told
+}
+
+// inTurkish is what a phrase was called that is not about the audience.
+var inTurkish = map[string]string{RoleOffer: "teklif", RoleTone: "dil", RoleChannel: "kanal"}
+
+// mayNameSomebody is the warning about such a phrase.
+func mayNameSomebody(p Phrase) Warning {
+	return Warning{Kind: PeopleElsewhere, Value: p.Text,
+		Text: fmt.Sprintf("“%s” %s sayıldı. Kime gideceğini söylüyorsa kuralda da olmalı.", p.Text, inTurkish[p.Role])}
+}
+
+// namesPeople is how the note begins of a phrase that was called something else
+// and says who gets the message.
+func namesPeople(p Phrase) string {
+	return fmt.Sprintf("Bu ifade %s sayılmıştı, ama kime gideceğini söylüyor.", inTurkish[p.Role])
+}
+
+// saysWho is what a person is told about such a phrase.
+func saysWho(p Phrase, offer Offer) string {
+	note := namesPeople(p)
+	if p.Role == RoleOffer && offer.Discount != "" {
+		note += " Onsuz devam ederseniz sözleri metne girmez; teklifteki indirim kalır ve kitledeki herkese yazılır."
+	}
+	return note
 }
 
 // clonePhrases copies phrases so that changing the ids of one does not

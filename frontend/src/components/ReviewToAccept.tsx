@@ -3,16 +3,21 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
 
+import type { RefObject } from 'react';
+
 import type { Review } from '../types/api';
 
 /** What a person has to have seen before the approval. */
 export function ReviewToAccept({
   items,
   accepted,
+  box,
   onAccept,
 }: {
   items: Review['to_accept'];
   accepted: boolean;
+  /** The box to tick, for whoever brings the keyboard to it. */
+  box: RefObject<HTMLInputElement | null>;
   onAccept: (is: boolean) => void;
 }) {
   return (
@@ -24,7 +29,13 @@ export function ReviewToAccept({
         ))}
       </ul>
       <FormControlLabel
-        control={<Checkbox checked={accepted} onChange={(e) => onAccept(e.target.checked)} />}
+        control={
+          <Checkbox
+            checked={accepted}
+            onChange={(e) => onAccept(e.target.checked)}
+            slotProps={{ input: { ref: box } }}
+          />
+        }
         label="Hepsini gördüm, bu hâliyle gönderilsin"
       />
     </Alert>
