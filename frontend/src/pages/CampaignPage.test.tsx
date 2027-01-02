@@ -525,6 +525,19 @@ describe('the audience', () => {
     expect(await audience.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
   });
 
+  it('that matches nobody says so', async () => {
+    answers['GET /api/campaigns/1/reach'] = () => counted({ matched: 0, channels: {} });
+    open();
+    expect(await screen.findByText('Bu kurala uyan müşteri yok.')).toBeInTheDocument();
+  });
+
+  it('of people who share an address says how many', async () => {
+    const sms = { matched: 12, no_address: 0, no_consent: 0, duplicate: 3, sending: 9 };
+    answers['GET /api/campaigns/1/reach'] = () => counted({ channels: { sms } });
+    open();
+    expect(await screen.findByText('SMS: 3 kişi adresini başka biriyle paylaşıyor.')).toBeInTheDocument();
+  });
+
   it('that nobody can be reached by says so', async () => {
     const sms = { matched: 12, no_address: 4, no_consent: 8, duplicate: 0, sending: 0 };
     answers['GET /api/campaigns/1/reach'] = () => counted({ channels: { sms } });
@@ -1321,6 +1334,16 @@ describe('the approval', () => {
     expect(why).not.toBeInTheDocument();
   });
 
+  it('that is refused says why until somebody does something about it', async () => {
+    answers['POST /api/campaigns/1/review'] = () => Response.json({ error: 'x', code: 'nobody' }, { status: 422 });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByText(/mesaj alabilecek kimse yok/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled());
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    expect(screen.queryByText(/mesaj alabilecek kimse yok/)).not.toBeInTheDocument();
+  });
+
   it('that is refused says why once, and not again about something that the person does later', async () => {
     answers['POST /api/campaigns/1/review'] = () => {
       delete answers['GET /api/campaigns/1'];
@@ -1514,9 +1537,12 @@ describe('the approval', () => {
   });
 
   it('shows the rule, the offer and what has to be seen before it', async () => {
+    const offer = { ...audience.offer, ends: '10 Ocak' };
+    answers['POST /api/campaigns/1/review'] = () =>
+      Response.json({ ...review, audience: { ...audience, offer } }, { status: 201 });
     const dialog = within(await change());
     expect(dialog.getByText(/Aşağıdaki koşulların hepsini sağlayan müşteriler/)).toBeInTheDocument();
-    expect(dialog.getByText('Teklif: %20, kod BURSA20')).toBeInTheDocument();
+    expect(dialog.getByText('Teklif: %20, kod BURSA20, son gün 10 Ocak')).toBeInTheDocument();
     expect(dialog.getByText("Brief'in bu parçası kullanılmadı: “acele”")).toBeInTheDocument();
     expect(dialog.getByText('SMS, orta uzunlukta: 40 karakter, 1 SMS')).toBeInTheDocument();
     expect(dialog.getByText('Merhaba Ayşe')).toBeInTheDocument();
@@ -1894,15 +1920,27 @@ describe('what came out of a reading', () => {
     },
   );
 
-  it('is said of the brief that was read, when the other tab had saved that one before', async () => {
-    answers['POST /api/campaigns/1/audience'] = () => readAs('refused', true);
+  it.each([
+    ['a refusal', () => readAs('refused', true), /okumayı reddetti/],
+    ['no answer', () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 }), /Claude cevap vermedi/],
+  ])('is said of the brief that was read, when the other tab had saved that one before: %s', async (_, end, said) => {
+    answers['POST /api/campaigns/1/audience'] = end;
     open();
     const again = await screen.findByRole('button', { name: 'Yeniden okut' });
     // The other tab saves it, and this page does not know yet.
     campaign = { ...campaign, brief: 'Öbür brief', rule: '', version: undefined, audience: undefined, texts: {} };
     await userEvent.click(again);
     expect(await screen.findByText('Öbür brief')).toBeInTheDocument();
-    expect(await screen.findByText(/okumayı reddetti/)).toBeInTheDocument();
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled());
+    expect(screen.getByText(said)).toBeInTheDocument();
+  });
+
+  it('is told when the answer was cut off', async () => {
+    answers['POST /api/campaigns/1/audience'] = () => readAs('failed', true);
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(await screen.findByText(/Cevap yarıda kaldı/)).toBeInTheDocument();
   });
 
   it('is said to be of no use when the other tab has saved another brief meanwhile', async () => {
