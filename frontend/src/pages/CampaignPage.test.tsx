@@ -432,6 +432,7 @@ describe('the audience', () => {
     expect(await screen.findByText(/kime gönderileceğini söylemiyor/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Metinleri yazdır' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Önizle ve onayla' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Mesajlar' })).not.toBeInTheDocument();
   });
 
   it('asks about every phrase that waits, whatever it is called', async () => {
@@ -600,6 +601,48 @@ describe('the audience', () => {
       await userEvent.click(part().getByRole('button', { name: 'Vazgeç' }));
       expect(screen.queryByRole('region', { name: 'E-posta' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled();
+    });
+
+    it.each([
+      ['no rule', { version: 8, audience: { ...audience, criteria: [], segment: { scope: 'filtered', rule: null } } }],
+      ['another brief', { brief: 'Öbür brief', version: undefined, audience: undefined, rule: '', texts: {} }],
+    ] as [string, Partial<Campaign>][])('leaves what was typed also when the other tab leaves %s', async (_, next) => {
+      answers['PUT /api/campaigns/1/content/sms'] = () => {
+        const saved: Text = { ...text, version: 4, origin: 'human', body: `${text.body}!` };
+        campaign = { ...campaign, texts: { sms: { current: saved, last: null } }, ...next };
+        return Response.json({ version: 4 });
+      };
+      open();
+      await userEvent.type(await screen.findByRole('textbox', { name: 'E-posta metni' }), '!');
+      await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+      const sms = within(screen.getByRole('region', { name: 'SMS' }));
+      await userEvent.click(sms.getByRole('button', { name: 'Metni kaydet' }));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Gönderim' })).not.toBeInTheDocument());
+      expect(box()).toHaveValue('Bir e-posta!');
+      expect(part().getByText(/Kampanyanın şu an bir kitlesi yok/)).toBeInTheDocument();
+      expect(part().getByRole('button', { name: 'Metni kaydet' })).toBeDisabled();
+      await userEvent.click(part().getByRole('button', { name: 'Vazgeç' }));
+      expect(screen.queryByRole('region', { name: 'E-posta' })).not.toBeInTheDocument();
+      // The one that was saved is not waited for.
+      expect(screen.queryByRole('region', { name: 'Mesajlar' })).not.toBeInTheDocument();
+    });
+
+    it('leaves the first text of a channel that was typed on after it was saved, when there is another brief', async () => {
+      campaign.texts = {};
+      answers['PUT /api/campaigns/1/content/email'] = () => {
+        delete answers['GET /api/campaigns/1'];
+        return Response.json({ version: 1 });
+      };
+      open();
+      await userEvent.type(await screen.findByRole('textbox', { name: 'E-posta metni' }), 'Merhaba');
+      await userEvent.click(part().getByRole('button', { name: 'Metni kaydet' }));
+      expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+      await waitFor(() => expect(part().getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+      await userEvent.type(box(), '!');
+      campaign = { ...campaign, brief: 'Öbür brief', version: undefined, audience: undefined, rule: '', texts: {} };
+      answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+      expect(await screen.findByText('Öbür brief', {}, { timeout: 4000 })).toBeInTheDocument();
+      expect(box()).toHaveValue('Merhaba!');
     });
 
     it('leaves what was typed also when the other tab did it, and it can be saved when the channel is back', async () => {
