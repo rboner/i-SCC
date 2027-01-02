@@ -588,6 +588,17 @@ it('does not take an older good text for an answer to a call that failed', async
   expect(screen.getByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
 });
 
+it('says which text would be sent while a newer one cannot be', () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  const failed = written({ version: 2, status: 'failed', body: 'uzun', problems });
+  const page = show(withText(written({}), failed));
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('uzun');
+  expect(screen.getByText(/bir önceki metin gönderilir/)).toBeInTheDocument();
+  page.unmount();
+  show(withText(null, failed));
+  expect(screen.queryByText(/bir önceki metin gönderilir/)).not.toBeInTheDocument();
+});
+
 it('says that Claude did not want to write a text, and leaves room for one', async () => {
   const { onChange, again } = show(withText(null));
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));

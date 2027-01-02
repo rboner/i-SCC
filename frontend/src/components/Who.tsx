@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
 import { api } from '../api';
-import type { Audience, Campaign, Catalog, Reach } from '../types/api';
+import type { Audience, Campaign, Catalog, Channel, Reach } from '../types/api';
 import type { Loaded } from '../types/page';
 import { count, messages, ruled } from '../words';
 import { Conditions } from './Conditions';
@@ -22,6 +22,7 @@ export function Who({
   catalog,
   busy,
   typed,
+  typedIn,
   onTyped,
   onChange,
 }: {
@@ -32,6 +33,8 @@ export function Who({
   busy: boolean;
   /** The rule is changed and not saved. */
   typed: boolean;
+  /** The channels whose text is typed and not saved. */
+  typedIn: Channel[];
   onTyped: (is: boolean) => void;
   onChange: (what: () => Promise<unknown>) => void;
 }) {
@@ -105,6 +108,7 @@ export function Who({
               audience={audience}
               reach={reach}
               catalog={catalog}
+              typedIn={typedIn}
               focus={saved === version}
               busy={busy}
               onTyped={onTyped}
