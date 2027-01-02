@@ -281,6 +281,26 @@ describe('the audience', () => {
         .getAllByRole('listitem')
         .map((l) => l.textContent),
     ).toEqual(["Bursa'dakişehri Bursa olanlar", '%20Teklif']);
+    // The conditions say the rule, there is nothing to look out for, and nothing is read.
+    const part = within(screen.getByRole('region', { name: 'Kitle' }));
+    expect(part.queryByText(/Aşağıdaki koşulların/)).not.toBeInTheDocument();
+    expect(part.queryByRole('list', { name: 'Dikkat edilecekler' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('says of a phrase whose condition was taken out only that, and not what it was read as', async () => {
+    const gone: Phrase = {
+      source_phrase: "Bursa'daki",
+      role: 'audience',
+      note: 'Şehir olarak okundu.',
+      condition_ids: ['c1'],
+      verdict: 'mapped',
+      open: true,
+    };
+    campaign.audience = { ...audience, criteria: [gone] };
+    open();
+    expect(await screen.findByText(/Bu ifadenin koşulu artık kuralda yok/)).toBeInTheDocument();
+    expect(screen.queryByText(/Şehir olarak okundu/)).not.toBeInTheDocument();
   });
 
   it('asks about a phrase it cannot use, and goes on without it', async () => {
@@ -298,6 +318,7 @@ describe('the audience', () => {
     };
     open();
     expect(await screen.findByText(/Kural bunu ifade edemiyor/)).toHaveTextContent('Dinleme bilgisi yok.');
+    expect(screen.queryByText(/Önce kuraldaki değişikliği/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Bu ifade olmadan devam et' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled());
@@ -638,8 +659,11 @@ describe('another brief', () => {
 
   it('that is written and not read holds up the approval of the one before', async () => {
     await write();
+    const brief = within(screen.getByRole('region', { name: 'Brief' }));
+    expect(brief.queryByText(/Önce değişikliği kaydedin/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(brief.queryByText(/Önce değişikliği kaydedin/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled();
   });
 
@@ -1280,6 +1304,22 @@ describe('the approval', () => {
     expect(dialog.getByRole('checkbox')).toBeChecked();
   });
 
+  it('of an e-mail without an offer, and with nothing to be seen, asks for nothing and counts no letters', async () => {
+    const typical = { name: 'Ayşe', subject: 'Yeni sezon', body: 'Merhaba', letters: 7 };
+    const plain = { ...audience, offer: { discount: '', code: '', ends: '' } };
+    answers['POST /api/campaigns/1/review'] = () =>
+      Response.json(
+        { ...review, audience: plain, channels: { email: { ...review.channels.sms, typical } }, to_accept: [] },
+        { status: 201 },
+      );
+    const dialog = within(await change());
+    expect(dialog.getByText('E-posta, orta uzunlukta')).toBeInTheDocument();
+    expect(dialog.getByText('Yeni sezon')).toBeInTheDocument();
+    expect(dialog.queryByText(/^Teklif/)).not.toBeInTheDocument();
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: '9 e-posta gönder' })).toBeEnabled();
+  });
+
   it('shows how many get a message, and why the others do not', async () => {
     const row = within(await change()).getByRole('row', { name: /^SMS/ });
     const numbers = within(row).getAllByRole('cell');
@@ -1346,6 +1386,7 @@ describe('the approval', () => {
     expect(within(dialog).getByText(/Kitle artık bütün müşteriler/)).toBeInTheDocument();
     expect(within(dialog).getAllByText(/hiçbir şey gönderilmedi/)).toHaveLength(1);
     expect(within(dialog).queryByText(/Yeni eklenen|metni değişti|düzenlendi/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/süresi doldu/)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: '9 SMS gönder' })).not.toBeInTheDocument();
     // Nothing is sent from here any more, so the box holds up nothing.
     await userEvent.click(within(dialog).getByRole('checkbox'));
@@ -1376,6 +1417,7 @@ describe('the approval', () => {
     expect(await within(dialog).findByText(/Yeni eklenen: Can Demir \(SMS\) ve 2 mesaj daha/)).toBeInTheDocument();
     expect(within(dialog).getByText('2 kişinin metni değişti.')).toBeInTheDocument();
     expect(within(dialog).getByText(/teklifi ya da metni düzenlendi/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Artık almayacak|Kitle artık/)).not.toBeInTheDocument();
   });
 
   const anotherBrief = () => {
@@ -1468,6 +1510,51 @@ it('says that there is no connection, and not that there is no campaign', async 
   delete answers['GET /api/campaigns/1'];
   open();
   expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+  // Nobody has a button here, so it goes on by itself.
+  answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+  expect(await screen.findByRole('textbox', { name: 'Kod' }, { timeout: 4000 })).toBeInTheDocument();
+  expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
+});
+
+describe('what was saved and is loaded later', () => {
+  const back = async () => {
+    answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+    await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument(), {
+      timeout: 4000,
+    });
+  };
+
+  it('leaves the keyboard to who types in the rule when it is a text', async () => {
+    answers['PUT /api/campaigns/1/content/sms'] = () => {
+      delete answers['GET /api/campaigns/1'];
+      return Response.json({ version: 4 });
+    };
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'SMS metni' }), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    const code = screen.getByRole('textbox', { name: 'Kod' });
+    await userEvent.type(code, '1');
+    campaign = { ...campaign, texts: { sms: { current: { ...text, version: 4, origin: 'human' }, last: null } } };
+    await back();
+    expect(code).toHaveFocus();
+  });
+
+  it('leaves the keyboard to who types in a text when it is the rule', async () => {
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      delete answers['GET /api/campaigns/1'];
+      return Response.json({ version: 8 });
+    };
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    const sms = screen.getByRole('textbox', { name: 'SMS metni' });
+    await userEvent.type(sms, '!');
+    campaign = { ...campaign, version: 8 };
+    await back();
+    expect(sms).toHaveFocus();
+  });
 });
 
 it('loads a campaign again that could not be loaded at its end', async () => {
@@ -1482,6 +1569,13 @@ it('loads a campaign again that could not be loaded at its end', async () => {
   answers['GET /api/campaigns/1'] = () => Response.json(campaign);
   await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument(), { timeout: 4000 });
   expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
+});
+
+it('can be worked on without the catalogue', async () => {
+  delete answers['GET /api/catalog'];
+  open();
+  expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}');
+  expect(await screen.findByText(/Sunucuya ulaşılamıyor\. Bağlantıyı/)).toBeInTheDocument();
 });
 
 it('says that something is missing when the catalogue cannot be loaded, and shows a sent text without it', async () => {
