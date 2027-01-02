@@ -422,6 +422,10 @@ func TestFromABriefThatIsRead(t *testing.T) {
 	b := start(t)
 	b.expect("a campaign", "POST", "/api/campaigns", `{"brief": "İstanbul'daki podcast dinleyen müşterilere %10 indirim, kod SES10."}`, http.StatusCreated)
 	reading := b.expect("the brief is read", "POST", "/api/campaigns/1/audience", `{}`, http.StatusOK)
+	// The page sees by it whether what came out is about the brief that it shows.
+	if now := b.expect("the campaign", "GET", "/api/campaigns/1", "", http.StatusOK); reading["brief"] == nil || reading["brief"] != now["brief"] {
+		t.Errorf("the reading is of the brief %v, and the campaign has %v", reading["brief"], now["brief"])
+	}
 	if reading["outcome"] != "needs_decision" || reading["version"] != float64(1) || reading["current"] != true || reading["stored"] != false {
 		t.Fatalf("the reading: %v", reading)
 	}

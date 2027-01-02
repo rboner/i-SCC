@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Audience, Campaign, Catalog, Phrase, Reach, Review, Text } from '../types/api';
+import type { Audience, Campaign, Catalog, Phrase, Reach, Reading, Review, Text } from '../types/api';
 import { CampaignPage } from './CampaignPage';
 
 const catalog: Catalog = {
@@ -119,6 +119,9 @@ const open = (state: unknown = null) =>
   );
 /** The numbers of the rule as it is. */
 const counted = (rest: Partial<Reach> = {}) => Response.json({ ...reach, version: campaign.version ?? 0, ...rest });
+/** What came out of the reading of the brief as it is. */
+const readAs = (outcome: Reading['outcome'], current: boolean, of: Partial<Audience> = {}) =>
+  Response.json({ ...audience, ...of, outcome, current, brief: campaign.brief });
 const times = (call: string) => asked.filter((a) => a.call === call).length;
 const bodyOf = (call: string) => asked.findLast((a) => a.call === call)?.body;
 
@@ -132,7 +135,7 @@ describe('the brief', () => {
   };
 
   it('is read anew when somebody asks for that, and an answer that is kept will do the first time', async () => {
-    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'ready', current: true });
+    answers['POST /api/campaigns/1/audience'] = () => readAs('ready', true);
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
     expect(bodyOf('POST /api/campaigns/1/audience')).toEqual({ fresh: true });
@@ -159,7 +162,7 @@ describe('the brief', () => {
     open();
     expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
     campaign = { ...campaign, audience: { ...audience, criteria: [] }, version: 7 };
-    answer(Response.json({ ...audience, outcome: 'ready', current: true }));
+    answer(readAs('ready', true));
     expect(await screen.findByText('12 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
     expect(times('POST /api/campaigns/1/audience')).toBe(1);
   });
@@ -182,7 +185,7 @@ describe('the brief', () => {
       if (!screen.queryByRole('progressbar', { name: 'Brief okunuyor' })) return;
       drawn.disconnect();
       campaign = { ...campaign, audience: { ...audience, criteria: [] }, version: 7 };
-      answer(Response.json({ ...audience, outcome: 'ready', current: true }));
+      answer(readAs('ready', true));
     });
     drawn.observe(document.body, { childList: true, subtree: true });
     open();
@@ -192,14 +195,14 @@ describe('the brief', () => {
 
   it('is read once when the list opens the page, and the page says what came out', async () => {
     campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
-    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...nothing, outcome: 'refused', current: true });
+    answers['POST /api/campaigns/1/audience'] = () => readAs('refused', true, nothing);
     open({ read: true });
     expect(await screen.findByText(/Claude bu brief'i okumayı reddetti/)).toBeInTheDocument();
     expect(times('POST /api/campaigns/1/audience')).toBe(1);
   });
 
   it('that was read for a campaign that has changed meanwhile says so', async () => {
-    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'ready', current: false });
+    answers['POST /api/campaigns/1/audience'] = () => readAs('ready', false);
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
     expect(await screen.findByText(/okunan kitle kullanılmadı/)).toBeInTheDocument();
@@ -226,7 +229,7 @@ describe('the brief', () => {
     };
     answers['POST /api/campaigns/1/audience'] = () => {
       campaign = { ...campaign, audience: nothing, version: 9 };
-      return Response.json({ ...nothing, outcome: 'no_audience', current: true });
+      return readAs('no_audience', true, nothing);
     };
     open();
     await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
@@ -743,7 +746,7 @@ describe('another brief', () => {
     await userEvent.type(box, ' ek');
     expect(box).toHaveValue(`${campaign.brief} yazalım`);
     expect(screen.getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
-    answer(Response.json({ ...audience, outcome: 'ready', current: true }));
+    answer(readAs('ready', true));
     await waitFor(() => expect(box).not.toBeInTheDocument());
   });
 
@@ -756,7 +759,7 @@ describe('another brief', () => {
       return path.endsWith('/brief') ? slow : response;
     });
     answers['PUT /api/campaigns/1/brief'] = () => Response.json({});
-    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'ready', current: true });
+    answers['POST /api/campaigns/1/audience'] = () => readAs('ready', true);
     await write();
     const button = screen.getByRole('button', { name: 'Kitleyi bul' });
     await userEvent.click(button);
@@ -1391,7 +1394,7 @@ describe('what was saved, but whose answer was lost', () => {
 
 describe('what came out of a reading', () => {
   it.each([
-    ['a refusal', () => Response.json({ ...audience, outcome: 'refused', current: true }), /okumayı reddetti/],
+    ['a refusal', () => readAs('refused', true), /okumayı reddetti/],
     ['no answer', () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 }), /Claude cevap vermedi/],
   ])('is not said of another brief, also when nobody knows whether that was saved: %s', async (_, end, said) => {
     campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
@@ -1416,8 +1419,9 @@ describe('what came out of a reading', () => {
     'is not said of a brief that the other tab has saved, before the end of it or after: %s',
     async (current) => {
       answers['POST /api/campaigns/1/audience'] = () => {
+        const answer = readAs('refused', current);
         if (!current) campaign = { ...campaign, brief: 'Öbür brief', version: 8 };
-        return Response.json({ ...audience, outcome: 'refused', current });
+        return answer;
       };
       answers['PUT /api/campaigns/1/content/sms'] = () => {
         campaign = { ...campaign, brief: 'Öbür brief', version: 8 };
@@ -1450,7 +1454,7 @@ describe('what came out of a reading', () => {
       };
       return Response.json({});
     };
-    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'refused', current: true });
+    answers['POST /api/campaigns/1/audience'] = () => readAs('refused', true);
     open();
     await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
     const box = screen.getByRole('textbox', { name: 'Brief' });
@@ -1461,32 +1465,51 @@ describe('what came out of a reading', () => {
     expect(screen.getByText('Başka bir brief')).toBeInTheDocument();
   });
 
-  it('is not said of another brief when somebody comes back to a reading that is under way', async () => {
-    let answer: (response: Response) => void = () => undefined;
-    const slow = new Promise<Response>((done) => (answer = done));
-    const others = fetch;
-    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
-      const response = others(path, init);
-      return path.endsWith('/audience') ? slow : response;
-    });
-    answers['POST /api/campaigns/1/audience'] = () => Response.json({});
-    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
-    const first = open({ read: true });
-    expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
-    first.unmount();
-    campaign = { ...campaign, brief: 'Öbür brief' };
+  it.each([
+    ['a refusal', () => readAs('refused', false), /okumayı reddetti/],
+    ['no answer', () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 }), /Claude cevap vermedi/],
+  ])(
+    'is not said of another brief when somebody comes back to a reading that is under way: %s',
+    async (_, end, said) => {
+      let answer: (response: Response) => void = () => undefined;
+      const slow = new Promise<Response>((done) => (answer = done));
+      const others = fetch;
+      vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+        const response = others(path, init);
+        return path.endsWith('/audience') ? slow : response;
+      });
+      answers['POST /api/campaigns/1/audience'] = () => Response.json({});
+      campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+      const first = open({ read: true });
+      expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
+      first.unmount();
+      const late = end();
+      campaign = { ...campaign, brief: 'Öbür brief' };
+      open();
+      expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
+      answer(late);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled());
+      expect(screen.getByText('Öbür brief')).toBeInTheDocument();
+      expect(screen.queryByText(said)).not.toBeInTheDocument();
+    },
+  );
+
+  it('is said of the brief that was read, when the other tab had saved that one before', async () => {
+    answers['POST /api/campaigns/1/audience'] = () => readAs('refused', true);
     open();
-    expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
-    answer(Response.json({ ...audience, outcome: 'refused', current: false }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled());
-    expect(screen.getByText('Öbür brief')).toBeInTheDocument();
-    expect(screen.queryByText(/okumayı reddetti/)).not.toBeInTheDocument();
+    const again = await screen.findByRole('button', { name: 'Yeniden okut' });
+    // The other tab saves it, and this page does not know yet.
+    campaign = { ...campaign, brief: 'Öbür brief', rule: '', version: undefined, audience: undefined, texts: {} };
+    await userEvent.click(again);
+    expect(await screen.findByText('Öbür brief')).toBeInTheDocument();
+    expect(await screen.findByText(/okumayı reddetti/)).toBeInTheDocument();
   });
 
   it('is said to be of no use when the other tab has saved another brief meanwhile', async () => {
     answers['POST /api/campaigns/1/audience'] = () => {
+      const late = readAs('ready', false);
       campaign = { ...campaign, brief: 'Öbür brief', version: 8 };
-      return Response.json({ ...audience, outcome: 'ready', current: false });
+      return late;
     };
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
@@ -1495,8 +1518,7 @@ describe('what came out of a reading', () => {
   });
 
   it('is said to be of no use also when there was nobody in it, when the campaign has changed meanwhile', async () => {
-    answers['POST /api/campaigns/1/audience'] = () =>
-      Response.json({ ...audience, outcome: 'no_audience', current: false });
+    answers['POST /api/campaigns/1/audience'] = () => readAs('no_audience', false);
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
     expect(await screen.findByText(/okunan kitle kullanılmadı/)).toBeInTheDocument();
