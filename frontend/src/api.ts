@@ -72,7 +72,7 @@ export const api = {
   dropPhrase: (id: number, index: number, version: number) =>
     call<unknown>('POST', `/campaigns/${id}/phrases/${index}/drop`, { version }),
   setSegment: (id: number, segment: Segment, channels: Channel[], offer: Offer) =>
-    call<unknown>('PUT', `/campaigns/${id}/segment`, { ...segment, channels, offer }),
+    call<{ version: number }>('PUT', `/campaigns/${id}/segment`, { ...segment, channels, offer }),
   reach: (id: number, signal?: AbortSignal) => call<Reach>('GET', `/campaigns/${id}/reach`, undefined, signal),
   setText: (id: number, channel: Channel, subject: string, body: string) =>
     call<{ version: number }>(
