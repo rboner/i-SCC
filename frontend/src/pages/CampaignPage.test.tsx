@@ -93,7 +93,7 @@ beforeEach(() => {
     rule: decided.rule,
     version: 7,
     audience: decided,
-    texts: { sms: { current: text, last: text } },
+    texts: { sms: { current: text, last: null } },
   };
   asked = [];
   answers = {
@@ -214,6 +214,13 @@ describe('the brief', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Brief' }), { target: { value: 'ş'.repeat(2001) } });
     expect(await screen.findByText(/en fazla 2\.000 karakter olabilir/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeDisabled();
+  });
+
+  it('that was read for a campaign that has changed meanwhile says so', async () => {
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'ready', current: false });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(await screen.findByText(/okunan kitle kullanılmadı/)).toBeInTheDocument();
   });
 
   it('is not read when somebody only looks', async () => {
@@ -1070,7 +1077,7 @@ it('says that something is missing when the catalogue cannot be loaded, and show
 it('shows who a campaign went to, and the messages of its channels only', async () => {
   campaign.status = 'completed';
   const mail: Text = { ...text, channel: 'email', subject: 'Yeni sezon', body: 'Bir e-posta' };
-  campaign.texts.email = { current: mail, last: mail };
+  campaign.texts.email = { current: mail, last: null };
   open();
   expect(await screen.findByRole('region', { name: 'Kitle' })).toHaveTextContent('şehri Bursa olanlar');
   const messages = screen.getByRole('region', { name: 'Mesajlar' });
