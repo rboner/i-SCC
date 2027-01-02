@@ -47,6 +47,7 @@ export function Who({
   const { held, outdated, onEdit, onSaved, giveUp } = useHeld({ version, value: audience }, typed);
   const form = held ?? { version, value: audience };
   const hasRule = ruled(audience);
+  const sending = messages({ sms: reach?.channels.sms?.sending, email: reach?.channels.email?.sending });
   const waiting = audience.criteria.filter((p) => p.open);
   const open = waiting.length;
   // Those about a condition stand next to it.
@@ -63,7 +64,7 @@ export function Who({
           <Typography>
             {reach.matched === 0
               ? 'Bu kurala uyan müşteri yok.'
-              : `${count(reach.matched)} müşteri. ${messages({ sms: reach.channels.sms?.sending, email: reach.channels.email?.sending }) || 'Hiç mesaj'} gidebilir.`}
+              : `${count(reach.matched)} müşteri. ${sending ? `${sending} gidebilir.` : 'Hiçbirine mesaj gidemez.'}`}
           </Typography>
         )}
       </Stack>
