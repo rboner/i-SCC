@@ -6,20 +6,12 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, ApiError, type Audience, type Campaign, type Reach, type Review } from '../api';
+import { api, ApiError } from '../api';
+import type { Audience, Campaign, Reach, Review } from '../types/api';
+import type { Said } from '../types/page';
 import { CHANNEL, count, UNSAVED } from '../words';
 import { Failure } from './Failure';
 import { ReviewDialog } from './ReviewDialog';
-
-/** What was said about one version of an audience before its approval. */
-interface Said {
-  version: number;
-  everyone?: boolean;
-  asked?: boolean;
-  error?: unknown;
-  /** The error is about the version before this one, and goes with the next. */
-  carried?: boolean;
-}
 
 const moved = (error: unknown) => error instanceof ApiError && error.code === 'moved';
 

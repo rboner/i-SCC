@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Audience, Campaign, Catalog, Reach, Review, Text } from '../api';
+import type { Audience, Campaign, Catalog, Reach, Review, Text } from '../types/api';
 import { CampaignPage } from './CampaignPage';
 
 const catalog: Catalog = {
@@ -642,6 +642,43 @@ describe('the approval', () => {
     expect(within(await change()).queryByText(/olarak ücretlenir/)).not.toBeInTheDocument();
   });
 
+  it('of everybody is meant for one audience, and asked for again when another one is everybody too', async () => {
+    const everybody = (is: boolean) => {
+      answers['GET /api/campaigns/1/reach'] = () =>
+        Response.json(is ? { ...reach, matched: 400, everyone: true } : reach);
+    };
+    let everyone = true;
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      everyone = !everyone;
+      everybody(everyone);
+      campaign = { ...campaign, version: (campaign.version ?? 0) + 1 };
+      return Response.json({});
+    };
+    everybody(true);
+    open();
+    const name = 'Kitle bütün müşteriler, bunu istiyorum';
+    await userEvent.click(await screen.findByRole('checkbox', { name }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name })).not.toBeInTheDocument());
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    expect(await screen.findByRole('checkbox', { name })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+  });
+
+  it('that was given in another tab is seen here, and how far the sending has come', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({ error: 'x', code: 'approved' }, { status: 409 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
+    expect(screen.getByText(/Bu kampanya bu arada onaylandı/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Önizle ve onayla' })).not.toBeInTheDocument();
+  });
+
   it('waits for the texts, and says so', async () => {
     campaign.texts = {};
     open();
@@ -756,6 +793,27 @@ describe('the approval', () => {
     // A new review, and nothing of the old one is ticked.
     await waitFor(() => expect(within(screen.getByRole('dialog')).getByRole('checkbox')).not.toBeChecked());
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: '9 SMS gönder' })).toBeDisabled();
+  });
+
+  it('says who has joined, that texts are others, and that somebody edited', async () => {
+    const changed = {
+      left: [],
+      left_count: 0,
+      joined: [{ customer: 7, name: 'Can Demir', channel: 'sms' }],
+      joined_count: 3,
+      texts: 2,
+      edited: true,
+      everyone: false,
+      everyone_now: false,
+    };
+    answers['POST /api/campaigns/1/approve'] = () =>
+      Response.json({ error: 'x', code: 'changed', changed }, { status: 409 });
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await within(dialog).findByText(/Yeni eklenen: Can Demir \(SMS\) ve 2 mesaj daha/)).toBeInTheDocument();
+    expect(within(dialog).getByText('2 kişinin metni değişti.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/teklifi ya da metni düzenlendi/)).toBeInTheDocument();
   });
 
   const anotherBrief = () => {
