@@ -15,8 +15,8 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
   const location = useLocation();
   const navigate = useNavigate();
   const wanted = (location.state as { read?: boolean } | null)?.read === true && !campaign.audience;
-  // Each with the brief that it is about. It says nothing about another one.
-  const [reading, setReading] = useState<{ brief: string; of: Reading }>();
+  // Each is about one brief, and says nothing about another one.
+  const [reading, setReading] = useState<Reading>();
   // Taken when the page is drawn: a reading can end before the effect below runs, and nobody would ever say that it is over.
   const [found] = useState(() => readingOf(campaign.id));
   const [first] = useState(campaign.brief);
@@ -27,7 +27,7 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
     (brief: string, answer: Promise<Reading>) =>
       answer
         .then(
-          (of) => setReading({ brief, of }),
+          (r) => setReading(r),
           (why: unknown) => setFailed({ brief, why }),
         )
         .then(onChange)
@@ -38,23 +38,23 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
     setAsking(true);
     setFailed(undefined);
     setReading(undefined);
-    return finish(brief, readBrief(campaign.id, fresh));
+    return finish(brief, readBrief(campaign.id, brief, fresh));
   };
 
   useEffect(() => {
     const under = found ?? readingOf(campaign.id);
     if (!wanted && !under) return;
     if (wanted) void navigate('.', { replace: true, state: null });
-    void finish(first, under ?? readBrief(campaign.id, false));
+    void (under ? finish(under.brief, under.answer) : finish(first, readBrief(campaign.id, first, false)));
   }, [wanted, navigate, finish, found, first, campaign.id]);
 
   return {
-    reading: reading?.of,
+    reading,
     /** The campaign has another brief by now than the one that was read. */
     isOther: reading !== undefined && reading.brief !== campaign.brief,
     asking,
     read,
-    error: failed?.brief === campaign.brief ? failed.why : undefined,
-    setError: (why: unknown) => setFailed(why === undefined ? undefined : { brief: campaign.brief, why }),
+    failed: failed?.brief === campaign.brief ? failed.why : undefined,
+    onClose: () => setFailed(undefined),
   };
 }
