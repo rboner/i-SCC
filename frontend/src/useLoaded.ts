@@ -4,8 +4,6 @@ import type { Loaded } from './types/page';
 
 /** How long it waits after a load that failed. */
 const PAUSE = 1000;
-/** A server that is there and does not answer is away as well. */
-const LATE = 15_000;
 /** An answer that stays the same however often it is asked for, such as that there is no such campaign. */
 const isFinal = (error: unknown) => error instanceof ApiError && error.status >= 400 && error.status < 500;
 
@@ -28,27 +26,19 @@ export function useLoaded<T>(load: (signal: AbortSignal) => Promise<T>, key: str
   useEffect(() => {
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // There is an answer, or nobody waits for one any more.
-    let isOver = false;
     const end = (next: (before: typeof state) => typeof state) => {
-      isOver = true;
+      if (stop.signal.aborted) return;
       setState(next);
       waiting.current.splice(0).forEach((done) => done());
     };
-    const fail = (error: unknown) => {
-      if (isOver) return;
-      end((before) => ({ key: question.key, value: before.key === question.key ? before.value : undefined, error }));
-      if (!isFinal(error)) timer = setTimeout(() => setAsked((n) => n + 1), PAUSE);
-    };
-    question.load(stop.signal).then((value) => {
-      if (!isOver) end(() => ({ key: question.key, value }));
-    }, fail);
-    timer = setTimeout(() => {
-      fail(new Error('no answer'));
-      stop.abort();
-    }, LATE);
+    question.load(stop.signal).then(
+      (value) => end(() => ({ key: question.key, value })),
+      (error: unknown) => {
+        end((before) => ({ key: question.key, value: before.key === question.key ? before.value : undefined, error }));
+        if (!stop.signal.aborted && !isFinal(error)) timer = setTimeout(() => setAsked((n) => n + 1), PAUSE);
+      },
+    );
     return () => {
-      isOver = true;
       stop.abort();
       clearTimeout(timer);
     };

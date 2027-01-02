@@ -14,6 +14,8 @@ import (
 
 // Reach is how many people the current audience of a campaign has.
 type Reach struct {
+	// Version is the version of the audience that was counted.
+	Version int64 `json:"version"`
 	// Matched is how many customers the rule selects, and Customers how many
 	// there are.
 	Matched   int `json:"matched"`
@@ -65,6 +67,7 @@ func ReadReach(ctx context.Context, db DB, id int64, now time.Time) (Reach, erro
 			}
 			return ids, nil
 		}
+		r.Version = version
 		ids, err := people(reading.Segment)
 		if err != nil {
 			return err
