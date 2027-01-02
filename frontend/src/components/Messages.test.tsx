@@ -298,11 +298,12 @@ it('forgets the problems of a text once there is a good one from somewhere else'
 });
 
 it('keeps what is typed into a text that failed, also when the audience is another one', async () => {
-  const failed = written({ status: 'failed', body: 'eski' });
+  const failed = written({ status: 'failed', body: 'eski', problems: [{ code: 'too_long', text: 'SMS çok uzun.' }] });
   const { again } = show(withText(null, failed));
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ', düzeltildi');
   again({ ...withText(null, { ...failed, stale: true }), version: 3 });
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('eski, düzeltildi');
+  expect(screen.getByText('SMS çok uzun.')).toBeInTheDocument();
   // It stays while somebody takes letters back, and goes when they give it up.
   const box = screen.getByRole('textbox', { name: 'SMS metni' });
   await userEvent.type(box, '{Backspace>12/}');
@@ -340,6 +341,55 @@ it('says what became of a text whose connection was lost, next to an older one',
   again(withText(old, written({ version: 6, status: 'failed', body: 'uzun', problems })));
   expect(screen.getByText('SMS çok uzun.')).toBeInTheDocument();
   expect(screen.queryByText(/Bağlantı koptu/)).not.toBeInTheDocument();
+});
+
+it('keeps what is written by hand when the audience of a failed text comes back', async () => {
+  const failed = written({ status: 'failed', body: 'eski' });
+  const { again } = show(withText(null, { ...failed, stale: true }));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  again({ ...withText(null, failed), version: 3 });
+  expect(box()).toHaveValue('Merhaba');
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(box()).toHaveValue('eski');
+});
+
+it('keeps what is typed when another tab saves a text, and can give it up without a change too', async () => {
+  const { again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  await userEvent.type(box(), '{Backspace}');
+  expect(box()).toHaveValue('Merhaba {{first_name}}');
+  expect(screen.queryByRole('button', { name: 'Metni kaydet' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(box()).toHaveValue('Öbür sekmeden');
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
+it('does not keep a text that failed because something was typed into it once', async () => {
+  const failed = written({ status: 'failed', body: 'eski' });
+  const { again } = show(withText(null, failed));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'x{Backspace}');
+  again({ ...withText(null, { ...failed, stale: true }), version: 3 });
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+});
+
+it('shows the new text after somebody had typed into the old one and had it written anew', async () => {
+  let loaded = () => {};
+  const onChange = vi.fn(() => new Promise<void>((done) => (loaded = done)));
+  const { again } = show(withText(written({})), onChange);
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Yenisini yazdır' }));
+  act(() => send('final', { outcome: 'ready', current: true, subject: '', body: 'Yeni metin', problems: [] }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  // The new text is here before the writing is over on the page.
+  again(withText(written({ version: 2, body: 'Yeni metin' })));
+  loaded();
+  expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Yeni metin');
 });
 
 it('does not take an older good text for an answer to a call that failed', async () => {

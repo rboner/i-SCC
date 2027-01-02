@@ -41,25 +41,31 @@ export function Message({
   // The version somebody has saved over. The form begins again with the next
   // one, and the keyboard goes back into it.
   const [saved, setSaved] = useState<number>();
-  // The version that somebody is correcting, until it is given up.
-  const [corrected, setCorrected] = useState<number>();
   // A text that failed is shown to be corrected, when there is no other one
-  // or when it has just been written. One for another audience is over, unless
-  // somebody is correcting it: what is typed would be gone with it.
-  const over = newest?.status === 'failed' && newest.stale && corrected !== newest.version;
-  const last = over ? null : newest;
+  // or when it has just been written. One for another audience is over.
+  const last = newest?.status === 'failed' && newest.stale ? null : newest;
   const failed =
     last?.status === 'failed' && last.body !== '' && (!current || last.version > current.version) ? last : null;
-  const shown = failed ?? current;
+  const next = failed ?? current;
+  const generating = draft !== undefined || last?.status === 'generating';
+
+  // The text that somebody types into stays until they save it or give it up,
+  // whatever the campaign would show by now. Otherwise what is typed is gone.
+  const [typed, setTyped] = useState(false);
+  const [held, setHeld] = useState<{ text: Text | null }>();
+  const kept = held && (held.text?.version ?? 0) !== saved;
+  const outdated = kept === true && held.text?.version !== next?.version;
+  if (typed && !generating && !held) setHeld({ text: next });
+  if (held && (generating || (!typed && !outdated))) setHeld(undefined);
+  const shown = kept ? held.text : next;
   const version = shown?.version ?? 0;
   const onEdited = useCallback(
     (channel: Channel, is: boolean) => {
-      if (is) setCorrected(version);
+      setTyped(is);
       onTyped(channel, is);
     },
-    [onTyped, version],
+    [onTyped],
   );
-  const generating = draft !== undefined || last?.status === 'generating';
   return (
     <Paper component="section" aria-label={CHANNEL[channel]} sx={{ p: 2.5 }}>
       <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, mb: 1.5 }}>
@@ -85,7 +91,7 @@ export function Message({
         <MessageWriting draft={draft} channel={channel} />
       ) : (
         <>
-          <MessageTrouble result={result} last={last} />
+          <MessageTrouble result={result} last={shown?.status === 'failed' ? shown : last} />
           {current?.stale && !failed && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Bu metin başka bir kitle ya da teklif için yazıldı.
@@ -105,7 +111,8 @@ export function Message({
             text={shown ?? EMPTY}
             catalog={catalog}
             onTyped={onEdited}
-            onGivenUp={() => setCorrected(undefined)}
+            outdated={outdated}
+            onGivenUp={() => setHeld(undefined)}
             onSaved={() => {
               setSaved(version);
               return onSaved();

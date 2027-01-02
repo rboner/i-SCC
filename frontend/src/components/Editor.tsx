@@ -19,6 +19,7 @@ export function Editor({
   text,
   focus,
   catalog,
+  outdated,
   onTyped,
   onGivenUp,
   onSaved,
@@ -29,6 +30,8 @@ export function Editor({
   /** Takes the keyboard when it appears. */
   focus: boolean;
   catalog: Catalog | undefined;
+  /** The campaign has another text by now, which takes the place of this one when it is given up. */
+  outdated: boolean;
   onTyped: (channel: Channel, is: boolean) => void;
   /** What was typed is thrown away. */
   onGivenUp: () => void;
@@ -100,7 +103,7 @@ export function Editor({
             {text.parts} SMS olarak ücretlenir
           </Typography>
         )}
-        {changed && (
+        {(changed || outdated) && (
           <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
             <Button
               size="small"
@@ -113,9 +116,11 @@ export function Editor({
             >
               Vazgeç
             </Button>
-            <Button type="submit" variant="outlined" size="small" disabled={saving}>
-              Metni kaydet
-            </Button>
+            {changed && (
+              <Button type="submit" variant="outlined" size="small" disabled={saving}>
+                Metni kaydet
+              </Button>
+            )}
           </Stack>
         )}
       </Stack>
