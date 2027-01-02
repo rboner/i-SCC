@@ -290,6 +290,9 @@ it('says what is wrong with a text it does not save, and keeps what was typed', 
   expect(await screen.findByText(/en uzun adla 172 karakter/)).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}, selam');
   expect(onChange).not.toHaveBeenCalled();
+  // What is said about it goes with it.
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(screen.queryByText(/172 karakter/)).not.toBeInTheDocument();
 });
 
 it('takes no letters while a text is saved', async () => {
