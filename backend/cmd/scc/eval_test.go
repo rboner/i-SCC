@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rboner/i-SCC/backend/internal/evalrun"
 	"github.com/rboner/i-SCC/backend/internal/mockclaude"
@@ -58,7 +60,7 @@ func TestEval(t *testing.T) {
 	if err := testdb.Connect(t, settings["DATABASE_URL"]).QueryRow(context.Background(), "select count(*) from information_schema.tables where table_schema = 'public'").Scan(&tables); err != nil || tables != 0 {
 		t.Errorf("the database of the application has %d tables of the eval, %v", tables, err)
 	}
-	folders, err := filepath.Glob(filepath.Join(settings["EVAL_OUT"], "*-mock"))
+	folders, err := filepath.Glob(filepath.Join(settings["EVAL_OUT"], "*-[0-9][0-9][0-9][0-9][0-9][0-9]-mock"))
 	if err != nil || len(folders) != 1 {
 		t.Fatalf("the folders of the results: %v, %v", folders, err)
 	}
@@ -209,5 +211,16 @@ func TestEvalThatIsNotWhole(t *testing.T) {
 	}
 	if content, err := os.ReadFile(reports[0]); err != nil || !strings.Contains(string(content), "**This run is not whole:**") {
 		t.Errorf("the report: %v", err)
+	}
+}
+
+// Two runs of one minute have a folder each, and the later one comes last: that
+// is how the report before the next one is found. An older folder has a name
+// without seconds.
+func TestTheFolderOfARun(t *testing.T) {
+	at := time.Date(2026, 12, 31, 15, 23, 5, 0, time.UTC)
+	names := []string{"2026-12-31-1523-real", folderOf(at, "real"), folderOf(at.Add(time.Second), "real"), folderOf(at.Add(time.Minute), "real")}
+	if names[1] != "2026-12-31-152305-real" || !slices.IsSorted(names) || len(slices.Compact(slices.Clone(names))) != len(names) {
+		t.Errorf("the folders: %q", names)
 	}
 }

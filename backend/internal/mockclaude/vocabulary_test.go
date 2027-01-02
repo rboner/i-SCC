@@ -36,6 +36,9 @@ func TestTheMockAsksAboutAnOr(t *testing.T) {
 	for brief, want := range map[string]int{
 		"Konya'daki ya da gold üyelere yazalım.": 1, "Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere": 1,
 		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": 2,
+		"Konya'daki müşterilere, ya da gold üyelere yazalım.":                 1,
+		"Konya'da olan ya da gold üyelere yazalım.":                           1,
+		"Konya'daki müşterilere %10 indirim, ya da gold üyelere":              1,
 	} {
 		result, _, err := read(t, brief)
 		if open := audience.Open(result.Reading.Phrases, result.Reading.Segment); err != nil || result.Outcome != audience.NeedsDecision || len(open) != want {
@@ -153,11 +156,16 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		"Altınordu'daki müşterilere":                                    audience.NeedsDecision,
 		// Neither of these is a cart that was left: the first asks for people
 		// who bought nothing at all, the others for people without a cart.
-		"Son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayan müşterilere": audience.NeedsDecision,
-		"Son 30 günde sepetine ürün eklemeyen ve alışveriş yapmayan üyelere":    audience.NeedsDecision,
-		"Son 30 günde sepetinde ürün olmayan ve satın almayan üyelere":          audience.NeedsDecision,
-		"Müşterileri yeniden alışveriş yapmaya çağıralım":                       audience.NeedsDecision,
-		"Son 30 günde alışveriş yapmadığını bildiğimiz üyelere":                 audience.NeedsDecision,
+		"Son 30 günde sepetine ürün ekleyip hiç alışveriş yapmayan müşterilere":  audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbir ürün almayan müşterilere":            audience.NeedsDecision,
+		"Son 30 günde sepetine ürün ekleyip hiçbir alışveriş yapmayan üyelere":   audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbirşey almayan üyelere":                  audience.NeedsDecision,
+		"Son 30 günde sepete ekleyip hiçbir şey almayan üyelere":                 audience.NeedsDecision,
+		"Sepetine eklediği hiçbir ürünü almayan müşterilere hatırlatma yapalım.": audience.Ready,
+		"Son 30 günde sepetine ürün eklemeyen ve alışveriş yapmayan üyelere":     audience.NeedsDecision,
+		"Son 30 günde sepetinde ürün olmayan ve satın almayan üyelere":           audience.NeedsDecision,
+		"Müşterileri yeniden alışveriş yapmaya çağıralım":                        audience.NeedsDecision,
+		"Son 30 günde alışveriş yapmadığını bildiğimiz üyelere":                  audience.NeedsDecision,
 	} {
 		result, _, err := read(t, brief)
 		if err != nil || result.Outcome != want {
@@ -196,6 +204,10 @@ func TestAVerbThatTheMockDoesNotKnow(t *testing.T) {
 		"30 yaş üstü olmayanlara %10 indirim",
 		"Bursa'da yaşamayanlara %10 indirim",
 		"Gold olanlar hariç herkese",
+		"Gold olmayanlar hariç müşterilere yazalım.",
+		"Gold olmayan üyeler hariç %10 indirim",
+		"Konya'da olmayanlar hariç herkese %10 indirim",
+		"Konya'da olmayan müşteriler dışındaki herkese",
 		"Gold değil herkese",
 		"Gold üye değilseniz %10 indirim",
 		"Son 30 günde alışveriş yapmış olanlar hariç herkese",

@@ -63,3 +63,8 @@ it('has a word for an address that is none', async () => {
   at('/kampanya/dokuz');
   expect(await screen.findByText('Böyle bir kampanya yok.')).toBeInTheDocument();
 });
+
+it('has a word for a page that is none', () => {
+  at('/yok');
+  expect(screen.getByText('Böyle bir sayfa yok.')).toBeInTheDocument();
+});

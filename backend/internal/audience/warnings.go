@@ -65,7 +65,7 @@ func aboutOffer(r Reading, brief string) []Warning {
 	inBrief := offers(said)
 	invented := func(value string) { out = append(out, madeUp(value)) }
 	if words := added(r.Offer.Discount, said); len(words) > 0 && len(offers(r.Offer.Discount)) > 0 {
-		invented(strings.Join(words, " "))
+		invented(inLine(words))
 	}
 	for _, value := range offered {
 		// What a code looks like is only guessed in a brief, so it is looked for.
@@ -239,8 +239,11 @@ func anotherWord(value, after []rune) bool {
 // longerWords are the words that begin with the name of a day or a month: the
 // name, and how the word goes on.
 var longerWords = [][2]string{
-	{"pazar", "tesi"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
+	{"pazar", "tesi"}, {"pazar", "lık"}, {"pazar", "lığ"}, {"pazar", "cı"}, {"pazar", "yer"},
+	// "Pazarlama", "pazarladığımız", "pazarlıyoruz", and not "pazarları".
+	{"pazar", "lad"}, {"pazar", "lam"}, {"pazar", "lan"}, {"pazar", "las"}, {"pazar", "lat"}, {"pazar", "lay"}, {"pazar", "lıy"},
 	{"cuma", "rtesi"}, {"salı", "ncak"}, {"ocak", "baş"}, {"kasım", "pa"}, {"aralık", "sız"}, {"aralık", "lı"},
+	{"ocak", "lı"}, // "4 ocaklı"
 }
 
 func cartPair(days int) Warning {

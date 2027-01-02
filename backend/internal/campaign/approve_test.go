@@ -382,6 +382,23 @@ func TestAnApprovalChecksTheStoredRuleAgain(t *testing.T) {
 	nothingWritten(t, conn)
 }
 
+// The rule stops being accepted while a review is open, and nobody has edited the
+// campaign. The approval gives the reason, and does not say that somebody did.
+func TestTheStoredRuleIsGoneAtTheApproval(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	r := review(t, conn, id)
+	if _, err := conn.Exec(ctx, `update segment_versions set rule = replace(rule::text, $2, 'Atlantis')::jsonb where campaign_id = $1`, id, here); err != nil {
+		t.Fatal(err)
+	}
+	var changed *campaign.Changed
+	if _, err := campaign.Approve(ctx, conn, id, r.ID, true, now); !wrong(err) || errors.As(err, &changed) || !strings.Contains(err.Error(), "no longer") {
+		t.Errorf("%v, want the reason", err)
+	}
+	nothingWritten(t, conn)
+}
+
 // Everybody is an audience only when the approval says that this is meant. Then
 // every customer who can be written to gets the SMS.
 func TestAnApprovalOfEveryCustomerHasToSaySo(t *testing.T) {
@@ -418,4 +435,28 @@ func TestAnApprovalWithoutARecipientIsRefused(t *testing.T) {
 		t.Errorf("a campaign that nobody would get: %v", err)
 	}
 	nothingWritten(t, conn)
+}
+
+// Everybody who would get the SMS has withdrawn, and its text fits no longer name
+// than theirs, not even the neutral one. Nobody gets it, so it stops no e-mail.
+func TestATextThatNobodyGetsStopsNothing(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := ready(t, conn)
+	withdraw := func(where string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, "update channel_consents set allowed = false where "+where); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withdraw("channel = 'sms' and address <> '905321110004'")
+	tight := strings.Repeat("a", content.Budget(broker.SMS)-len("Deniz")) + content.FirstName
+	if _, err := campaign.SetContent(ctx, conn, id, broker.SMS, "", tight, now); err != nil {
+		t.Fatal(err)
+	}
+	withdraw("channel = 'sms'")
+	approval, err := campaign.Approve(ctx, conn, id, review(t, conn, id).ID, true, now)
+	if err != nil || approval.Channels[broker.SMS].Sending != 0 || approval.Channels[broker.Email].Sending == 0 {
+		t.Errorf("the approval: %+v, %v; want e-mails and no SMS", approval, err)
+	}
 }
