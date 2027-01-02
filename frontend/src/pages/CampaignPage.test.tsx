@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -1045,11 +1045,13 @@ describe('the approval', () => {
     expect(screen.queryByText(/Siz onaylamadan hiçbir şey gönderilmez/)).not.toBeInTheDocument();
   });
 
-  it('is not left while another preview is on its way, which would open by itself', async () => {
+  it.each([
+    ['comes late', () => Response.json({ ...review, id: 6 }, { status: 201 })],
+    ['is refused late', () => Response.json({ error: 'x', code: 'nobody' }, { status: 422 })],
+  ])('can be left while another preview is on its way, and stays closed when that %s', async (_, late) => {
     answers['POST /api/campaigns/1/approve'] = () =>
       Response.json({ error: 'x', code: 'review_over' }, { status: 409 });
-    const box = await change();
-    const dialog = within(box);
+    const dialog = within(await change());
     await userEvent.click(dialog.getByRole('checkbox'));
     await userEvent.click(dialog.getByRole('button', { name: '9 SMS gönder' }));
     const again = await dialog.findByRole('button', { name: 'Yeniden önizle' });
@@ -1061,12 +1063,20 @@ describe('the approval', () => {
     );
     await userEvent.click(again);
     expect(again).toBeDisabled();
-    expect(dialog.getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
-    fireEvent.keyDown(box, { key: 'Escape' });
-    expect(box).toBeInTheDocument();
-    answer(Response.json({ ...review, id: 6 }, { status: 201 }));
-    expect(await screen.findByRole('button', { name: '9 SMS gönder' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Vazgeç' })).toBeEnabled();
+    await userEvent.click(dialog.getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // Another one can be asked for at once, and the one that comes too late is nobody's.
+    vi.stubGlobal('fetch', others);
+    const open = screen.getByRole('button', { name: 'Önizle ve onayla' });
+    expect(open).toBeEnabled();
+    await act(async () => {
+      answer(late());
+      await slow;
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/mesaj alabilecek kimse yok/)).not.toBeInTheDocument();
+    await userEvent.click(open);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('is not left while it is on its way, says why it failed, and can be left then', async () => {

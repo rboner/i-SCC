@@ -42,7 +42,7 @@ export function ReviewDialog({
 }: {
   campaign: number;
   review: Review;
-  /** Another one is on its way, and takes the place of this one. */
+  /** Another one is on its way, and takes the place of this one unless this is closed. */
   loading: boolean;
   /** Opens a new review in the place of this one. */
   onAgain: () => void;
@@ -82,7 +82,7 @@ export function ReviewDialog({
   return (
     <Dialog
       open
-      onClose={busy || loading ? undefined : onClose}
+      onClose={busy ? undefined : onClose}
       maxWidth="md"
       fullWidth
       aria-labelledby="review-title"
@@ -135,7 +135,7 @@ export function ReviewDialog({
         <Typography variant="body2" color="textSecondary" sx={{ mr: 'auto', width: { xs: '100%', sm: 'auto' } }}>
           {time(review.expires_at)} saatine kadar geçerli
         </Typography>
-        <Button onClick={onClose} disabled={busy || loading}>
+        <Button onClick={onClose} disabled={busy}>
           Vazgeç
         </Button>
         {changed || over ? (
