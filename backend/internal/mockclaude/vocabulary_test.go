@@ -363,10 +363,13 @@ func TestTheOfferInsideAQuestion(t *testing.T) {
 		open, discount string
 		channels       []string
 	}{
-		"Gold üyelere %20 indirim verelim ama mesaj çok uzun olmasın.":         {"Gold üyelere", "%20 indirim", both},
-		"Herkese yazalım, gold üyelere %20 indirim SMS'i göndermeyelim.":       {"gold üyelere", "%20 indirim", both},
-		"Gold üyelere %50 indirimi duyurmayalım, herkese %10 indirim verelim.": {"Gold üyelere %50 indirimi duyurmayalım", "%10 indirim", both},
-		"Herkese yazalım, gold üyelere 10 Ocak'a kadar SMS göndermeyelim.":     {"gold üyelere 10 Ocak'a kadar SMS göndermeyelim", "", both},
+		"Gold üyelere %20 indirim verelim ama mesaj çok uzun olmasın.":                 {"Gold üyelere", "%20 indirim", both},
+		"Herkese yazalım, gold üyelere %20 indirim SMS'i göndermeyelim.":               {"gold üyelere", "%20 indirim", both},
+		"Gold üyelere %50 indirimi duyurmayalım, herkese %10 indirim verelim.":         {"Gold üyelere %50 indirimi duyurmayalım", "%10 indirim", both},
+		"Gold üyelere SMS gönderelim ancak mesaj uzun olmasın.":                        {"Gold üyelere", "", []string{"sms"}},
+		"Gold üyelere SMS gönderelim ama mesaj çok uzun olmasın.":                      {"Gold üyelere", "", []string{"sms"}},
+		"%10 indirim başladı. Gold üyelere e-posta gönderelim fakat fiyat yazmayalım.": {"Gold üyelere", "%10 indirim", []string{"email"}},
+		"Herkese yazalım, gold üyelere 10 Ocak'a kadar SMS göndermeyelim.":             {"gold üyelere 10 Ocak'a kadar SMS göndermeyelim", "", both},
 	} {
 		result, _, err := read(t, brief)
 		open := audience.Open(result.Reading.Phrases, result.Reading.Segment)

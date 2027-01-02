@@ -44,19 +44,24 @@ var (
 	denies = regexp.MustCompile(`^de[gğ]il|m[ae]z(?:l[ae]r|[ds].*)?$`)
 	// What begins something else: "ama acil değil", "göndermek istediğimiz mesaj
 	// hazır değil", and a reason: "çünkü mağazaya gelmiyorlar".
-	turns  = regexp.MustCompile(`^(?:ama|fakat|ancak)$|[dt][iuü][gğ][iuü]`)
+	but    = regexp.MustCompile(`^(?:ama|fakat|ancak)$`)
+	ofThat = regexp.MustCompile(`[dt][iuü][gğ][iuü]`)
 	reason = regexp.MustCompile(`^[cç][uü]nk[uü]$`)
 )
 
 // getsNothing asks about a group with such a verb behind it, in the same part of a
 // sentence. Of two groups in front of the verb it is about the nearer one. The
-// phrase goes on to the verb, so that nothing in it is taken for everybody.
+// phrase goes on to the verb, so that nothing in it is taken for everybody, but not
+// over an "ama": in "SMS gönderelim ama mesaj çok uzun olmasın" the channel is theirs.
 func (r *reading) getsNothing() {
 	words := r.words()
-	part := 0 // where the part begins that a word is in
+	part, turn := 0, 0 // where the part begins that a word is in, and the last "ama"
 	for i, w := range words {
 		if reason.MatchString(w.is) {
 			part = w.from
+		}
+		if but.MatchString(w.is) {
+			turn = w.from
 		}
 		nearest, until := -1, len(r.brief) // the group in front, and where the next one begins
 		for j, f := range r.all {
@@ -75,7 +80,9 @@ func (r *reading) getsNothing() {
 			if r.all[nearest].unsent == 0 {
 				r.all[nearest].unsent = r.all[nearest].to
 			}
-			r.all[nearest].to = words[end].to
+			if turn < r.all[nearest].to {
+				r.all[nearest].to = words[end].to
+			}
 		}
 	}
 }
@@ -105,7 +112,7 @@ func saysNo(words []word, i, until int) (end int, no bool) {
 	}
 	for j := i + 1; j < len(words) && !words[j].apart && words[j].from < until; j++ {
 		switch w := words[j].is; {
-		case turns.MatchString(w), reason.MatchString(w):
+		case but.MatchString(w), ofThat.MatchString(w), reason.MatchString(w):
 			return 0, false
 		case denies.MatchString(w), strings.HasPrefix(w, "yok") && !harmless.MatchString(words[j-1].is):
 			return j, true
