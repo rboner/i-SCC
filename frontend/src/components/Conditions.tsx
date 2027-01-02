@@ -1,10 +1,11 @@
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { Audience, Catalog, Channel, Condition, Reach } from '../types/api';
 import type { Edit } from '../types/page';
+import { useKeyboard } from '../useKeyboard';
 import { CHANNEL } from '../words';
 import { ChannelChoice } from './ChannelChoice';
 import { OfferFields } from './OfferFields';
@@ -75,10 +76,7 @@ export function Conditions({
     onTyped(changed || outdated);
     return () => onTyped(false);
   }, [onTyped, changed, outdated]);
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (focus) form.current?.focus();
-  }, [focus]);
+  const form = useKeyboard<HTMLFormElement>(focus);
 
   return (
     <form

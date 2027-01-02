@@ -1211,6 +1211,47 @@ it('says that there is no connection, and not that there is no campaign', async 
   expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
 });
 
+describe('what was saved and is loaded later', () => {
+  const back = async () => {
+    answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+    await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument(), {
+      timeout: 4000,
+    });
+  };
+
+  it('leaves the keyboard to who types in the rule when it is a text', async () => {
+    answers['PUT /api/campaigns/1/content/sms'] = () => {
+      delete answers['GET /api/campaigns/1'];
+      return Response.json({ version: 4 });
+    };
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'SMS metni' }), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    const code = screen.getByRole('textbox', { name: 'Kod' });
+    await userEvent.type(code, '1');
+    campaign = { ...campaign, texts: { sms: { current: { ...text, version: 4, origin: 'human' }, last: null } } };
+    await back();
+    expect(code).toHaveFocus();
+  });
+
+  it('leaves the keyboard to who types in a text when it is the rule', async () => {
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      delete answers['GET /api/campaigns/1'];
+      return Response.json({ version: 8 });
+    };
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    const sms = screen.getByRole('textbox', { name: 'SMS metni' });
+    await userEvent.type(sms, '!');
+    campaign = { ...campaign, version: 8 };
+    await back();
+    expect(sms).toHaveFocus();
+  });
+});
+
 it('loads a campaign again that could not be loaded at its end', async () => {
   campaign.status = 'sending';
   answers['GET /api/campaigns/1/progress'] = () => {
