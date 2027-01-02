@@ -99,6 +99,7 @@ export function Approval({
           campaign={campaign.id}
           review={review}
           onAgain={() => void open()}
+          onRefused={onRefused}
           onClose={() => setReview(undefined)}
           onApproved={onApproved}
         />

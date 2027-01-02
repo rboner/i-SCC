@@ -53,6 +53,7 @@ const FAILURE: Record<string, string> = {
   nobody: 'Bu kitleden mesaj alabilecek kimse yok. Kitleyi genişletin ya da kanal ekleyin.',
   everyone: 'Kitle bütün müşteriler. Bunu istediğinizi işaretleyin.',
   not_accepted: 'Önce listedekileri gördüğünüzü işaretleyin.',
+  changed: 'Kampanya önizlemeden sonra değişti, hiçbir şey gönderilmedi.',
   no_answer: 'Claude cevap vermedi. Birazdan yeniden deneyin.',
   key_refused:
     'Claude bu sunucunun anahtarını kabul etmiyor. Yeniden denemek işe yaramaz, anahtara bakılması gerekiyor.',
