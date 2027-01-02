@@ -67,7 +67,7 @@ describe('a call that is never answered', () => {
   it.each([
     ['one that reads', 15, () => api.read(1)],
     ['one that changes something', 60, () => api.approve(1, 2, true)],
-    ['the reading of a brief', 300, () => readBrief(1, true)],
+    ['the reading of a brief', 300, () => readBrief(1, 'x', true)],
     ['the writing of a text', 300, () => generate(1, 'sms', () => undefined, new AbortController().signal)],
   ])('is given up in the end: %s', async (_, seconds, call) => {
     vi.useFakeTimers();
