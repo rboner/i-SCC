@@ -38,14 +38,14 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
     setAsking(true);
     setFailed(undefined);
     setReading(undefined);
-    return finish(brief, readBrief(campaign.id, fresh));
+    return finish(brief, readBrief(campaign.id, brief, fresh));
   };
 
   useEffect(() => {
     const under = found ?? readingOf(campaign.id);
     if (!wanted && !under) return;
     if (wanted) void navigate('.', { replace: true, state: null });
-    void finish(first, under ?? readBrief(campaign.id, false));
+    void (under ? finish(under.brief, under.answer) : finish(first, readBrief(campaign.id, first, false)));
   }, [wanted, navigate, finish, found, first, campaign.id]);
 
   return {
@@ -54,7 +54,7 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
     isOther: reading !== undefined && reading.brief !== campaign.brief,
     asking,
     read,
-    error: failed?.brief === campaign.brief ? failed.why : undefined,
-    setError: (why: unknown) => setFailed(why === undefined ? undefined : { brief: campaign.brief, why }),
+    failed: failed?.brief === campaign.brief ? failed.why : undefined,
+    onClose: () => setFailed(undefined),
   };
 }

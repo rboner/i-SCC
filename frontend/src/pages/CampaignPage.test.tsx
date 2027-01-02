@@ -304,6 +304,58 @@ describe('the audience', () => {
     expect(bodyOf('POST /api/campaigns/1/phrases/1/drop')).toEqual({ version: 7 });
   });
 
+  it('says why a decision was not taken, also when the campaign has another brief by now', async () => {
+    campaign.audience = audience;
+    answers['POST /api/campaigns/1/phrases/1/drop'] = () => {
+      campaign = { ...campaign, brief: 'Öbür brief', rule: '', version: undefined, audience: undefined, texts: {} };
+      return Response.json({ error: 'x', code: 'moved' }, { status: 409 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Bu ifade olmadan devam et' }));
+    expect(await screen.findByText('Öbür brief')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled());
+    expect(screen.getByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
+    // The next reading is another matter.
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 });
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByText(/Claude cevap vermedi/)).toBeInTheDocument();
+    expect(screen.queryByText(/Kampanya bu arada değişti/)).not.toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('alert')).getByRole('button'));
+    expect(screen.queryByText(/Claude cevap vermedi/)).not.toBeInTheDocument();
+  });
+
+  it('says no longer what went wrong once something else is done', async () => {
+    campaign.audience = audience;
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 });
+    answers['POST /api/campaigns/1/phrases/1/drop'] = () =>
+      Response.json({ error: 'x', code: 'moved' }, { status: 409 });
+    answers['PUT /api/campaigns/1/brief'] = () => {
+      campaign = {
+        ...campaign,
+        brief: 'Başka bir brief',
+        rule: '',
+        version: undefined,
+        audience: undefined,
+        texts: {},
+      };
+      return Response.json({});
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(await screen.findByText(/Claude cevap vermedi/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Bu ifade olmadan devam et' }));
+    expect(await screen.findByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
+    expect(screen.queryByText(/Claude cevap vermedi/)).not.toBeInTheDocument();
+    const other = screen.getByRole('button', { name: "Brief'i değiştir" });
+    await waitFor(() => expect(other).toBeEnabled());
+    await userEvent.click(other);
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Brief' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Brief' }), 'Başka bir brief');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByText(/Claude cevap vermedi/)).toBeInTheDocument();
+    expect(screen.queryByText(/Kampanya bu arada değişti/)).not.toBeInTheDocument();
+  });
+
   it('is not decided over a change of the rule that is not saved', async () => {
     campaign = { ...campaign, audience };
     open();
@@ -1407,6 +1459,28 @@ describe('what came out of a reading', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
     expect(await screen.findByText(/okumayı reddetti/)).toBeInTheDocument();
     expect(screen.getByText('Başka bir brief')).toBeInTheDocument();
+  });
+
+  it('is not said of another brief when somebody comes back to a reading that is under way', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      const response = others(path, init);
+      return path.endsWith('/audience') ? slow : response;
+    });
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({});
+    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+    const first = open({ read: true });
+    expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
+    first.unmount();
+    campaign = { ...campaign, brief: 'Öbür brief' };
+    open();
+    expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
+    answer(Response.json({ ...audience, outcome: 'refused', current: false }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled());
+    expect(screen.getByText('Öbür brief')).toBeInTheDocument();
+    expect(screen.queryByText(/okumayı reddetti/)).not.toBeInTheDocument();
   });
 
   it('is said to be of no use when the other tab has saved another brief meanwhile', async () => {
