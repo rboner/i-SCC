@@ -620,6 +620,28 @@ it('says that a new text was not used because somebody wrote another one meanwhi
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Öbür sekmeden');
 });
 
+it('says that a new text was not used also when the one before it had failed', async () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  const { onChange, again } = show(withText(null, written({ status: 'failed', body: 'uzun', problems })));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() => send('final', { outcome: 'ready', version: 2, current: false, subject: '', body: 'Geç', problems: [] }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again({ ...withText(null, written({ version: 2, stale: true, body: 'Geç' })), version: 3 });
+  expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
+});
+
+it('says that a new text was not used also when a newer one failed for another audience', async () => {
+  const { onChange, again } = show(withText(written({ stale: true })));
+  await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  act(() => send('final', { outcome: 'ready', version: 2, current: false, subject: '', body: 'Geç', problems: [] }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  const failed = written({ version: 3, status: 'failed', stale: true, body: 'uzun' });
+  again({ ...withText(written({ stale: true }), failed), version: 3 });
+  expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
+});
+
 it('says what is wrong with a newer text, and not that one before it was not used', async () => {
   const { onChange, again } = show(withText(written({ stale: true })));
   await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));

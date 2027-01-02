@@ -1301,11 +1301,14 @@ describe('what was saved, but whose answer was lost', () => {
     await userEvent.clear(box);
     await userEvent.type(box, 'Başka bir brief');
     await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
-    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Kitle' })).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    // The form has nothing left to save, and the brief is there to be read.
+    await waitFor(() => expect(box).not.toBeInTheDocument());
     expect(screen.getByText('Başka bir brief')).toBeInTheDocument();
+    expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: "Brief'i değiştir" }));
+    expect(screen.getByRole('textbox', { name: 'Brief' })).toHaveValue('Başka bir brief');
+    expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
   });
 });
 

@@ -16,7 +16,7 @@ function over({ written, before, audience }: Result, campaign: Campaign, channel
   const isNewer = (newest?.version ?? 0) > (written?.version ?? before);
   // That a text came too late for a change is said after the change, but not in
   // the place of what is wrong with a newer one.
-  if (written?.outcome === 'ready' && !written.current) return isNewer && newest?.status === 'failed';
+  if (written?.outcome === 'ready' && !written.current) return isNewer && newest?.status === 'failed' && !newest.stale;
   return isNewer || audience !== campaign.version;
 }
 
