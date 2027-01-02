@@ -450,6 +450,8 @@ var (
 	// Words, marks, and the signs that something else begins behind.
 	wordOrMark = regexp.MustCompile(`[\pL\p{Nd}_-]+|[.,:;!?\n]|[(\[–—|/•]`)
 	aMark      = regexp.MustCompile(`^[.,:;!?\n]$`)
+	// Brackets around the word itself, "KIS20 (indirim kodu)", begin nothing new.
+	aboutTheCode = regexp.MustCompile(`[(\[]([^()\[\]]*(?i:kod|kupon)\pL*)[)\]]`)
 )
 
 // codes returns the words of a text that look like the code of an offer:
@@ -462,6 +464,7 @@ func codes(text string) []string {
 	announced := false
 	last, lastIsCode, colon := "", false, false
 	text = strings.ReplaceAll(text, "\u0307", "") // the dot of "i̇", as in spell
+	text = aboutTheCode.ReplaceAllString(text, " $1 ")
 	for _, w := range wordOrMark.FindAllString(text, -1) {
 		if aMark.MatchString(w) {
 			// What was said in front of a mark is over, and "kodunuz:" names a code,
@@ -472,6 +475,10 @@ func codes(text string) []string {
 				announced = announced || colon && beforeACode.MatchString(last)
 			}
 			continue
+		}
+		dashBehind := strings.HasSuffix(w, "-")
+		if strings.HasPrefix(w, "-") {
+			lastIsCode = false
 		}
 		if w = strings.Trim(w, "-_([–—|/•"); w == "" {
 			// "PS5 (kodunuz YAZLIK)" and "PS5 - kodunuz YAZLIK": what follows is not
@@ -517,6 +524,7 @@ func codes(text string) []string {
 				announced = false
 			}
 		}
+		lastIsCode = lastIsCode && !dashBehind
 	}
 	return out
 }
@@ -537,7 +545,7 @@ var (
 	// What can come right after the word "kod" and is none: a channel, or an
 	// amount or a percentage without a space, "100liralık" and "20lik". Like the
 	// counts below it is looked for in what plain makes of a word.
-	noCode = regexp.MustCompile(`^(?:sms|e-?(?:posta|mail)|\d*(?:` + anAmount + `)(?:s[iuü])?|\d+` + aShare + `)` + anEnding + `$`)
+	noCode = regexp.MustCompile(`^(?:sms|e-?(?:posta|mail)|\d*(?:` + anAmount + `)(?:s[iuü]n?)?|\d+` + aShare + `)` + anEnding + `$`)
 	// A length of time or a count, "3GÜN" in "kodu 3GÜN geçerli". Behind a colon,
 	// "kod: 20YIL", it is a code all the same. "20AYRICALIK" only begins like one:
 	// in capitals it is a code, in small letters, as "5yıldızlı", it is none. The
