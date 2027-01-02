@@ -26,7 +26,7 @@ export function Header() {
           <Typography variant="body2" sx={{ ml: 'auto' }}>
             {mode.llm_mode === 'mock'
               ? 'Deneme modu: Claude yerine küçük bir taklit cevap veriyor'
-              : "Brief'leri ve metinleri Claude yazıyor"}
+              : "Brief'leri Claude okuyor, metinleri Claude yazıyor"}
           </Typography>
         )}
       </Container>
