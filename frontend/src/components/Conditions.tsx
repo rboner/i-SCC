@@ -20,9 +20,12 @@ export function Conditions({
   reach,
   catalog,
   typedIn,
+  outdated,
   focus,
   busy,
   onTyped,
+  onEdit,
+  onGivenUp,
   onSave,
 }: {
   audience: Audience;
@@ -30,17 +33,31 @@ export function Conditions({
   catalog: Catalog | undefined;
   /** The channels whose text is typed and not saved. Without the channel it would be gone. */
   typedIn: Channel[];
+  /** The campaign has another rule by now, which takes the place of this one when it is given up. */
+  outdated: boolean;
   /** Takes the keyboard when it appears: it was on the button of the form before this one. */
   focus: boolean;
   busy: boolean;
   /** Says whether something is changed and not saved. */
   onTyped: (is: boolean) => void;
+  /** Something was changed, or changed back. */
+  onEdit: () => void;
+  /** What was changed is thrown away. */
+  onGivenUp: () => void;
   onSave: (edit: Edit) => void;
 }) {
   // Begins again with another audience: the page gives it the version as its key.
   const [conditions, setConditions] = useState(audience.segment.rule?.conditions ?? []);
   const [channels, setChannels] = useState(audience.channels);
   const [offer, setOffer] = useState(audience.offer);
+
+  const edited =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      onEdit();
+    };
+  const changeConditions = edited(setConditions);
 
   const rule = audience.segment.rule;
   const edit: Edit = {
@@ -55,9 +72,9 @@ export function Conditions({
   const wrong = channels.length === 0 || conditions.some((c) => !complete(c));
 
   useEffect(() => {
-    onTyped(changed);
+    onTyped(changed || outdated);
     return () => onTyped(false);
-  }, [onTyped, changed]);
+  }, [onTyped, changed, outdated]);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (focus) form.current?.focus();
@@ -92,22 +109,23 @@ export function Conditions({
             any={rule?.match === 'any' && conditions.length > 1}
             only={conditions.length === 1}
             catalog={catalog}
-            onChange={(next) => setConditions(conditions.map((c) => (c.id === next.id ? next : c)))}
-            onRemove={() => setConditions(conditions.filter((c) => c.id !== condition.id))}
+            onChange={(next) => changeConditions(conditions.map((c) => (c.id === next.id ? next : c)))}
+            onRemove={() => changeConditions(conditions.filter((c) => c.id !== condition.id))}
           />
         ))}
-        <ChannelChoice channels={channels} onChange={setChannels} />
-        <OfferFields offer={offer} onChange={setOffer} />
+        <ChannelChoice channels={channels} onChange={edited(setChannels)} />
+        <OfferFields offer={offer} onChange={edited(setOffer)} />
         <Stack direction="row" spacing={1}>
           <Button type="submit" variant="outlined" disabled={!changed || wrong || losing.length > 0 || busy}>
             Değişikliği kaydet
           </Button>
-          {changed && (
+          {(changed || outdated) && (
             <Button
               onClick={() => {
                 setConditions(audience.segment.rule?.conditions ?? []);
                 setChannels(audience.channels);
                 setOffer(audience.offer);
+                onGivenUp();
               }}
             >
               Vazgeç

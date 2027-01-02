@@ -352,6 +352,89 @@ describe('the audience', () => {
     expect(screen.queryByText(/Önce E-posta metnindeki değişikliği/)).not.toBeInTheDocument();
   });
 
+  describe('that somebody changes while another tab saves one', () => {
+    const elsewhere = { ...audience, criteria: [], offer: { ...audience.offer, code: 'ANKARA30' } };
+    const code = () => screen.getByRole('textbox', { name: 'Kod' });
+    const save = () => userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    /** A change that is not saved here, and then the rule of the other tab, which comes with a text. */
+    const both = async (other: Partial<Campaign> = { audience: elsewhere }) => {
+      answers['PUT /api/campaigns/1/content/sms'] = () => {
+        const saved: Text = { ...text, version: 4, origin: 'human', body: `${text.body}!` };
+        campaign = { ...campaign, version: 8, texts: { sms: { current: saved, last: null } }, ...other };
+        return Response.json({ version: 4 });
+      };
+      open();
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+      await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+      await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+      expect(await screen.findByText(/Kural bu arada başka bir yerde değişti/)).toBeInTheDocument();
+    };
+
+    it('stays as it was changed, and says so, until it is given up', async () => {
+      await both();
+      expect(code()).toHaveValue('BURSA201');
+      expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+      // The numbers are those of the other rule.
+      expect(await screen.findByText('12 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
+      expect(screen.queryByText(/bu koşulun dışında kalıyor/)).not.toBeInTheDocument();
+      // Also when the letter is taken back.
+      await userEvent.type(code(), '{Backspace}');
+      expect(code()).toHaveValue('BURSA20');
+      expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+      await userEvent.click(within(screen.getByRole('form')).getByRole('button', { name: 'Vazgeç' }));
+      expect(code()).toHaveValue('ANKARA30');
+      expect(screen.queryByText(/Kural bu arada başka/)).not.toBeInTheDocument();
+      expect(screen.getByText(/bu koşulun dışında kalıyor/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled());
+    });
+
+    it('takes the place of the other one when it is saved', async () => {
+      await both();
+      answers['PUT /api/campaigns/1/segment'] = () => {
+        campaign = {
+          ...campaign,
+          version: 9,
+          audience: { ...elsewhere, offer: { ...audience.offer, code: 'BURSA201' } },
+        };
+        return Response.json({ version: 9 });
+      };
+      await save();
+      await waitFor(() => expect(screen.queryByText(/Kural bu arada başka/)).not.toBeInTheDocument());
+      expect(bodyOf('PUT /api/campaigns/1/segment')).toMatchObject({ offer: { code: 'BURSA201' } });
+      expect(code()).toHaveValue('BURSA201');
+      expect(screen.getByRole('form', { name: 'Kural, kanallar ve teklif' })).toHaveFocus();
+    });
+
+    it('stays also when the other one has no rule at all', async () => {
+      await both({ audience: { ...elsewhere, segment: { scope: 'filtered', rule: null } } });
+      expect(code()).toHaveValue('BURSA201');
+    });
+
+    it('keeps what is changed after a save when the campaign could not be loaded', async () => {
+      answers['PUT /api/campaigns/1/segment'] = () => {
+        delete answers['GET /api/campaigns/1'];
+        return Response.json({ version: 8 });
+      };
+      open();
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+      await save();
+      expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled());
+      await userEvent.type(code(), '2');
+      campaign = {
+        ...campaign,
+        version: 8,
+        audience: { ...elsewhere, offer: { ...audience.offer, code: 'BURSA201' } },
+      };
+      answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+      answers['PUT /api/campaigns/1/content/sms'] = () => Response.json({ version: 4 });
+      await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+      await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+      await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument());
+      expect(code()).toHaveValue('BURSA2012');
+    });
+  });
+
   it('that no rule language knows any more is not counted', async () => {
     campaign.rule_problem = 'x';
     open();
@@ -524,7 +607,7 @@ describe('the approval', () => {
       everyone = !everyone;
       everybody(everyone);
       campaign = { ...campaign, version: (campaign.version ?? 0) + 1 };
-      return Response.json({});
+      return Response.json({ version: campaign.version });
     };
     everybody(true);
     open();
@@ -712,7 +795,7 @@ describe('the approval', () => {
     const load = (next: Partial<Campaign>) => {
       campaign = { ...campaign, ...next };
       answers['GET /api/campaigns/1'] = () => Response.json(campaign);
-      return Response.json({});
+      return Response.json({ version: campaign.version });
     };
     answers['PUT /api/campaigns/1/segment'] = () => load({ version: 8 });
     await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');

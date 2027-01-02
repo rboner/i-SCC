@@ -1,0 +1,17 @@
+import { useState } from 'react';
+
+import type { Saved } from './types/page';
+
+/**
+ * Keeps what somebody edits in its place until they save it or give it up,
+ * whatever the campaign would show by now. Otherwise what is typed is gone with
+ * the next version. `held` is there only while the campaign has another one.
+ */
+export function useHeld<T>(now: { version: number; value: T }, editing: boolean, saved: Saved | undefined) {
+  const [first, setFirst] = useState<{ version: number; value: T }>();
+  const isSaved = saved !== undefined && saved.over === first?.version && now.version >= saved.as;
+  const held = first && first.version !== now.version && !isSaved ? first : undefined;
+  if (editing && !first) setFirst(now);
+  if (first && !editing && !held) setFirst(undefined);
+  return { held, giveUp: () => setFirst(undefined) };
+}

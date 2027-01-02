@@ -633,6 +633,44 @@ it('has no text written anew while a phrase waits', () => {
   expect(screen.getByRole('button', { name: 'Yeniden yazdır' })).toBeDisabled();
 });
 
+it('keeps the text of a person, and has the other ones written all the same', async () => {
+  const both = (texts: Campaign['texts']) => {
+    asked.mockClear();
+    const page = render(
+      <Messages
+        campaign={{ ...withText(null), texts }}
+        channels={['sms', 'email']}
+        waits={false}
+        catalog={catalog}
+        onTyped={onTyped}
+        onChange={() => Promise.resolve()}
+      />,
+    );
+    return page.unmount;
+  };
+  const mine = { sms: { current: written({ origin: 'human', stale: true }), last: null } };
+  const leave = both(mine);
+  const ask = () => userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
+  await ask();
+  // Only the one that is at stake.
+  expect(screen.getByText('SMS metni baştan yazılacak.')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Benimki kalsın' }));
+  expect(asked.mock.calls).toEqual([['POST /api/campaigns/1/content/email/generate']]);
+  leave();
+  both(mine);
+  await ask();
+  // Whoever only closes the question has said nothing.
+  await userEvent.keyboard('{Escape}');
+  expect(asked).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await ask();
+  await userEvent.click(screen.getByRole('button', { name: 'Yenisini yazdır' }));
+  expect(asked.mock.calls.map(([call]) => String(call)).sort()).toEqual([
+    'POST /api/campaigns/1/content/email/generate',
+    'POST /api/campaigns/1/content/sms/generate',
+  ]);
+});
+
 it('asks before it throws away what was typed and not saved', async () => {
   show(withText(written({})));
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ' ekim');

@@ -7,7 +7,8 @@ import { useState } from 'react';
 
 import { api } from '../api';
 import type { Audience, Campaign, Catalog, Channel, Reach } from '../types/api';
-import type { Loaded } from '../types/page';
+import type { Loaded, Saved } from '../types/page';
+import { useHeld } from '../useHeld';
 import { count, messages, ruled } from '../words';
 import { Conditions } from './Conditions';
 import { Failure } from './Failure';
@@ -39,8 +40,10 @@ export function Who({
   onChange: (what: () => Promise<unknown>) => void;
 }) {
   const version = campaign.version ?? 0;
-  // The version that was saved here. Its form takes the keyboard, and no later one.
-  const [saved, setSaved] = useState<number>();
+  // What was saved here. Its form takes the keyboard, and no later one.
+  const [saved, setSaved] = useState<Saved>();
+  const { held, giveUp } = useHeld({ version, value: audience }, typed, saved);
+  const form = held ?? { version, value: audience };
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
   // Those about a condition stand next to it.
@@ -91,21 +94,31 @@ export function Who({
         />
         <Paper sx={{ p: 2.5 }}>
           {audience.segment.scope === 'everyone' && <Typography sx={{ mb: 2 }}>{audience.rule}</Typography>}
-          {hasRule ? (
+          {held && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Kural bu arada başka bir yerde değişti. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.
+            </Alert>
+          )}
+          {hasRule || held ? (
             <Conditions
               // Begins again with every version of the audience.
-              key={version}
-              audience={audience}
-              reach={reach}
+              key={form.version}
+              audience={form.value}
+              // The numbers are those of the rule that is saved.
+              reach={held ? undefined : reach}
               catalog={catalog}
               typedIn={typedIn}
-              focus={saved === version}
+              outdated={held !== undefined}
+              focus={saved?.as === form.version}
               busy={busy}
               onTyped={onTyped}
+              // What is changed after that was not saved with it.
+              onEdit={() => setSaved(undefined)}
+              onGivenUp={giveUp}
               onSave={(edit) => {
                 onChange(async () => {
                   const answer = await api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer);
-                  setSaved(answer.version);
+                  setSaved({ over: form.version, as: answer.version });
                 });
               }}
             />

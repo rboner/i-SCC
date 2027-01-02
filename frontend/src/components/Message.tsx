@@ -6,7 +6,8 @@ import Typography from '@mui/material/Typography';
 import { useCallback, useState } from 'react';
 
 import type { Catalog, Channel, Text } from '../types/api';
-import type { Draft, Result } from '../types/page';
+import type { Draft, Result, Saved } from '../types/page';
+import { useHeld } from '../useHeld';
 import { CHANNEL } from '../words';
 import { Editor } from './Editor';
 import { MessageTrouble } from './MessageTrouble';
@@ -40,7 +41,7 @@ export function Message({
 }) {
   // The version somebody has saved over, and the one it became. The form begins
   // again with that one, and the keyboard goes back into it.
-  const [saved, setSaved] = useState<{ over: number; as: number }>();
+  const [saved, setSaved] = useState<Saved>();
   // A text that failed is shown to be corrected, when there is no other one
   // or when it has just been written. One for another audience is over.
   const last = newest?.status === 'failed' && newest.stale ? null : newest;
@@ -48,21 +49,15 @@ export function Message({
     last?.status === 'failed' && last.body !== '' && (!current || last.version > current.version) ? last : null;
   const next = failed ?? current;
 
-  // The text that somebody types into stays until they save it or give it up,
-  // whatever the campaign would show by now. Otherwise what is typed is gone.
   const [typed, setTyped] = useState(false);
   const generating = draft !== undefined || (last?.status === 'generating' && !typed);
-  const [held, setHeld] = useState<{ text: Text | null }>();
-  const mine = held?.text?.version ?? 0;
-  const theirs = next?.version ?? 0;
-  const isSaved = saved?.over === mine && theirs >= saved.as;
-  const outdated = held !== undefined && mine !== theirs && !isSaved;
-  if (typed && !generating && !held) setHeld({ text: next });
-  if (held && (generating || (!typed && !outdated))) setHeld(undefined);
+  const { held, giveUp } = useHeld({ version: next?.version ?? 0, value: next }, typed && !generating, saved);
+  if (held && generating) giveUp();
   // Its field has had the keyboard, and comes back without it.
   if (saved && generating) setSaved(undefined);
+  const outdated = held !== undefined;
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
-  const shown = outdated ? ([newest, current].find((t) => t?.version === mine) ?? held.text) : next;
+  const shown = held ? ([newest, current].find((t) => t?.version === held.version) ?? held.value) : next;
   const version = shown?.version ?? 0;
   const onEdited = useCallback(
     (channel: Channel, is: boolean) => {
@@ -129,7 +124,7 @@ export function Message({
             catalog={catalog}
             onTyped={onEdited}
             outdated={outdated}
-            onGivenUp={() => setHeld(undefined)}
+            onGivenUp={giveUp}
             // What is typed after that was not saved with it.
             onEdit={() => setSaved(undefined)}
             onSaved={(as) => {

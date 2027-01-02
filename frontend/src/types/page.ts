@@ -37,3 +37,9 @@ export interface Piece {
   text: string;
   phrase?: Phrase;
 }
+
+/** What somebody has saved: over which version, and the one it became. */
+export interface Saved {
+  over: number;
+  as: number;
+}

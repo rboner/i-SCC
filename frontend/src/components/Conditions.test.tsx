@@ -40,9 +40,12 @@ const open = () => {
       reach={reach}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={onSave}
     />,
   );
@@ -102,9 +105,12 @@ it('says of a rule with "or" that one is enough, and what each condition adds', 
       reach={reach}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={vi.fn()}
     />,
   );
@@ -131,9 +137,12 @@ it('lets a number of times be typed anew, and saves none that is empty', async (
       reach={undefined}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={vi.fn()}
     />,
   );
@@ -162,9 +171,12 @@ it('takes nothing while the rule is saved', () => {
       reach={reach}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={vi.fn()}
     />,
   );
