@@ -1205,6 +1205,10 @@ it('says that there is no connection, and not that there is no campaign', async 
   delete answers['GET /api/campaigns/1'];
   open();
   expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+  // Nobody has a button here, so it goes on by itself.
+  answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+  expect(await screen.findByRole('textbox', { name: 'Kod' }, { timeout: 4000 })).toBeInTheDocument();
+  expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
 });
 
 it('loads a campaign again that could not be loaded at its end', async () => {
