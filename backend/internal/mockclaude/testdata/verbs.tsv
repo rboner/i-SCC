@@ -1,0 +1,76 @@
+# Sentences about who gets a message and who does not, by an agent who had not seen the mock, each with the answer of a careful reader.
+# stop: a group that is named gets nothing. go: everybody who is named gets it.
+# missed: the mock goes on and should not. needless: it stops and need not. A mock that gets one right has to change its line.
+# "\n" is a line break.
+stop	Yeni sezon indirimi için herkese mesaj atalım. Gold üyelere SMS göndermiyoruz.
+stop	Bursa'dakilere yazmayacağız, Konya'daki müşterilere yazacağız.
+stop	Kampanyayı bütün müşterilere duyuralım ama gümüş üyelere göndermeyin.
+stop	platin üyelere gönderme, gold üyelere gönder
+stop	İzmirli müşterilere bu hafta mesaj gitmesin. Diğer herkese gitsin.
+stop	Kayseri'deki müşterilere SMS atmıyoruz; onun dışında herkese atıyoruz.
+stop	Herkese yazalım (30 yaş altına yazmayalım).
+stop	30 yaş üstü müşterilere bu kampanya iletilmeyecek. 30 yaş altına iletilecek.
+stop	Gold üyelere mesaj gönderilmemeli, gümüş üyelere gönderilmeli.
+stop	Konyalı müşterilere göndermek istemiyoruz - Bursalı müşterilere gönderelim.
+stop	bursadaki musterilere mesaj gondermeyelim, izmirdekilere gonderelim
+stop	GÜMÜŞ ÜYELERE SMS GÖNDERMEYİNİZ. PLATİN ÜYELERE GÖNDERİNİZ.
+stop	Anneler Günü kampanyasını herkese duyuruyoruz.\nPlatin üyelere haber vermiyoruz.
+stop	Platin üyelere haber vermeye gerek yok, sadece gold üyelere yazalım.
+stop	Bu indirimi İzmir'dekilere bildirmeyeceğiz. Kayseri'dekilere bildireceğiz.
+stop	Mesaj herkese gidecek, Konya'daki müşterilere gitmeyecek.
+stop	Gold üyelere yollamayı düşünmüyoruz. Gümüş üyelere yollayın.
+stop	Bütün müşterilere e-posta atın, 30 yaş üstüne atmayın!
+missed	SMS yollamıyoruz Bursalı müşterilere, Konyalılara yolluyoruz.
+missed	Göndermeyin gold üyelere bu mesajı. Platin üyelere gönderin.
+stop	Kayserili müşterilere bu teklifi iletmeyelim, çünkü orada mağazamız yok. Kalan herkese iletelim.
+missed	Gümüş üyelere bu kampanyayı duyurmamız doğru olmaz. Gold üyelere duyuralım.
+stop	30 yaş altı müşterilere mesaj gönderilmesini istemiyoruz; 30 yaş üstüne gönderilsin.
+stop	Hafta sonu kampanyası: herkese SMS. Platin üyelere yazmıyoruz.
+missed	Gold üyelere göndermekten vazgeçtik, gümüş üyelere gönderiyoruz.
+stop	Bursa'dakilere sakın mesaj atma. İzmir'dekilere at.
+stop	Platin üyelere mesaj atılmaz bu kampanyada, gold üyelere atılır.
+missed	İzmir'deki müşterilere göndermeden, Bursa'daki müşterilere gönderelim.
+stop	Konya'dakilere gönderilmeyecek. Bursa'dakilere gönderilecek.
+stop	Gümüş üyelere de gold üyelere de yazmayın, sadece platin üyelere yazın.
+missed	Ne gold üyelere ne gümüş üyelere mesaj gönderiyoruz. Yalnızca platin üyelere gidiyor.
+stop	Bütün müşterilere haber verelim, yalnız Kayseri'dekilere haber vermeyelim.
+stop	Gold üyelere SMS göndermesek iyi olur. Gümüş üyelere gönderebiliriz.
+stop	30 yaş üstündekilere bu mesajı yollamamalıyız, 30 yaş altındakilere yollamalıyız.
+stop	Mesajı herkese göndermiyoruz, sadece gold üyelere gönderiyoruz.
+stop	İzmirlilere SMS gitmemesi gerekiyor. Bursalılara gitsin.
+go	Gold üyelere göndermeyi planlıyoruz.
+go	Bahar kampanyası için gümüş üyelere göndermeniz yeterli.
+go	Bursa'daki müşterilere yazmaya başlayalım, indirim yüzde 20.
+go	Platin üyelere bu mesajı göndermek istiyoruz.
+go	Konya'dakilere göndermeyi unutmayın!
+go	Gold üyelere mesaj atmayı ihmal etmeyelim.
+go	İzmirli müşterilere SMS atmamız lazım, yeni mağaza açılıyor.
+go	Kayseri'deki müşterilere haber vermemiz gerekiyor.
+go	30 yaş üstü müşterilere iletmenizi rica ederim.
+go	Bu kampanyayı herkese duyurmayı düşünüyoruz
+go	gumus uyelere gondermeyi planliyoruz, mesaj kisa olsun
+go	Bütün müşterilere bildirmemizde fayda var.
+go	Platin üyelere göndermeden önce metni bana gösterin.
+go	Mesajın gold üyelere gitmesi gerekiyor.
+go	30 yaş altına yollamanızı istiyoruz: öğrenci indirimi başladı.
+needless	Bursalı müşterilere göndermemek olmaz, mutlaka gönderin.
+go	Gold üyelere mutlaka yazmalıyız. Yazmazsak kampanyadan haberleri olmaz.
+go	Herkese gönderelim, kimseyi atlamayalım.
+go	Platin üyelere gönderin, mesajda fiyat yazmayın.
+go	Konyalı müşterilere SMS yollayalım. Metinde ünlem kullanmayın.
+needless	Gümüş üyelere daha önce hiç yazmadık, bu sefer yazıyoruz.
+go	GOLD ÜYELERE SMS GÖNDERMEMİZ GEREK
+go	Kayseri'dekilere de göndermeye karar verdik (indirim %15).
+go	İzmir'deki müşterilere bu akşam yazmak zorundayız, yarın geç olur.
+go	30 yaş üstüne mesaj göndermekte sakınca yok, gönderebilirsiniz.
+go	Yaz indirimi - Bursa'dakilere iletilmesi gereken bir kampanya, hemen gönderelim.
+needless	Sadece gold üyelere değil, gümüş üyelere de gönderiyoruz.
+go	Platin üyelere haber vermeyi unutmayalım,\nkampanya cuma başlıyor.
+go	Bütün müşterilere atılmasını istediğimiz bir SMS var. Kısa ve samimi olsun.
+go	Gümüş üyelere mesajı göndermenizi bekliyoruz, gecikmesin.
+go	Konya'daki müşterilere yazmanın tam zamanı, yeni koleksiyon geldi.
+go	Gold üyelere göndermekten vazgeçmedik, yarın gönderiyoruz.
+go	Bu teklif 30 yaş altı müşterilere gidecek, mesaj çok uzun olmasın.
+go	İzmirlilere yollamayı istiyoruz; son gün pazar.
+go	Herkese duyurmamız şart, stoklar sınırlı.
+needless	Kayserili müşterilere göndermeyecek değiliz, tabii ki gönderiyoruz.

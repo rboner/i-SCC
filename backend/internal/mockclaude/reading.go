@@ -169,6 +169,9 @@ func (r *reading) turnedAround() {
 		}
 	}
 	for _, n := range r.places(unsentWords) {
+		if sends.MatchString(r.brief[n.from:n.to]) || aboutIt.MatchString(r.brief[n.from:]) {
+			continue
+		}
 		// Of two groups in front of the verb it is about the nearer one.
 		nearest := -1
 		for i, f := range r.all {

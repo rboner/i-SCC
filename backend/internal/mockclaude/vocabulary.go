@@ -115,7 +115,7 @@ var (
 	// the people: anything in the same part of a sentence.
 	unsentWords  = turkish(unsent)
 	samePart     = turkish(`^(?:[^,.;:!?\n]|\d[.,]\d)*$`)
-	sameSentence = turkish(`^(?:[^.;:!?]|\d\.\d)*$`)                                 // also behind a comma
+	sameSentence = turkish(`^(?:\s*|(?:[^.;:!?\n]|\d\.\d)*)$`)                       // also behind a comma
 	onlyPeople   = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
 	label        = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
 	// What joins a phrase with the one behind it, and how a phrase ends that says to
@@ -221,13 +221,24 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 // excluded is how a list of names says that it means everybody else.
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
-// unsent is a verb that says that somebody gets nothing: "göndermeyelim",
-// "göndermiyoruz", "göndermeyeceğiz", "göndermek istemiyoruz", and the passive
-// "gönderilmesin". "Gönderme" is the only one without an ending: "yazma" and
-// "gitme" are nouns as well, and so is "göndermeyi".
-const unsent = `(?:(?:gönder|yolla|yaz|at|git|ilet|duyur|bildir|haber ver)(?:(?:i|ı|u|ü)?[ln])?(?:` +
-	`m[ae](?:y(?:[ae]l(?:ı|i)m|(?:ı|i)(?:n|z)|[ae]c[ae](?:k|ğ)\p{L}*)|s(?:ı|i)n(?:l[ae]r)?|z|m[ae]\p{L}*)|` +
-	`m(?:ı|i|u|ü)yor\p{L}*|m[ae]k istem(?:i|ey)\p{L}*)|gönderme)`
+// unsent is a verb for sending with a "no" in it, "göndermeyelim" and the passive
+// "gönderilmeyecek", together with a second one that has it: "göndermek
+// istemiyoruz". sends are the forms that only look like that, since "-me" makes a
+// noun as well: "göndermeyi planlıyoruz", "göndermeliyiz". A form that stands in
+// neither is asked about. "Yazma setleri" is a noun too, with a word behind it, and
+// "gönderme" is none.
+const (
+	verbs   = `yolla|yaz|at|git|ilet|duyur|bildir|haber ver`
+	voice   = `(?:(?:ı|i|u|ü)?[ln])?`
+	no      = `m(?:(?:ı|i|u|ü)yor|[ae]z|[ae]y(?:[ae]c[ae]|(?:ı|i)z))\p{L}*`
+	unsent  = `(?:gönder|` + verbs + `)` + voice + `m(?:[ae]\p{L}*|(?:ı|i|u|ü)yor\p{L}*)(?: (?:\p{L}+` + no + `|gerek yok\p{L}*))?`
+	asANoun = `k\p{L}*|l(?:ı|i)\p{L}*|l[ae]r\p{L}*|(?:m|n)(?:ı|i)z\p{L}*|n(?:ı|i)n|y(?:ı|i|[ae])|d[ae]n?|s(?:ı|i)(?:n(?:ı|i|[ae]|d[ae]n?))?`
+)
+
+var (
+	sends   = turkish(`^(?:gönder|` + verbs + `)` + voice + `m[ae](?:` + asANoun + `)$`)
+	aboutIt = turkish(`^(?:` + verbs + `)` + voice + `m[ae] [\p{L}\d]`) // "yazma setleri"
+)
 
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)

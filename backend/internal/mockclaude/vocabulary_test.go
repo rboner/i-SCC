@@ -312,6 +312,11 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		"Gold üyelere, Bursa'dakilere göndermiyoruz, diğer herkese yazalım.":                            {"Gold üyelere", "Bursa'dakilere göndermiyoruz"},
 		"Gold üyeler, Kayseri'dekiler hariç, herkese %10 indirim.":                                      {"Gold üyeler"},
 		"Gold üyeler, Kayseri'dekiler hariç. Kampanyayı herkese açık bir dille anlatalım.":              nil,
+		"Gold üyeler, Kayseri'dekiler hariç\nKampanyayı herkese açık bir dille anlatalım.":              nil,
+		"Gold üyeler, Kayseri'dekiler hariç\nherkese %10 indirim":                                       {"Gold üyeler"},
+		"Herkese yazalım, gold üyelere gönderilmemeli diye düşünüyoruz.":                                {"gold üyelere gönderilmemeli"},
+		"Herkese yazalım, gold üyelere göndermeyiniz.":                                                  {"gold üyelere göndermeyiniz"},
+		"Herkese yazalım, gold üyelere gitmesini istemiyoruz.":                                          {"gold üyelere gitmesini istemiyoruz"},
 		"Gold üyelere yazalım. Hafta sonu göndermeyelim.":                                               nil,
 		"Gold üyelere yazalım, gece SMS atmayalım.":                                                     nil,
 		"Son 30 günde siteye giren Bursa'daki 30 yaş altı gold üyeler hariç herkese kargo bedava olsun": {"Son 30 günde siteye giren", "Bursa'daki", "30 yaş altı"},
@@ -340,11 +345,14 @@ func TestAChannelThatSomebodyDoesNotGet(t *testing.T) {
 func TestTheListsOfTheMock(t *testing.T) {
 	want := map[string]audience.Outcome{}
 	for _, verb := range append(strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın gönderilmesin yollanmasın iletilmesin duyurulmasın atılmasın yazılmasın bildirmeyelim gönderme "+
-		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli"), "haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz") {
+		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli göndermeyiniz göndermesek göndermemek yazma iletme"),
+		"haber vermeyelim", "haber verilmesin", "gönderme ama kalan müşterilere yaz", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok") {
 		want["Gold üyelere "+verb] = audience.NeedsDecision
 	}
 	// The same verbs, and they say that somebody does get it.
-	for _, verb := range []string{"göndermeyi planlıyoruz", "yazmaya karar verdik", "göndermek istiyoruz", "SMS göndermemiz gerekiyor", "gönderiyoruz", "yazacağız"} {
+	for _, verb := range append(strings.Fields("göndermeliyiz yazmalı gönderiyoruz yazacağız gönderilmeli"),
+		"göndermeyi planlıyoruz", "yazmaya karar verdik", "göndermek istiyoruz", "göndermemiz gerekiyor", "göndermeniz gerekiyor", "gönderilmesi gerekiyor", "gönderilmesini istiyoruz", "gönderilmesine karar verdik",
+		"göndermenin zamanı", "göndermeden önce bana sorun", "göndermeyi unutmayalım", "haber vermek istiyoruz", "haber verme zamanı", "iletme zamanı", "yazma 2 gün sürer", "atmaları gerekiyor") {
 		want["Gold üyelere "+verb] = audience.Ready
 	}
 	for _, time := range strings.Split("pazar,pazartesi,salı,çarşamba,perşembe,cuma,cumartesi,cumartesileri,ocak,şubat,mart,nisan,mayıs,haziran,temmuz,ağustos,eylül,ekim,kasım,aralık,"+
@@ -446,28 +454,31 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 	}
 }
 
-// The other lists here are by whoever wrote the rule. This one is by others.
+// The other lists here are by whoever wrote the rule. These are by others. The
+// second one is about verbs for sending, with and without a "no".
 func TestTheBriefsOfOthers(t *testing.T) {
-	file, err := os.ReadFile("testdata/briefs.tsv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := 0
-	for line := range strings.Lines(string(file)) {
-		kind, brief, found := strings.Cut(strings.TrimSpace(line), "\t")
-		if !found {
-			continue
+	for name, want := range map[string]int{"briefs.tsv": 300, "verbs.tsv": 72} {
+		file, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
 		}
-		count++
-		goesOn, known := map[string]bool{"stop": false, "needless": false, "go": true, "missed": true}[kind]
-		brief = strings.ReplaceAll(brief, `\n`, "\n")
-		result, _, err := read(t, brief)
-		if err != nil || !known || (result.Outcome == audience.Ready) != goesOn {
-			t.Errorf("%s: %q: %s, %+v, %v", kind, brief, result.Outcome, audience.Open(result.Reading.Phrases, result.Reading.Segment), err)
+		count := 0
+		for line := range strings.Lines(string(file)) {
+			kind, brief, found := strings.Cut(strings.TrimSpace(line), "\t")
+			if !found {
+				continue
+			}
+			count++
+			goesOn, known := map[string]bool{"stop": false, "needless": false, "go": true, "missed": true}[kind]
+			brief = strings.ReplaceAll(brief, `\n`, "\n")
+			result, _, err := read(t, brief)
+			if err != nil || !known || (result.Outcome == audience.Ready) != goesOn {
+				t.Errorf("%s: %q: %s, %+v, %v", kind, brief, result.Outcome, audience.Open(result.Reading.Phrases, result.Reading.Segment), err)
+			}
 		}
-	}
-	if count != 300 {
-		t.Errorf("%d briefs were read, want 300", count)
+		if count != want {
+			t.Errorf("%s: %d briefs were read, want %d", name, count, want)
+		}
 	}
 }
 

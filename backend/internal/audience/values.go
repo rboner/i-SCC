@@ -16,6 +16,10 @@ import (
 // A number as a brief writes it: "10.000", "9.999,50", "20", "12,5".
 const number = `(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?`
 
+// aSpace is a space, also one that does not break. tidy makes plain ones of them,
+// and not every text went through it.
+const aSpace = `[ \x{A0}\x{202F}]`
+
 // The forms of a percentage and of an amount of lira. A sign belongs to the
 // number it touches before it belongs to one a space away: in "500₺ 31
 // Aralık" the 31 is a day. Each list is in the order in which it is looked
@@ -37,16 +41,18 @@ var (
 	// point is one of an amount only where no day could be: "99.90 ₺ 3 taksit". With
 	// the sign right in front it always is: "₺99.90".
 	pointed = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)(\d)\.(\d{1,2}(?: ?(?:tl|lira|try)| ?[₺%]\s*(?:[^\d\s]|$)))`),
+		regexp.MustCompile(`(?i)(\d)\.(\d{1,2}(?: ?(?:tl|lira|try)|%(?:\D|$)| ?[₺%]\s*(?:[^\d\s]|$)))`),
 		regexp.MustCompile(`((?:^|\D)% ?\d+)\.(\d{1,2}(?:\D|$))`),
 		regexp.MustCompile(`((?:^|[^\d.])\d+(?:\.\d{3})*)\.((?:00|1[3-9]|[2-9]\d)(?:₺| ₺(?:\D|$)))`),
 		regexp.MustCompile(`((?:^|[^\d.])(?:3[2-9]|[4-9]\d|\d{3,}|\d{1,3}(?:\.\d{3})+))\.(\d{1,2} ?₺)`),
 		regexp.MustCompile(`(₺\d+(?:\.\d{3})*)\.(\d{1,2}(?:\D|$))`),
 	}
 	// "20 % 10.01'e kadar" and "20 % 10 Ocak'a kadar": of two numbers the sign
-	// belongs to the one in front when the one behind is a day.
-	behindIsADay = regexp.MustCompile(`(?i)(\d) % (\d{1,2}(?:\.(?:0[1-9]|1[0-2])(?:\D|$)| (?:` + strings.Join(months, "|") + `)))`)
-	anyMark      = regexp.MustCompile(`[^\pL\pN\s'’]`)
+	// belongs to the one in front when the one behind is a day, unless the one in
+	// front is the end of a day or of a code itself: "31.01 % 20 Ocak indirimi".
+	behindIsADay = regexp.MustCompile(`(?i)((?:^|[^\pL\d.,/_-])\d{1,3}(?:,\d{1,2}|\.\d)?)` + aSpace + `%` + aSpace +
+		`(\d{1,2}(?:\.(?:0[1-9]|1[0-2])(?:\D|$)|\.\d{1,2}\.\d{2,4}|/\d{1,2}|` + aSpace + `(?:` + strings.Join(months, "|") + `)))`)
+	anyMark = regexp.MustCompile(`[^\pL\pN\s'’]`)
 )
 
 // tidy brings a text to the form the expressions above are written for: one
