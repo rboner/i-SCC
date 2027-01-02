@@ -4,7 +4,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { api, ApiError } from '../api';
 import type { Audience, Campaign, Reach, Review } from '../types/api';
@@ -33,7 +33,7 @@ export function Approval({
   everybody: boolean;
   reach: Reach | undefined;
   /** The customers can be others than when they were counted, and the campaign another one than it was. */
-  onRefused: (why: ApiError) => Promise<void>;
+  onRefused: (why: unknown) => Promise<void>;
   onApproved: () => void;
   onElsewhere: () => void;
 }) {
@@ -64,12 +64,19 @@ export function Approval({
           ? 'Önce yukarıdaki kutuyu işaretleyin.'
           : undefined;
 
+  // The newest question for a preview. Whoever closes the dialog waits for none.
+  const question = useRef(0);
   const open = async () => {
+    const mine = ++question.current;
+    const isLate = () => mine !== question.current;
     setBusy(true);
     say({ error: undefined, carried: undefined });
     try {
-      setReview(await api.review(campaign.id, version, needsWord && everyone));
+      const next = await api.review(campaign.id, version, needsWord && everyone);
+      if (isLate()) return;
+      setReview(next);
     } catch (e) {
+      if (isLate()) return;
       setReview(undefined);
       const code = e instanceof ApiError ? e.code : undefined;
       say({ error: e, ...(code === 'everyone' && { asked: true }) });
@@ -77,6 +84,11 @@ export function Approval({
       if (e instanceof ApiError) await onRefused(e);
     }
     setBusy(false);
+  };
+  const close = () => {
+    question.current++;
+    setBusy(false);
+    setReview(undefined);
   };
 
   return (
@@ -114,9 +126,10 @@ export function Approval({
           key={review.id}
           campaign={campaign.id}
           review={review}
+          loading={busy}
           onAgain={() => void open()}
           onRefused={(why) => void onRefused(why)}
-          onClose={() => setReview(undefined)}
+          onClose={close}
           onApproved={onApproved}
           onElsewhere={onElsewhere}
         />

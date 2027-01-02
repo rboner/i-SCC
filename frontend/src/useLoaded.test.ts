@@ -100,6 +100,28 @@ it('does not try again for a question that is over', async () => {
   expect(open).toHaveLength(6);
 });
 
+it('takes a server that is silent for one that is away', async () => {
+  vi.useFakeTimers();
+  const { open, ask } = questions();
+  const { result } = renderHook(() => useLoaded(ask('a'), 'a'));
+  let over = false;
+  act(() => void result.current.reload().then(() => (over = true)));
+  await act(() => vi.advanceTimersByTimeAsync(14_999));
+  expect(result.current.error).toBeUndefined();
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(result.current.error).toBeInstanceOf(Error);
+  expect(over).toBe(true);
+  expect(open[1]?.signal.aborted).toBe(true);
+  // What comes after that is late, and the next question is asked once.
+  await act(async () => Promise.resolve(open[1]?.fail(new Error('given up'))));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(open).toHaveLength(3);
+  await act(async () => Promise.resolve(open[2]?.answer('here')));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(result.current).toMatchObject({ value: 'here', error: undefined });
+  expect(open).toHaveLength(3);
+});
+
 it('takes a no for an answer', async () => {
   vi.useFakeTimers();
   const { open, ask } = questions();
