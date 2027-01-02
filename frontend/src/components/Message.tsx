@@ -22,6 +22,7 @@ export function Message({
   draft,
   result,
   waits,
+  isGone,
   catalog,
   onTyped,
   onRewrite,
@@ -34,6 +35,8 @@ export function Message({
   draft: Draft | undefined;
   result: Result | undefined;
   waits: boolean;
+  /** The campaign no longer goes out by this channel, and something is typed into its text. */
+  isGone: boolean;
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
@@ -74,7 +77,7 @@ export function Message({
         <Typography variant="body2" color="textSecondary">
           {!generating && shown && (shown.origin === 'human' ? 'sizin metniniz' : 'model yazdı')}
         </Typography>
-        {current && !generating && (
+        {current && !generating && !isGone && (
           <Button size="small" disabled={waits} onClick={onRewrite} sx={{ ml: 'auto' }}>
             Yeniden yazdır
           </Button>
@@ -85,27 +88,36 @@ export function Message({
       ) : (
         <>
           <MessageTrouble result={result} last={held ? shown : last} />
-          {failed && current && !held && (
-            <Typography variant="body2" sx={{ mb: 1.5 }}>
-              Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
-            </Typography>
-          )}
-          {held && (
-            <Alert severity="info" sx={{ mb: 1.5 }}>
-              {next
-                ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
-                : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
-            </Alert>
-          )}
-          {current?.stale && !failed && !held && (
+          {isGone ? (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
-              Bu metin başka bir kitle ya da teklif için yazıldı.
+              Kampanya artık bu kanaldan gönderilmiyor. Yazdığınız burada duruyor. Kaydetmek için kanalı yeniden
+              ekleyin.
             </Alert>
-          )}
-          {!shown && !held && (
-            <Typography color="textSecondary" sx={{ mb: 1.5 }}>
-              Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
-            </Typography>
+          ) : (
+            <>
+              {failed && current && !held && (
+                <Typography variant="body2" sx={{ mb: 1.5 }}>
+                  Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
+                </Typography>
+              )}
+              {held && (
+                <Alert severity="info" sx={{ mb: 1.5 }}>
+                  {next
+                    ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
+                    : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
+                </Alert>
+              )}
+              {current?.stale && !failed && !held && (
+                <Alert severity="warning" sx={{ mb: 1.5 }}>
+                  Bu metin başka bir kitle ya da teklif için yazıldı.
+                </Alert>
+              )}
+              {!shown && !held && (
+                <Typography color="textSecondary" sx={{ mb: 1.5 }}>
+                  Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
+                </Typography>
+              )}
+            </>
           )}
           <Editor
             // Begins again with another version, and keeps what is typed until then.
@@ -115,6 +127,7 @@ export function Message({
             channel={channel}
             text={shown ?? EMPTY}
             catalog={catalog}
+            isGone={isGone}
             onTyped={onEdited}
             outdated={outdated}
             onGivenUp={giveUp}

@@ -32,7 +32,7 @@ export function Conditions({
   audience: Audience;
   reach: Reach | undefined;
   catalog: Catalog | undefined;
-  /** The channels whose text is typed and not saved. Without the channel it would be gone. */
+  /** The channels whose text is typed and not saved. Without the channel it cannot be. */
   typedIn: Channel[];
   /** The campaign has another rule by now. This one can take its place as it is, or be given up. */
   outdated: boolean;
@@ -69,7 +69,8 @@ export function Conditions({
   const before: Edit = { segment: audience.segment, channels: audience.channels, offer: audience.offer };
   const changed = JSON.stringify(edit) !== JSON.stringify(before);
   const same = JSON.stringify(edit.segment) === JSON.stringify(before.segment);
-  const losing = typedIn.filter((c) => !channels.includes(c)).map((c) => CHANNEL[c]);
+  // One that was taken out before is not lost by this change.
+  const losing = typedIn.filter((c) => audience.channels.includes(c) && !channels.includes(c)).map((c) => CHANNEL[c]);
   const wrong = channels.length === 0 || conditions.some((c) => !complete(c));
 
   useEffect(() => {
