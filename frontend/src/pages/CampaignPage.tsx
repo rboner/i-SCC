@@ -1,15 +1,12 @@
 import LinearProgress from '@mui/material/LinearProgress';
 import Stack from '@mui/material/Stack';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { api } from '../api';
 import { Failure } from '../components/Failure';
 import { useLoaded } from '../useLoaded';
 import { DraftCampaign } from './DraftCampaign';
 import { SentCampaign } from './SentCampaign';
-
-/** How long the page waits before it loads a campaign again that was sent and could not be loaded. */
-const AGAIN = 1000;
 
 /** One campaign, from its brief to its last message. */
 export function CampaignPage({ id }: { id: number }) {
@@ -21,13 +18,6 @@ export function CampaignPage({ id }: { id: number }) {
   if (!draft && campaign?.status === 'draft') setDraft(true);
   // Approved is approved, also when the campaign could not be loaded again after it.
   const isSent = campaign !== undefined && (campaign.status !== 'draft' || approved !== undefined);
-  // Nobody presses anything there that loads it once more.
-  const missing = isSent ? error : undefined;
-  useEffect(() => {
-    if (missing === undefined) return;
-    const timer = setTimeout(() => void reload(), AGAIN);
-    return () => clearTimeout(timer);
-  }, [missing, reload]);
   if (!campaign)
     return error === undefined ? <LinearProgress aria-label="Kampanya yükleniyor" /> : <Failure error={error} />;
   return (
