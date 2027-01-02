@@ -40,9 +40,12 @@ const open = () => {
       reach={reach}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={onSave}
     />,
   );
@@ -102,9 +105,12 @@ it('says of a rule with "or" that one is enough, and what each condition adds', 
       reach={reach}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={vi.fn()}
     />,
   );
@@ -131,9 +137,12 @@ it('lets a number of times be typed anew, and saves none that is empty', async (
       reach={undefined}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy={false}
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={vi.fn()}
     />,
   );
@@ -155,6 +164,33 @@ it('says nothing about a rule that was not counted', async () => {
   expect(screen.getByText('Bu koşul olmasa 1.200 müşteri daha eklenirdi.')).toBeInTheDocument();
 });
 
+it('tells of every change, of a channel, a condition and the offer', async () => {
+  const onEdit = vi.fn();
+  render(
+    <Conditions
+      audience={audience}
+      reach={reach}
+      catalog={catalog}
+      typedIn={[]}
+      outdated={false}
+      focus={false}
+      busy={false}
+      onTyped={vi.fn()}
+      onEdit={onEdit}
+      onGivenUp={vi.fn()}
+      onSave={vi.fn()}
+    />,
+  );
+  await userEvent.click(screen.getByRole('checkbox', { name: 'SMS' }));
+  expect(onEdit).toHaveBeenCalledTimes(1);
+  await userEvent.type(screen.getByRole('textbox', { name: 'Yaş' }), '{Backspace}');
+  expect(onEdit).toHaveBeenCalledTimes(2);
+  await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+  expect(onEdit).toHaveBeenCalledTimes(3);
+  await userEvent.click(screen.getAllByRole('button', { name: 'Koşulu çıkar' })[0] as HTMLElement);
+  expect(onEdit).toHaveBeenCalledTimes(4);
+});
+
 it('takes nothing while the rule is saved', () => {
   render(
     <Conditions
@@ -162,9 +198,12 @@ it('takes nothing while the rule is saved', () => {
       reach={reach}
       catalog={catalog}
       typedIn={[]}
+      outdated={false}
       focus={false}
       busy
       onTyped={vi.fn()}
+      onEdit={vi.fn()}
+      onGivenUp={vi.fn()}
       onSave={vi.fn()}
     />,
   );

@@ -37,3 +37,15 @@ export interface Piece {
   text: string;
   phrase?: Phrase;
 }
+
+/** What somebody edits: the version they began with, and what they have saved over it. */
+export interface Edited<T> {
+  version: number;
+  value: T;
+  /** There until the campaign is loaded with it. */
+  saved?: {
+    as: number;
+    /** Something was changed after that, and was not saved with it. */
+    changed: boolean;
+  };
+}

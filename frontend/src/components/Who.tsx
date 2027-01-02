@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import type { Audience, Campaign, Catalog, Channel, Reach } from '../types/api';
 import type { Loaded } from '../types/page';
+import { useHeld } from '../useHeld';
 import { count, messages, ruled } from '../words';
 import { Conditions } from './Conditions';
 import { Failure } from './Failure';
@@ -40,12 +41,14 @@ export function Who({
 }) {
   const version = campaign.version ?? 0;
   // The version that was saved here. Its form takes the keyboard, and no later one.
-  const [saved, setSaved] = useState<number>();
+  const [mine, setMine] = useState<number>();
+  const { held, outdated, onEdit, onSaved, giveUp } = useHeld({ version, value: audience }, typed);
+  const form = held ?? { version, value: audience };
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
   // Those about a condition stand next to it.
-  const conditions = audience.segment.rule?.conditions ?? [];
-  const warnings = audience.warnings.filter((w) => !conditions.some((c) => c.id === w.condition_id));
+  const conditions = form.value.segment.rule?.conditions ?? [];
+  const warnings = form.value.warnings.filter((w) => !conditions.some((c) => c.id === w.condition_id));
 
   return (
     <Box component="section" aria-labelledby="audience">
@@ -90,22 +93,32 @@ export function Who({
           }}
         />
         <Paper sx={{ p: 2.5 }}>
-          {audience.segment.scope === 'everyone' && <Typography sx={{ mb: 2 }}>{audience.rule}</Typography>}
-          {hasRule ? (
+          {form.value.segment.scope === 'everyone' && <Typography sx={{ mb: 2 }}>{form.value.rule}</Typography>}
+          {held && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Kaydedilen kural bu arada değişti. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.
+            </Alert>
+          )}
+          {hasRule || held ? (
             <Conditions
               // Begins again with every version of the audience.
-              key={version}
-              audience={audience}
-              reach={reach}
+              key={form.version}
+              audience={form.value}
+              // The numbers are those of the rule that is saved.
+              reach={held ? undefined : reach}
               catalog={catalog}
               typedIn={typedIn}
-              focus={saved === version}
+              outdated={outdated}
+              focus={mine === form.version}
               busy={busy}
               onTyped={onTyped}
+              onEdit={onEdit}
+              onGivenUp={giveUp}
               onSave={(edit) => {
                 onChange(async () => {
                   const answer = await api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer);
-                  setSaved(answer.version);
+                  setMine(answer.version);
+                  onSaved(answer.version);
                 });
               }}
             />
