@@ -403,13 +403,14 @@ describe('the audience', () => {
         audience: { ...audience, criteria: [], offer: { ...audience.offer, code: 'ANKARA30' } },
       };
       delete answers['GET /api/campaigns/1'];
-      return counted({ matched: 400 });
+      return counted({ matched: 400, everyone: true });
     };
     open();
     expect(await screen.findByRole('textbox', { name: 'Kod' })).toHaveValue('BURSA20');
     // It is asked for again at once, and not there yet.
     expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
     expect(screen.queryByText(/400 müşteri/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /Kitle bütün müşteriler/ })).not.toBeInTheDocument();
     answers['GET /api/campaigns/1'] = () => Response.json(campaign);
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Kod' })).toHaveValue('ANKARA30'), {
       timeout: 4000,
