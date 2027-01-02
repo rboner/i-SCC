@@ -104,6 +104,11 @@ func TestAVisitHasNoCategory(t *testing.T) {
 	if len(faults) != 0 || outcome(r) != NeedsDecision || len(ids(r.Segment)) != 1 || r.Phrases[1].Verdict != Unclear || !strings.Contains(r.Phrases[1].Note, "elektronik") || strings.Contains(r.Phrases[1].Note, "Katalogda") {
 		t.Errorf("%+v, %v", r, faults)
 	}
+	// One phrase with a city that is none as well: each is called what it is.
+	r, _ = check(written(t, "filtered", all(visit, strings.NewReplacer("c1", "c2", "Konya", "Atlantis").Replace(konya)), p("Atlantis'te elektronik bakmayanlara", "c1", "c2")), "Atlantis'te elektronik bakmayanlara")
+	if note := r.Phrases[0].Note; r.Phrases[0].Verdict != Unclear || note != "Katalogda böyle bir değer yok: Atlantis. Ziyaretlerin kategorisi kayıtlı değil: elektronik." {
+		t.Errorf("%q", note)
+	}
 }
 
 // No rule is an answer when a phrase is open. When none is, the brief does
@@ -307,7 +312,7 @@ func TestAWordThatBeginsWithADay(t *testing.T) {
 		"pazartesi": "pazar", "pazarlık": "pazar", "pazarlığa": "pazar", "pazarcı": "pazar", "pazaryeri": "pazar",
 		"pazarladığımız": "pazar", "pazarlama": "pazar", "pazarlanan": "pazar", "pazarlasın": "pazar",
 		"pazarlatan": "pazar", "pazarlayan": "pazar", "pazarlıyoruz": "pazar",
-		"cumartesi": "cuma", "salıncak": "salı", "ocakbaşı": "ocak", "kasımpatı": "kasım", "aralıksız": "aralık", "aralıklı": "aralık",
+		"cumartesi": "cuma", "salıncak": "salı", "ocakbaşı": "ocak", "ocaklı": "ocak", "kasımpatı": "kasım", "aralıksız": "aralık", "aralıklı": "aralık",
 	}
 	for word, day := range words {
 		if Mentioned(word+" indirimi", day) {
@@ -349,7 +354,11 @@ func TestTheNumbersOfAPhrase(t *testing.T) {
 		"en az üç kez":                                      {3},
 		"%20 indirimle 2 kez":                               {2},
 		"ayakkabı alan, ayrıca Aydın":                       nil,
-		"1.500,75 TL":                                       {1500},
+		"1.500,75 TL":                                       nil, // a rule takes whole lira only, and a rounded one was not said
+		"1.500,00 TL":                                       {1500},
+		"son 1,5 yılda":                                     nil,
+		"son 2,5 ayda":                                      nil,
+		"son bir buçuk yılda":                               {1},
 	} {
 		if got := slices.Sorted(maps.Keys(wholeNumbers(phrase))); !slices.Equal(got, want) {
 			t.Errorf("%q: %v, want %v", phrase, got, want)
@@ -372,6 +381,10 @@ func TestTheWarningsOfAReading(t *testing.T) {
 		a     answer
 		want  []string
 	}{
+		"an amount whose kuruş were left out": {"1.500,75 TL'den fazla harcayan müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"more_than","value":1500}`), p("1.500,75 TL'den fazla harcayan müşteriler", "c1")), []string{AssumedNumber}},
+		"an amount with no kuruş": {"1.500,00 TL'den fazla harcayan müşteriler",
+			written(t, "filtered", all(`{"id":"c1","type":"number","field":"lifetime_spend_try","operator":"more_than","value":1500}`), p("1.500,00 TL'den fazla harcayan müşteriler", "c1")), nil},
 		"text nobody used":          {"Konya'daki müşterilere, pazartesi sabahı", written(t, "filtered", all(konya), p("Konya'daki", "c1")), []string{UnusedText}},
 		"text about something else": {"Konya'daki müşterilere, acele edelim", written(t, "filtered", all(konya), p("Konya'daki", "c1"), other), []string{OtherText}},
 		"an offer that was not read": {"Konya'daki müşterilere %20 indirim",
@@ -620,6 +633,11 @@ func TestAGroupAndTheRule(t *testing.T) {
 		{segment.All, []segment.Condition{tier(segment.NotIn, "gold")}, "gold üyelere kahve", stops},
 		{segment.Any, []segment.Condition{bursa, gold}, "gold üyelere kahve", stops},
 		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki veya gold üyelere kahve", told},
+		// Side by side they are the gold ones of Bursa, and the rule takes more.
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki tüm gold üyelere kahve", stops},
+		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold üyelere kahve", told},
+		{segment.Any, []segment.Condition{where("city", segment.In, "Bursa", "Ankara")}, "Bursa Ankara'daki üyelere kahve", told},
 		{segment.Any, []segment.Condition{bursa, gold}, "Bursa'daki, gold ve VIP üyelere kahve", stops},
 		{segment.Any, []segment.Condition{gold}, "gold üyelere kahve", ""},
 		{segment.Any, []segment.Condition{gold}, "gold ve VIP üyelere kahve", stops},

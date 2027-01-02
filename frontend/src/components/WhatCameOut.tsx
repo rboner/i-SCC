@@ -1,6 +1,6 @@
 import Alert from '@mui/material/Alert';
 
-import type { Reading } from '../api';
+import type { Reading } from '../types/api';
 
 /** What to do when a reading gave no audience that can be used as it is. */
 export function WhatCameOut({ reading }: { reading: Reading }) {

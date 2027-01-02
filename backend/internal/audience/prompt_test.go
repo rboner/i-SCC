@@ -175,3 +175,20 @@ func TestAPhraseWithAMarkInIt(t *testing.T) {
 		t.Errorf("%s, %q, %v", result.Outcome, result.Problems, err)
 	}
 }
+
+// The prompt says which operator stands for which words, and that the number is
+// the one of the brief. "At least N+1" for "more than N" would leave out who
+// spent the kuruş in between.
+func TestThePromptSaysWhichBoundsIncludeTheirNumber(t *testing.T) {
+	for words, want := range map[string]string{
+		"en az N": "at_least N", "N ve üzeri": "at_least N", "N yaş üstü": "at_least N", "en fazla N": "at_most N",
+		"N'den fazla": "more_than N", "N'den büyük": "more_than N", "N'nin üstünde": "more_than N", "N'nin üzerinde": "more_than N",
+		"N'den az": "less_than N", "N'den küçük": "less_than N", "N yaş altı": "less_than N", "N'nin altında": "less_than N",
+	} {
+		_, after, found := strings.Cut(System(), `"`+words+`"`)
+		_, meaning, _ := strings.Cut(after, ": ")
+		if !found || !strings.HasPrefix(meaning, want+".") {
+			t.Errorf("%q is followed by %.40q, want %q", words, meaning, want)
+		}
+	}
+}

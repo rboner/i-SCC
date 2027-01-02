@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { Counter, letters } from './Counter';
+import { letters } from '../letters';
+import { Counter } from './Counter';
 
 const text = {
   sms: 160,

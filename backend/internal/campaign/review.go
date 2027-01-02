@@ -151,7 +151,12 @@ func (r *Review) keep(ctx context.Context, tx pgx.Tx, c campaignRow, p prepared)
 	if err != nil {
 		return fmt.Errorf("encode the counts: %w", err)
 	}
-	items, err := json.Marshal(p.items)
+	kept := p.items
+	if p.everyone {
+		// With the numbers that are shown now. The approval writes down these.
+		kept = append([]Item{p.toEveryone()}, kept...)
+	}
+	items, err := json.Marshal(kept)
 	if err != nil {
 		return fmt.Errorf("encode what is to be accepted: %w", err)
 	}

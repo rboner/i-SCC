@@ -132,7 +132,7 @@ func TestACallerThatGivesUp(t *testing.T) {
 }
 
 func TestALimiterNeedsARate(t *testing.T) {
-	for _, rate := range []float64{0, -1} {
+	for _, rate := range []float64{0, -1, 1e-10, 1e10} {
 		if _, err := newLimiter(rate, 0); err == nil {
 			t.Errorf("a limiter for %v calls a second was made", rate)
 		}

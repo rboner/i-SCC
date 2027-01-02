@@ -105,6 +105,9 @@ type opened struct {
 	storedRecipients, storedItems []byte
 	recipients                    []who
 	toAccept                      []Item
+	// toEveryone is the sentence about everyone as the review showed it. A review
+	// from before it was kept has none.
+	toEveryone *Item
 }
 
 func newestReview(ctx context.Context, tx pgx.Tx, campaign int64) (opened, error) {
@@ -123,7 +126,13 @@ func newestReview(ctx context.Context, tx pgx.Tx, campaign int64) (opened, error
 }
 
 func (o *opened) decode() error {
-	return errors.Join(json.Unmarshal(o.storedRecipients, &o.recipients), json.Unmarshal(o.storedItems, &o.toAccept))
+	if err := errors.Join(json.Unmarshal(o.storedRecipients, &o.recipients), json.Unmarshal(o.storedItems, &o.toAccept)); err != nil {
+		return err
+	}
+	if len(o.toAccept) > 0 && o.toAccept[0].Kind == toEveryone {
+		o.toEveryone, o.toAccept = &o.toAccept[0], o.toAccept[1:]
+	}
+	return nil
 }
 
 // stillAsShown works out again what the campaign would send. When that is not
@@ -146,15 +155,26 @@ func stillAsShown(ctx context.Context, tx pgx.Tx, c campaignRow, o opened) (prep
 	return p, nil
 }
 
+// toEveryone is the kind of the item that says that a campaign goes to everybody.
+const toEveryone = "everyone"
+
+// toEveryone says that a campaign goes to every customer, or to how many of them.
+func (p prepared) toEveryone() Item {
+	if p.matched < p.customers {
+		return Item{Kind: toEveryone, Text: fmt.Sprintf("Kampanya neredeyse herkese gider: %d müşteriden %d müşteri.", p.customers, p.matched)}
+	}
+	return Item{Kind: toEveryone, Text: "Kampanya bütün müşterilere gider."}
+}
+
 // acknowledge writes down what was accepted with the approval.
 func (o opened) acknowledge(ctx context.Context, tx pgx.Tx, p prepared, now time.Time) error {
 	accepted := o.toAccept
 	if p.everyone {
-		said := "Kampanya bütün müşterilere gider."
-		if p.matched < p.customers {
-			said = fmt.Sprintf("Kampanya neredeyse herkese gider: %d müşteriden %d müşteri.", p.customers, p.matched)
+		said := p.toEveryone()
+		if o.toEveryone != nil {
+			said = *o.toEveryone
 		}
-		accepted = append([]Item{{Kind: "everyone", Text: said}}, accepted...)
+		accepted = append([]Item{said}, accepted...)
 	}
 	encoded, err := json.Marshal(accepted)
 	if err != nil {
