@@ -257,6 +257,26 @@ func TestAPauseOnlyGetsLonger(t *testing.T) {
 	}
 }
 
+// Without the row of its channel a pause would change nothing, and every worker
+// would go on calling. A channel that does not exist has none.
+func TestAPauseMakesTheRowOfItsChannel(t *testing.T) {
+	ctx := context.Background()
+	conn, _ := open(t)
+	if _, err := conn.Exec(ctx, "delete from channel_state where channel = 'sms'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := PauseChannel(ctx, conn, broker.SMS, t0); err != nil {
+		t.Fatal(err)
+	}
+	var until time.Time
+	if err := conn.QueryRow(ctx, "select paused_until from channel_state where channel = 'sms'").Scan(&until); err != nil || !until.Equal(t0) {
+		t.Errorf("the channel is paused until %v, %v; want %v", until, err, t0)
+	}
+	if err := PauseChannel(ctx, conn, "push", t0); err == nil {
+		t.Error("a channel that does not exist was paused")
+	}
+}
+
 // A change of state and the message it needs are one step. When the message
 // cannot be written, the state does not change either.
 func TestAResultAndItsMessageAreOneStep(t *testing.T) {

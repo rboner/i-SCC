@@ -159,6 +159,25 @@ func TestA429ThatComesAfterTheLeaseWasLost(t *testing.T) {
 	}
 }
 
+// The row of the channel is gone, and the provider asks for a wait that is longer
+// than the lease. The pause is written, and so is the result of the call: an
+// attempt that the sweeper ends would say that the message may have arrived. The
+// test is the Go reviewer's.
+func TestA429IsWrittenWithoutTheRowOfItsChannel(t *testing.T) {
+	b := start(t)
+	sms, _ := b.approve()
+	b.exec("delete from outbox where routing_key = $1", broker.SendQueue(broker.Email))
+	b.exec("delete from channel_state where channel = 'sms'")
+	b.provider.answer(sms, delivery.Result{Kind: delivery.RateLimited, Error: "429 throttled", RetryAfter: 30 * time.Second})
+	b.flush()
+	cfg := quick()
+	cfg.Backoff.Unit = time.Hour // no repeat while the test looks
+	b.run(cfg, nil)
+	if r := b.until(sms, delivery.RetryWait); r.attempts != 1 || r.maybe || r.lastError != "429 throttled" {
+		t.Errorf("after a 429: %+v", r)
+	}
+}
+
 // A 429 arrives, and the database fails until the lease of the row is over.
 // The pause of the channel is written all the same, as soon as the database
 // answers: it is about the channel, and the provider still asks for silence.

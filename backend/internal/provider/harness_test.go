@@ -110,7 +110,7 @@ func sms(text string) message {
 }
 
 func email(text string) message {
-	return message{Channel: Email, Address: "one@example.com", Text: text}
+	return message{Channel: Email, Address: "one@example.com", Subject: "Hello", Text: text}
 }
 
 // request is a request to send a message, ready to go.

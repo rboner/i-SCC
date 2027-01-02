@@ -179,9 +179,13 @@ func (a attempt) final(ctx context.Context, tx pgx.Tx, state string, calls int, 
 // until a moment, after a 429. A pause is only ever made longer. It is a
 // write of its own, not part of the result of the call that got the 429: it
 // has to be written also when that call has lost its lease.
+//
+// The migration makes the row of each channel. Should one be missing, it is
+// made here: a pause that changed no row would pause nothing without a word.
 func PauseChannel(ctx context.Context, db Execer, channel string, until time.Time) error {
 	_, err := db.Exec(ctx,
-		"update channel_state set paused_until = greatest(coalesce(paused_until, $2), $2) where channel = $1", channel, until)
+		`insert into channel_state (channel, paused_until) values ($1, $2)
+		 on conflict (channel) do update set paused_until = greatest(channel_state.paused_until, excluded.paused_until)`, channel, until)
 	if err != nil {
 		return fmt.Errorf("pause the channel %s: %w", channel, err)
 	}

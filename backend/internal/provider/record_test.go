@@ -89,6 +89,7 @@ func TestTheRecordHasWhatCannotBeRead(t *testing.T) {
 		{"no key", "", sms("hello")},
 		{"no text", "x1", sms("")},
 		{"no address", "x2", message{Channel: SMS, Text: "hello"}},
+		{"an e-mail without a subject", "x2b", message{Channel: Email, Address: "one@example.com", Text: "hello"}},
 		{"a channel that does not exist", "x3", message{Channel: "push", Address: "905321110001", Text: "hello"}},
 		// What PostgreSQL cannot store as text. The record still gets its line.
 		{"a NUL in the address", "x4", message{Channel: SMS, Address: "9053\x00", Text: "hello"}},
