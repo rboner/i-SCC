@@ -63,7 +63,7 @@ func TestAnAnswerThatIsNotWholeIsAskedForOnceMore(t *testing.T) {
 			if err == nil {
 				t.Errorf("%s, twice: %+v, want the error", what, result)
 			}
-		} else if err != nil || result.Outcome != Failed || len(result.Problems) == 0 {
+		} else if err != nil || result.Outcome != Failed || len(result.Problems) == 0 || result.Cause != c.code {
 			t.Errorf("%s, twice: %+v, %v", what, result, err)
 		}
 	}
@@ -71,7 +71,7 @@ func TestAnAnswerThatIsNotWholeIsAskedForOnceMore(t *testing.T) {
 	if _, _, _, err := understand(t, "x", &llm.StatusError{Status: 401}); err == nil {
 		t.Error("a key that is not taken is no error")
 	}
-	if result, _, _, err := understand(t, "x", llm.Answer{Text: text(t, good(t)), StopReason: "pause_turn"}); err != nil || result.Outcome != Failed {
+	if result, _, _, err := understand(t, "x", llm.Answer{Text: text(t, good(t)), StopReason: "pause_turn"}); err != nil || result.Outcome != Failed || result.Cause != "unexpected_stop" {
 		t.Errorf("another end: %+v, %v", result, err)
 	}
 }

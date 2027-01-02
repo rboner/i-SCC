@@ -8,7 +8,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { api } from '../api';
-import { EXAMPLES } from '../words';
+import { useLoaded } from '../useLoaded';
+import { EXAMPLES, tooLong } from '../words';
 import { Failure } from './Failure';
 
 /** The brief, where a campaign begins. */
@@ -17,6 +18,8 @@ export function NewCampaign() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const navigate = useNavigate();
+  const { value: catalog } = useLoaded(api.catalog, 'catalog');
+  const length = tooLong(brief, catalog);
 
   const start = async () => {
     setBusy(true);
@@ -50,6 +53,8 @@ export function NewCampaign() {
           minRows={3}
           fullWidth
           sx={{ bgcolor: 'background.paper' }}
+          error={length !== undefined}
+          helperText={length}
           slotProps={{
             input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } },
             // What is typed after the click is not in the campaign.
@@ -70,7 +75,12 @@ export function NewCampaign() {
               onClick={() => setBrief(x.brief)}
             />
           ))}
-          <Button type="submit" variant="contained" disabled={busy || brief.trim() === ''} sx={{ ml: 'auto' }}>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={busy || brief.trim() === '' || length !== undefined}
+            sx={{ ml: 'auto' }}
+          >
             Kitleyi bul
           </Button>
         </Stack>

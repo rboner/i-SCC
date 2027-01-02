@@ -3,7 +3,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
-import type { Campaign } from '../types/api';
+import type { Campaign, Catalog } from '../types/api';
 import { UNSAVED } from '../words';
 import { AnnotatedBrief } from './AnnotatedBrief';
 import { BriefForm } from './BriefForm';
@@ -12,6 +12,7 @@ import { Hidden } from './Hidden';
 /** The brief, to be read again or to be written anew. */
 export function Brief({
   campaign,
+  catalog,
   disabled,
   unsaved,
   onTyped,
@@ -19,6 +20,7 @@ export function Brief({
   onSave,
 }: {
   campaign: Campaign;
+  catalog: Catalog | undefined;
   disabled: boolean;
   /** Something below the brief is changed and not saved. */
   unsaved: boolean;
@@ -78,6 +80,7 @@ export function Brief({
     <BriefForm
       brief={editing}
       changed={changed}
+      catalog={catalog}
       disabled={disabled}
       unsaved={unsaved}
       error={error}

@@ -20,7 +20,10 @@ export function WhatCameOut({ reading, isOther }: { reading: Reading; isOther: b
     no_audience: undefined, // the part about the audience says it, also when the page is opened later
     refused: "Claude bu brief'i okumayı reddetti. Brief'i başka sözlerle yazın.",
     unusable: "Bu brief'ten geçerli bir kural çıkmadı. Yeniden okutun ya da brief'i daha açık yazın.",
-    failed: 'Cevap yarıda kaldı. Yeniden okutun.',
+    failed:
+      reading.cause === 'cut_off'
+        ? 'Cevap yarıda kaldı. Yeniden okutun.'
+        : "Cevap beklenen biçimde gelmedi. Yeniden okutun, yine olursa brief'i başka sözlerle yazın.",
   }[reading.outcome];
   if (!said) return null;
   return (

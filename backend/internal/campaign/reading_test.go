@@ -217,7 +217,7 @@ func TestEveryCallIsWrittenDown(t *testing.T) {
 		t.Errorf("an answer that cannot be used: %+v, %v", r, err)
 	}
 	cut := &reader{answer: llm.Answer{StopReason: llm.MaxTokens}}
-	if r, err := campaign.ReadBrief(ctx, conn, cut.asker(), id, true, now); err != nil || r.Outcome != audience.Failed || len(r.Problems) == 0 || r.Version != 0 {
+	if r, err := campaign.ReadBrief(ctx, conn, cut.asker(), id, true, now); err != nil || r.Outcome != audience.Failed || len(r.Problems) == 0 || r.Cause != "cut_off" || r.Version != 0 {
 		t.Errorf("an answer that is cut off twice: %+v, %v", r, err)
 	}
 	gone := &reader{err: errors.New("the connection is gone")}

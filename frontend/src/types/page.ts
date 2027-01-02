@@ -20,6 +20,8 @@ export interface Draft {
 /** What the last call for a text ended with. */
 export interface Result {
   written?: Written;
+  /** Why it was written again, once for each time; empty when it was not. */
+  reasons?: string[];
   error?: unknown;
   /** The newest version there was before it. */
   before: number;

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -44,6 +45,9 @@ type Reading struct {
 	// Refused and Problems say why there is no audience.
 	Refused  string   `json:"refused,omitempty"`
 	Problems []string `json:"problems,omitempty"`
+	// Cause is one word for why an answer could not be used, for a page to go
+	// by: "cut_off" when it was longer than its limit.
+	Cause string `json:"cause,omitempty"`
 }
 
 // View is an audience as a person sees it.
@@ -129,11 +133,18 @@ func SetBrief(ctx context.Context, db DB, id int64, brief string) error {
 	})
 }
 
+// MaxBrief is the most characters a brief may have, about a page. Each one is
+// paid for with every call to Claude, and the work of finding the phrases in a
+// brief grows with the square of its length when they repeat.
+const MaxBrief = 2000
+
 func checkBrief(brief string) (string, error) {
 	brief = strings.TrimSpace(brief)
-	switch {
+	switch letters := utf8.RuneCountInString(brief); {
 	case brief == "":
 		return "", invalid("a campaign needs a brief")
+	case letters > MaxBrief:
+		return "", invalid("the brief has %d characters, and %d are the most", letters, MaxBrief)
 	case !storable(brief):
 		return "", invalid("the brief holds a character that cannot be stored")
 	}
@@ -171,7 +182,7 @@ func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, no
 	if err != nil {
 		return Reading{}, err
 	}
-	out := Reading{Outcome: result.Outcome, Stored: stored, View: view(result.Reading, now), Refused: result.Refused, Problems: result.Problems}
+	out := Reading{Outcome: result.Outcome, Stored: stored, View: view(result.Reading, now), Refused: result.Refused, Problems: result.Problems, Cause: result.Cause}
 	out.Brief = brief
 	switch result.Outcome {
 	case audience.Refused, audience.Unusable, audience.Failed:

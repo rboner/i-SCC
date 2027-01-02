@@ -372,7 +372,7 @@ func (s *Server) catalog(w http.ResponseWriter, _ *http.Request) {
 	for _, field := range catalog.Fields() {
 		values[field] = catalog.Values(field)
 	}
-	answer(w, http.StatusOK, map[string]any{"values": values, "most": map[string]int{
+	answer(w, http.StatusOK, map[string]any{"values": values, "brief": campaign.MaxBrief, "most": map[string]int{
 		"age": segment.MaxAge, "within_days": segment.MaxWindowDays, "min_count": segment.MaxCount,
 	}, "text": map[string]any{
 		"sms": content.MaxSMS, "subject": content.MaxSubject, "first_name": content.FirstName, "neutral": content.Neutral, "opt_out": content.OptOut, "store": content.Store}})

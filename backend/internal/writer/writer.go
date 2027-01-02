@@ -121,9 +121,9 @@ type Result struct {
 // are not sent to the model.
 func Write(ctx context.Context, m llm.Model, cfg Config, o Order, names []string, show func(Event), record func(llm.Call)) (Result, error) {
 	w := writing{ctx: ctx, cfg: cfg, order: o, names: names, show: show, shown: map[string]int{}}
-	w.session = llm.Session{Model: m, Record: record, Again: func() {
+	w.session = llm.Session{Model: m, Record: record, Again: func(code string) {
 		w.begin()
-		show(Event{Kind: Repair, Reasons: []string{"Cevap yarım kaldı, yeniden yazılıyor."}})
+		show(Event{Kind: Repair, Reasons: []string{whyAgain(code)}})
 	}}
 	ended, err := w.ask(Question(o))
 	if err != nil {
@@ -147,6 +147,17 @@ func Write(ctx context.Context, m llm.Model, cfg Config, o Order, names []string
 		return first, err // the text with its problems is better than none
 	}
 	return w.result(), nil
+}
+
+// whyAgain says why a text is asked for once more that nobody has read yet.
+func whyAgain(code string) string {
+	switch code {
+	case llm.CutOff:
+		return "Cevap yarım kaldı."
+	case llm.NoAnswer:
+		return "Claude'dan tam bir cevap gelmedi."
+	}
+	return "Cevap beklenen biçimde gelmedi."
 }
 
 // writing is one text that is being written.

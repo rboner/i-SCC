@@ -104,6 +104,8 @@ export interface Reading extends Audience {
   current: boolean;
   refused?: string;
   problems?: string[];
+  /** Why there was no whole answer: `cut_off` when it was longer than its limit. */
+  cause?: string;
 }
 
 export interface Counts {
@@ -182,6 +184,8 @@ export interface Progress {
 
 export interface Catalog {
   values: Record<string, string[]>;
+  /** The most characters a brief may have. */
+  brief: number;
   /** The highest numbers a rule may have. */
   most: { age: number; within_days: number; min_count: number };
   text: { sms: number; subject: number; first_name: string; neutral: string; opt_out: string; store: string };

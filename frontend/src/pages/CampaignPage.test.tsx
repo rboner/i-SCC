@@ -9,6 +9,7 @@ import { CampaignPage } from './CampaignPage';
 
 const catalog: Catalog = {
   values: { city: ['Bursa', 'Ankara'] },
+  brief: 2000,
   most: { age: 120, within_days: 365, min_count: 1000 },
   text: {
     sms: 160,
@@ -121,7 +122,7 @@ const open = (state: unknown = null) =>
 /** The numbers of the rule as it is. */
 const counted = (rest: Partial<Reach> = {}) => Response.json({ ...reach, version: campaign.version ?? 0, ...rest });
 /** What came out of the reading of the brief as it is. */
-const readAs = (outcome: Reading['outcome'], current: boolean, of: Partial<Audience> = {}) =>
+const readAs = (outcome: Reading['outcome'], current: boolean, of: Partial<Reading> = {}) =>
   Response.json({ ...audience, ...of, outcome, current, brief: campaign.brief });
 const times = (call: string) => asked.filter((a) => a.call === call).length;
 const bodyOf = (call: string) => asked.findLast((a) => a.call === call)?.body;
@@ -200,6 +201,24 @@ describe('the brief', () => {
     open({ read: true });
     expect(await screen.findByText(/Claude bu brief'i okumayı reddetti/)).toBeInTheDocument();
     expect(times('POST /api/campaigns/1/audience')).toBe(1);
+  });
+
+  it.each([
+    ['cut_off', /Cevap yarıda kaldı/],
+    ['schema_failed', /Cevap beklenen biçimde gelmedi/],
+  ])('says why there was no whole answer: %s', async (cause, says) => {
+    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+    answers['POST /api/campaigns/1/audience'] = () => readAs('failed', true, { ...nothing, cause });
+    open({ read: true });
+    expect(await screen.findByText(says)).toBeInTheDocument();
+  });
+
+  it('is not saved when it is too long', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Brief' }), { target: { value: 'ş'.repeat(2001) } });
+    expect(await screen.findByText(/en fazla 2\.000 karakter olabilir/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeDisabled();
   });
 
   it('that was read for a campaign that has changed meanwhile says so', async () => {
@@ -1984,13 +2003,6 @@ describe('what came out of a reading', () => {
     expect(await screen.findByText(said)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled());
     expect(screen.getByText(said)).toBeInTheDocument();
-  });
-
-  it('is told when the answer was cut off', async () => {
-    answers['POST /api/campaigns/1/audience'] = () => readAs('failed', true);
-    open();
-    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
-    expect(await screen.findByText(/Cevap yarıda kaldı/)).toBeInTheDocument();
   });
 
   it('is said to be of no use when the other tab has saved another brief meanwhile', async () => {

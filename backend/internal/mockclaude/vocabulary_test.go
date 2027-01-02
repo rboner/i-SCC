@@ -3,6 +3,7 @@ package mockclaude_test
 import (
 	"context"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -33,16 +34,21 @@ func read(t *testing.T, brief string) (audience.Result, int, error) {
 // Two groups with "ya da" between them are more people than the two together
 // are. The mock joins with "all" only, so it asks.
 func TestTheMockAsksAboutAnOr(t *testing.T) {
-	for brief, want := range map[string]int{
-		"Konya'daki ya da gold üyelere yazalım.": 1, "Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere": 1,
-		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": 2,
-		"Konya'daki müşterilere, ya da gold üyelere yazalım.":                 1,
-		"Konya'da olan ya da gold üyelere yazalım.":                           1,
-		"Konya'daki müşterilere %10 indirim, ya da gold üyelere":              1,
+	for brief, want := range map[string][]string{
+		"Konya'daki ya da gold üyelere yazalım.":                              {"gold üyelere"},
+		"Son 10 günde siteye girenlere veya 30 yaş üstü müşterilere":          {"30 yaş üstü müşterilere"},
+		"Konya'daki ya da gold üyelere veya 30 yaş üstü müşterilere yazalım.": {"gold üyelere", "30 yaş üstü müşterilere"},
+		"Konya'daki müşterilere, ya da gold üyelere yazalım.":                 {"gold üyelere"},
+		"Konya'da olan ya da gold üyelere yazalım.":                           {"olan", "gold üyelere"},
+		"Konya'daki müşterilere %10 indirim, ya da gold üyelere":              {"gold üyelere"},
 	} {
 		result, _, err := read(t, brief)
-		if open := audience.Open(result.Reading.Phrases, result.Reading.Segment); err != nil || result.Outcome != audience.NeedsDecision || len(open) != want {
-			t.Errorf("%q: %s, %+v, %v; want %d open", brief, result.Outcome, result.Reading.Phrases, err, want)
+		var open []string
+		for _, p := range audience.Open(result.Reading.Phrases, result.Reading.Segment) {
+			open = append(open, p.Text)
+		}
+		if err != nil || result.Outcome != audience.NeedsDecision || !slices.Equal(open, want) {
+			t.Errorf("%q: %s, open: %q, %v; want %q", brief, result.Outcome, open, err, want)
 		}
 	}
 }
@@ -54,6 +60,9 @@ func TestTheVocabulary(t *testing.T) {
 	age, spend, more := int64(30), int64(5000), int64(9000)
 	for brief, want := range map[string][]segment.Condition{
 		"Bursa'daki gold üyelerimize yazalım.": {
+			{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Bursa"}},
+			{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: []string{"gold"}}},
+		"Bursa'daki gold üyelikler için": {
 			{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Bursa"}},
 			{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: []string{"gold"}}},
 		"Konya ve Adana'da yaşayan müşterilere": {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Konya", "Adana"}}},
@@ -86,6 +95,11 @@ func TestTheVocabulary(t *testing.T) {
 		"Son 30 günde satın alma yapanlara":                {{Type: segment.Event, Event: segment.Purchase, Operator: segment.Happened, WithinDays: day(30)}},
 		"Son 30 günde satın almamış müşterilere":           {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
 		"istanbul'daki müşterilere":                        {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"İstanbul"}}},
+		"SON 30 GÜNDE ALIŞVERİŞ YAPMAYAN MÜŞTERİLERE":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
+		"son 30 gunde alisveris yapmayan musterilere":      {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
+		"Son  30 günde  alışveriş  yapmayan müşterilere":   {{Type: segment.Event, Event: segment.Purchase, Operator: segment.NotHappened, WithinDays: day(30)}},
+		"gumus uyelere":                                    {{Type: segment.Attribute, Field: "loyalty_tier", Operator: segment.In, Values: []string{"silver"}}},
+		"bursadaki, konyadaki ve Adanalı müşterilere":      {{Type: segment.Attribute, Field: "city", Operator: segment.In, Values: []string{"Bursa", "Konya", "Adana"}}},
 		"30 yaş üstü müşterilere":                          {{Type: segment.Number, Field: segment.Age, Operator: segment.AtLeast, Value: &age}},
 		"En fazla 30 yaşında olan müşterilere":             {{Type: segment.Number, Field: segment.Age, Operator: segment.AtMost, Value: &age}},
 		"30 yaşın üzerindeki müşterilere":                  {{Type: segment.Number, Field: segment.Age, Operator: segment.MoreThan, Value: &age}},
@@ -122,6 +136,9 @@ func TestTheVocabulary(t *testing.T) {
 }
 
 func TestWhatTheMockDoesNotKnow(t *testing.T) {
+	if result, _, err := read(t, "Gold üyelere %10 indirim, kod  SES10."); err != nil || result.Reading.Offer.Code != "SES10" {
+		t.Errorf("a code behind two spaces: %+v, %v", result.Reading.Offer, err)
+	}
 	// Somebody it does not know is unsupported, next to what it knows.
 	result, _, err := read(t, "İzmir'deki podcast dinleyen müşterilere %10 indirim, kod SES10.")
 	open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
@@ -177,6 +194,257 @@ func TestWhatTheMockDoesNotKnow(t *testing.T) {
 		}
 		if strings.HasPrefix(brief, "Bütün") && result.Reading.Segment.Scope != segment.Everyone {
 			t.Errorf("%q: %+v, want everyone", brief, result.Reading.Segment)
+		}
+	}
+}
+
+// What stands right next to a phrase about the audience says who is meant as
+// well. A town that the catalogue does not have, or a kind of people, is asked
+// about there too: left out, the rule would be for everybody around it.
+func TestWhatStandsBesideTheAudience(t *testing.T) {
+	for brief, want := range map[string]string{
+		// In front of it: a place, somebody who does something, a kind of people.
+		"Samsun'daki gold üyelere %10 indirim, kod SAM10.": "Samsun'daki",
+		"Samsun’daki gold üyelere %10 indirim":             "Samsun’daki",
+		"Samsundaki gold üyelere %10 indirim":              "Samsundaki",
+		"SAMSUN'DAKİ GOLD ÜYELERE %10 indirim":             "SAMSUN'DAKİ",
+		"Ege bölgesindeki gold üyelere %10 indirim.":       "bölgesindeki",
+		"Samsun'daki bütün müşterilere %10 indirim":        "Samsun'daki",
+		"Samsun'daki değerli gold üyelere %10 indirim":     "Samsun'daki",
+		"Samsun'daki herkese %10 indirim":                  "Samsun'daki",
+		"Samsun'daki 30 yaş üstü müşterilere %10 indirim":  "Samsun'daki",
+		"Samsun'da oturan gold üyelere %10 indirim":        "oturan",
+		"Uygulamayı indiren 30 yaş altı müşterilere":       "indiren",
+		"Sadık gold üyelere %10 indirim":                   "Sadık",
+		"Geçen kampanyadakiler hariç herkese %10 indirim.": "kampanyadakiler hariç",
+		"Kargocular hariç herkese %10 indirim.":            "Kargocular hariç",
+		"İndirimciler hariç herkese kargo bedava.":         "İndirimciler hariç",
+		"Yorum yapan gold üyelere %10 indirim":             "yapan",
+		"Samsun'daki\u00a0gold üyelere %10 indirim":        "Samsun'daki", // pasted from a page
+		// A name before "ve" or "veya".
+		"Diyarbakır ve İzmir'deki müşterilere %10 indirim.":   "Diyarbakır",
+		"Diyarbakır veya İzmir'deki müşterilere %10 indirim.": "Diyarbakır",
+		"Elmas ve gold üyelere %10 indirim.":                  "Elmas",
+		"Samsun ya da İzmir'deki müşterilere %10 indirim":     "Samsun",
+		// Behind it, when it waits for somebody.
+		"Bursa'daki öğrencilere %10 indirim.":                  "öğrencilere",
+		"30 yaş üstü kadınlara %10 indirim.":                   "kadınlara",
+		"Son 30 günde satın almamış öğrencilere %10 indirim.":  "öğrencilere",
+		"Son 30 günde alışveriş yapmış kadınlara %10 indirim.": "kadınlara",
+		"Bursa hariç öğrencilere %10 indirim.":                 "öğrencilere",
+		"Gold hariç kadınlara %10 indirim.":                    "kadınlara",
+		"Bursalı öğrencilere %10 indirim.":                     "öğrencilere",
+		"İstanbullu kadınlara %10 indirim.":                    "kadınlara",
+		"ANKARALI EMEKLİLERE %10 indirim.":                     "EMEKLİLERE",
+		"Ankaralı emeklilere %10 indirim.":                     "emeklilere",
+		"Bursalı ve Ankaralı gençlere %10 indirim.":            "gençlere",
+		"Ankaralı olanlara %10 indirim.":                       "olanlara", // for nothing, but "annesi Ankaralı olanlara" is not
+		"25 yaş altı öğrencilere %10 indirim.":                 "öğrencilere",
+		"30 yaşından büyük kadınlara %10 indirim.":             "kadınlara",
+		"30 yaşından küçük öğrencilere %10 indirim.":           "öğrencilere",
+		"30 yaş ve üzeri kadınlara %10 indirim.":               "kadınlara",
+		"Bursa'daki tüm öğrencilere %10 indirim.":              "öğrencilere",
+		"Son 30 günde alışveriş yapan annelere %10 indirim.":   "annelere",
+		"Bursa'daki kadın gold üyelere %10 indirim.":           "kadın",
+		// By the lists of the words themselves.
+		"Gold üyelere ve Samsun'dakilere %10 indirim": "Samsun'dakilere",
+		"Bursa'daki özel müşterilere %10 indirim.":    "özel müşterilere",
+		"Herkese yazalım, çalışanlarımız hariç.":      "çalışanlarımız hariç",
+		// "From among them", and "of them", when the next word says to whom.
+		"Konya'dakilerden öğrencilere %10 indirim.":                               "öğrencilere",
+		"Son 30 günde alışveriş yapanlardan kadınlara %10 indirim.":               "kadınlara",
+		"18 yaşından küçüklerin velilerine %10 indirim.":                          "velilerine",
+		"Bursa'dakilerin annelerine %10 indirim.":                                 "annelerine",
+		"Son 60 günde alışveriş yapan müşterilere, son 7 gün hariç, %10 indirim.": "son 7 gün hariç",
+		// These look like a time, or stand behind one.
+		"Bu hafta Samsun hariç herkese kargo bedava.":                               "Samsun hariç",
+		"Bu ay çalışanlarımız hariç bütün müşterilere %20 indirim.":                 "çalışanlarımız hariç",
+		"Hatay ili hariç bütün müşterilere kargo bedava.":                           "ili hariç",
+		"İstanbul'daki müşterilere aynı gün teslimatı duyuralım, Bayrampaşa hariç.": "Bayrampaşa hariç",
+		"Tatildekiler hariç herkese SMS atalım.":                                    "Tatildekiler hariç",
+		"Güneydoğu hariç bütün müşterilere %20 indirim.":                            "Güneydoğu hariç",
+		// "From" can be an age, a tier or a window, so it is asked about.
+		"18 yaşından itibaren bütün müşterilere %10 indirim.": "itibaren",
+		"Gümüşten itibaren tüm üyelere %10 indirim.":          "itibaren",
+		// A name in capitals is a name.
+		"DİYARBAKIR VE İZMİR'DEKİ MÜŞTERİLERE %10 indirim": "DİYARBAKIR",
+		"Son 7 günde sepetini terk eden müşterilere":       "Son 7 günde sepetini terk eden müşterilere",
+		"Son 7 günde sepetini terk eden gold üyelere":      "Son 7 günde sepetini terk eden",
+		// The spending is not read, so the rule would be about the age alone.
+		"30 yaş ve üzeri, toplam harcaması en az 10.000 TL olan müşterilere sadece e-posta ile yazalım.": "olan müşterilere",
+	} {
+		result, _, err := read(t, brief)
+		open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
+		if err != nil || result.Outcome != audience.NeedsDecision || len(open) != 1 || open[0].Text != want || open[0].Verdict != audience.Unsupported {
+			t.Errorf("%q: %s, %+v, %v; want %q unsupported", brief, result.Outcome, open, err, want)
+		}
+	}
+}
+
+// Each word of the two lists of beside.go does what it is there for: one says which
+// gold members are meant, and the other says nothing about them.
+func TestTheWordsInFrontOfAGroup(t *testing.T) {
+	want := map[string]audience.Outcome{}
+	for _, which := range strings.Fields("Sadık Yeni Eski Aktif Kadın Erkek Genç Emekli Öğrenci VIP") {
+		want[which+" gold üyelere %10 indirim"] = audience.NeedsDecision
+	}
+	for _, little := range strings.Fields("Değerli Sevgili Sayın Kıymetli Bütün Tüm Bu") {
+		want[little+" gold üyelere %10 indirim"] = audience.Ready
+	}
+	for brief, outcome := range want {
+		if result, _, err := read(t, brief); err != nil || result.Outcome != outcome {
+			t.Errorf("%q: %s, %+v, %v; want %s", brief, result.Outcome, result.Reading.Phrases, err, outcome)
+		}
+	}
+	// And past such a word the one that says which is found.
+	for _, little := range strings.Fields("değerli sevgili sayın kıymetli bütün tüm bu") {
+		brief := "Samsun'daki " + little + " gold üyelere %10 indirim"
+		if result, _, err := read(t, brief); err != nil || result.Outcome != audience.NeedsDecision {
+			t.Errorf("%q: %s, %v; want a question about Samsun", brief, result.Outcome, err)
+		}
+	}
+}
+
+// The other lists here are by whoever wrote the rule. This one is by others.
+func TestTheBriefsOfOthers(t *testing.T) {
+	file, err := os.ReadFile("testdata/briefs.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for line := range strings.Lines(string(file)) {
+		kind, brief, found := strings.Cut(strings.TrimSpace(line), "\t")
+		if !found {
+			continue
+		}
+		count++
+		goesOn, known := map[string]bool{"stop": false, "needless": false, "go": true, "missed": true}[kind]
+		brief = strings.ReplaceAll(brief, `\n`, "\n")
+		result, _, err := read(t, brief)
+		if err != nil || !known || (result.Outcome == audience.Ready) != goesOn {
+			t.Errorf("%s: %q: %s, %+v, %v", kind, brief, result.Outcome, audience.Open(result.Reading.Phrases, result.Reading.Segment), err)
+		}
+	}
+	if count != 300 {
+		t.Errorf("%d briefs were read, want 300", count)
+	}
+}
+
+// Two things the mock does not know are asked about apart: whoever goes on
+// without the one is still asked about the other.
+func TestWhatStandsBesideAnOpenPhrase(t *testing.T) {
+	result, _, err := read(t, "Samsun'daki hiç alışveriş yapmayan gold üyelere %10 indirim.")
+	var open []string
+	for _, p := range audience.Open(result.Reading.Phrases, result.Reading.Segment) {
+		open = append(open, p.Text)
+	}
+	if err != nil || !slices.Equal(open, []string{"Samsun'daki", "hiç alışveriş yapmayan"}) {
+		t.Errorf("%s, open: %q, %v", result.Outcome, open, err)
+	}
+}
+
+// Ordinary briefs with other words next to the audience. None of them says
+// who else is meant, so the mock goes on.
+func TestWhatMayStandBesideTheAudience(t *testing.T) {
+	for _, brief := range []string{
+		"Artık gold üyelere kargo bedava.",
+		"Bu hafta gold üyelere %10 indirim.",
+		"Yeni sezonda gold üyelere %10 indirim.",
+		"Yeni sezon için gold üyelere %10 indirim.",
+		"Kış indirimini gold üyelere duyuralım.",
+		"Kış indirimini İzmir'deki müşterilere duyuralım.",
+		"Merhaba, İzmir'deki müşterilere %10 indirim.",
+		"Yılbaşı geldi, Bursa ve İzmir'deki müşterilere %10 indirim.",
+		"Kampanyayı hazırlayalım ve İzmir'deki müşterilere duyuralım.",
+		"İzmir'deki değerli müşterilerimize %10 indirim.",
+		"İzmir'deki tüm gold üyelere %10 indirim.",
+		"İzmirli müşterilere %10 indirim.",
+		"Son 30 günde alışveriş yapmamış müşterilere %10 indirim.",
+		"Bursa hariç bütün müşterilere %10 indirim.",
+		"Bursa hariç %10 indirim, herkese duyuralım.",
+		"Herkese duyuralım, Bursa hariç kargo bedava.",
+		"İzmirli gold üyelere %10 indirim.",
+		"İzmirli tüm üyelerimize %10 indirim.",
+		"İzmirlilere %10 indirim.",
+		"İzmir'deki, 30 yaş üstü gold üyelere %10 indirim.",
+		"30 yaş üstü ve son 10 günde siteye giren müşterilere %10 indirim.",
+		"30 yaş üstü olup son 10 günde siteye girenlere %10 indirim.",
+		"Gold üyelere ayakkabılara özel %10 indirim.",
+		"Bursa'dakilere montlara özel %10 indirim.",
+		"İstanbul'da yaşayanlara yeni ürünleri tanıtalım.",
+		"Gold üyelerimize ürünlerimizi tanıtalım, sitedeki ürünlere %10 indirim.",
+		"Gold üyelere sepetlerindeki ürünler için %10 indirim.",
+		"Bursa'daki müşterilere yeni mağazamızı ve hediyelerimizi anlatalım.",
+		"Gold ve platin üyelere teşekkür edelim, Kadıköy'deki mağazamız açıldı.",
+		"Bütün müşterilere yeni ürünleri tanıtalım.",
+		"Herkese yeni ürünlerimizi tanıtalım.",
+		"BURSA'DAKİ MÜŞTERİLERE %10 indirim.",
+		"BURSA'DAKİ  MÜŞTERİLERE %10 indirim.",
+		"bursadaki uyelere %10 indirim",
+		"Kayseri dışındaki müşterilere kargo bedava.",
+		"İstanbul için yeni sezon ürünlerini tanıtalım.",
+		"Değerli gold üyelerimize %10 indirim.",
+		"Merhaba, Bursa ve İzmir'deki müşterilere %10 indirim.",
+		"30 yaş üstüne kargo bedava",
+		"Hemen gold üyelere %10 indirim.",
+		"Bir kampanya hazırla ve herkese duyur.",
+		"Yeni kampanya ile gold üyelere teşekkür edelim.",
+		"Bu yıl da gold üyelere %10 indirim.",
+		"Sayın müşterilerimiz, gold üyelere %10 indirim.",
+		"30 yaş üstü için yeni ürünler geldi.",
+		// A name of the catalogue behind an apostrophe, at the end of the brief.
+		"Gold üyelere %10 indirim, yeni mağazamız Café d'İstanbul.",
+		"Her şey yeni. Gold üyelere %10 indirim.",
+		"Koleksiyon yeni ve\ngold üyelere duyuralım.",
+		"Bu yıl Anneler Günü da gold üyelere özel %10 indirim.",
+		"yeni kampanya ile izmir'deki üyelere teşekkür edelim",
+		"Gold üyeye ürünlere özel %10 indirim.",
+		// When an offer does not hold.
+		"Gold üyelere kargo bedava, hafta sonu hariç.",
+		"Gold üyelere kargo bedava, hafta sonları hariç.",
+		"Gold üyelere kargo bedava, pazar hariç.",
+		"Gold üyelere kargo bedava, pazar günleri hariç.",
+		"Gold üyelere kargo bedava, resmi tatiller hariç.",
+		"Gold üyelere kargo bedava, 31 Aralık hariç.",
+		"Bursa'dakilerin dikkatine, %10 indirim.",
+		"Gold üyelere kargo bedava, hafta içi hariç.",
+		"Gold üyelere kargo bedava, haftasonu hariç.",
+		"Gold üyelere kargo bedava, pazarları hariç.",
+		"Gold üyelere kargo bedava, ocak ayı hariç.",
+		"Gold üyelere %10 indirim, özel günler hariç.",
+		"Gold üyelere %10 indirim, yılbaşı gecesi hariç.",
+		"Yılbaşı geldi, gümüş ve platin üyelere %10 indirim.",
+		"Kış indirimi başladı ve gold üyelere kargo bedava.",
+		"yılbaşı geldi, bursa ve izmir'deki üyelere %10 indirim",
+		"Gold üyelere %20 indirim, indirimli ürünler hariç.",
+		"Gold üyelere KDV hariç 500 TL indirim.",
+		"Yeni modeli gold üyelere tanıtalım.",
+		"Yeni sezonla ilgili gold üyelere bilgi verelim.",
+		"Kampanyanın son 3 gününde gold üyelere ek %10 indirim verelim.",
+		"Hedef: 30 yaş üstü\nKampanya: kışlıklarda %20 indirim.",
+		"Hedef kitle: 30 yaş üstü\nKampanya: %10 indirim",
+		"Gold üyelere %10 indirim\nYeni montlar geldi\nMüşterilerimize samimi bir dille yazalım",
+		"kampanyayı hazırlayalım ve izmir'deki müşterilere duyuralım.",
+		"İstanbul için yeni ürünlere %10 indirim.",
+		"Gold'a özel kampanya",
+		"Kadıköy'deki mağazamızda gold üyelere %10 indirim",
+		"İstanbul için, kuralı elle yazılan bir kampanya",
+		"Son 30 günde alışveriş yapan herkese %10 indirim.",
+		"Gold ve platin üyelere, Konya'dakiler hariç, %10 indirim.",
+		"Yılbaşına özel İstanbul'daki müşterilere %10 indirim.",
+		"Mağazamızdaki tüm ürünlerde gold üyelere %10 indirim.",
+		"Kadıköy'deki mağazamızın açılışına gold üyeleri davet edelim.",
+		"Yeni gelen montları İstanbul'daki müşterilere tanıtalım.",
+		"Son 30 günde siteye giren ama alışveriş yapmayan müşterilere %10 indirim.",
+		"Son 30 günde siteye giren fakat alışveriş yapmayan müşterilere %10 indirim.",
+		"Son 30 günde siteye giren ancak alışveriş yapmayan müşterilere %10 indirim.",
+		"Bu haziran gold üyelere %10 indirim.",
+		"Konya'dakilerden özür dileyelim.",
+		"Son 30 günde alışveriş yapanlardan yorum isteyelim.",
+		"Son 14 günde sepetini doldurup almayan müşterilere hatırlatma yapalım.",
+	} {
+		if result, _, err := read(t, brief); err != nil || result.Outcome != audience.Ready {
+			t.Errorf("%q: %s, %+v, %v; want ready", brief, result.Outcome, audience.Open(result.Reading.Phrases, result.Reading.Segment), err)
 		}
 	}
 }
@@ -241,6 +509,36 @@ func TestTheSignals(t *testing.T) {
 		if result.Outcome != want.outcome || calls != want.calls || (err != nil) != want.isError {
 			t.Errorf("%s: %s after %d calls, %v; want %+v", word, result.Outcome, calls, err, want)
 		}
+	}
+}
+
+// A text comes in pieces that can be seen, and a reading at once.
+func TestSlowly(t *testing.T) {
+	const pause = 20 * time.Millisecond
+	server := httptest.NewServer(mockclaude.Handler(mockclaude.Slowly(mockclaude.Marketing, pause)))
+	defer server.Close()
+	claude, err := llm.New("test-key", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(field string) (pieces int, took time.Duration) {
+		began := time.Now()
+		_, err := claude.Ask(context.Background(), llm.Request{Model: "claude-opus-5-6", Effort: "low", MaxTokens: 100,
+			User: "<offer>\nindirim: %10 indirim\n</offer>",
+			Schema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{field},
+				"properties": map[string]any{field: map[string]any{"type": "string"}}},
+			OnText: func(string) { pieces++ }})
+		if err != nil && field == "body" {
+			t.Fatal(err)
+		}
+		return pieces, time.Since(began)
+	}
+	pieces, took := ask("body")
+	if pieces < 5 || took < time.Duration(pieces)*pause {
+		t.Errorf("%d pieces of a text came in %v, with a pause of %v before each", pieces, took, pause)
+	}
+	if mockclaude.Slowly(mockclaude.Marketing, pause)(mockclaude.Request{User: "<brief>\nx\n</brief>"}).Pause != 0 {
+		t.Error("a reading waits, and nobody sees it come")
 	}
 }
 

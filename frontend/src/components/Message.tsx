@@ -10,6 +10,7 @@ import type { Draft, Result } from '../types/page';
 import { useHeld } from '../useHeld';
 import { CHANNEL } from '../words';
 import { Editor } from './Editor';
+import { MessageCorrected } from './MessageCorrected';
 import { MessageTrouble } from './MessageTrouble';
 import { MessageWriting } from './MessageWriting';
 
@@ -89,6 +90,7 @@ export function Message({
       ) : (
         <>
           <MessageTrouble result={result} last={held ? shown : last} />
+          <MessageCorrected result={result} shown={version} />
           {gone ? (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               {gone === 'channel'

@@ -18,6 +18,18 @@ import { Failure } from './Failure';
 // As many as the API lists.
 const LISTED = 100;
 
+// The whole brief is a click away, and one long brief must not hide the others.
+// A word may be cut anywhere, so on a phone nothing but the width holds the
+// column open.
+const THREE_LINES = {
+  minWidth: 220,
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: 3,
+  overflow: 'hidden',
+  overflowWrap: 'anywhere',
+};
+
 /** Every campaign there is, the newest first. */
 export function AllCampaigns() {
   const { value, error } = useLoaded(api.list, 'list');
@@ -45,7 +57,7 @@ export function AllCampaigns() {
               {value.campaigns.map((c) => (
                 <TableRow key={c.id} hover>
                   <TableCell sx={{ maxWidth: 520 }}>
-                    <Link component={RouterLink} to={`/kampanya/${c.id}`} underline="hover">
+                    <Link component={RouterLink} to={`/kampanya/${c.id}`} underline="hover" sx={THREE_LINES}>
                       {c.brief}
                     </Link>
                   </TableCell>

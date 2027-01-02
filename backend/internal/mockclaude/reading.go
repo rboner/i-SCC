@@ -262,12 +262,20 @@ func (r *reading) channelsAndTone() {
 
 // unknown is for what is left: whoever it is, the mock does not know them.
 func (r *reading) unknown() {
-	unsupported := func([]string) (found, bool) {
-		return found{role: "audience", verdict: "unsupported", note: "Mock bu ifadeyi tanımıyor."}, true
-	}
-	r.add(peopleWords, unsupported)
-	r.add(doingWords, unsupported)
+	r.add(peopleWords, func(m []string) (found, bool) {
+		// "Değerli müşterilerimize" is about nobody else.
+		return somebody, slices.ContainsFunc(strings.Fields(fold(m[0])), func(w string) bool { return !little.MatchString(w) && !folk.MatchString(w) })
+	})
+	r.add(doingWords, func([]string) (found, bool) { return somebody, true })
+	r.add(fromThereWords, func([]string) (found, bool) { return somebody, true })
+	r.add(exceptWords, func(m []string) (found, bool) {
+		return somebody, !goods.MatchString(m[0]) || asPeople.MatchString(m[0])
+	})
+	r.beside()
 }
+
+// somebody is a phrase about people that the mock does not know.
+var somebody = found{role: "audience", verdict: "unsupported", note: "Mock bu ifadeyi tanımıyor."}
 
 // phrase is a phrase as the schema of the audience call has it.
 type phrase struct {
@@ -347,7 +355,7 @@ func days(n, unit string) *int {
 	if value == nil {
 		return nil
 	}
-	all := *value * map[string]int{"gün": 1, "hafta": 7, "ay": 30}[strings.ToLower(unit)]
+	all := *value * map[byte]int{'g': 1, 'h': 7, 'a': 30}[fold(unit)[0]]
 	return &all
 }
 

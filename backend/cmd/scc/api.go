@@ -158,13 +158,17 @@ func models(getenv func(string) string, log *slog.Logger) (api.Models, error) {
 	return api.Models{Reader: reader, Author: author, Mode: mode}, nil
 }
 
+// mockPause is the wait of the mock between two pieces of a text. An SMS has
+// about eight of them, an e-mail eleven and a text that is too long twenty.
+const mockPause = 120 * time.Millisecond
+
 // serveLLMMock runs the stand-in for the Claude API until ctx ends.
 func serveLLMMock(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	addr := getenv("LLM_MOCK_ADDR")
 	if addr == "" {
 		addr = ":8090"
 	}
-	return serve(ctx, out, "llm-mock", addr, mockclaude.Handler(mockclaude.Marketing))
+	return serve(ctx, out, "llm-mock", addr, mockclaude.Handler(mockclaude.Slowly(mockclaude.Marketing, mockPause)))
 }
 
 // declareQueues declares the exchanges and queues on a connection of its

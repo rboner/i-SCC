@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ beforeEach(() => {
   asked = [];
   answers = {
     'GET /api/mode': () => Response.json({ llm_mode: 'mock', key_set: false }),
-    'GET /api/catalog': () => Response.json({ values: {}, most: {}, text: {} }),
+    'GET /api/catalog': () => Response.json({ values: {}, brief: 2000, most: {}, text: {} }),
     'GET /api/campaigns': () =>
       Response.json({
         campaigns: [
@@ -41,7 +41,13 @@ const at = (path: string) =>
 
 it('lists the campaigns, and says when it is not Claude who answers', async () => {
   at('/');
-  expect(await screen.findByRole('link', { name: "Konya'dakilere" })).toHaveAttribute('href', '/kampanya/4');
+  const link = await screen.findByRole('link', { name: "Konya'dakilere" });
+  expect(link).toHaveAttribute('href', '/kampanya/4');
+  // One long brief must not hide the others. A test without a layout sees only
+  // what the page asks for, and not that it is three lines a phone can show.
+  expect(link).toHaveStyle({ overflow: 'hidden', minWidth: '220px' });
+  const styles = Array.from(document.querySelectorAll('style'), (s) => s.textContent).join('');
+  expect(styles).toMatch(/-webkit-line-clamp:\s*3/);
   const row = screen.getByRole('row', { name: /Konya/ });
   expect(within(row).getByRole('cell', { name: 'Bitti' })).toBeInTheDocument();
   expect(within(row).getByRole('cell', { name: '1.240' })).toBeInTheDocument();
@@ -104,6 +110,26 @@ it('begins a campaign from an example and has its brief read', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
   expect(await screen.findByText(/geçerli bir kural çıkmadı/)).toBeInTheDocument();
   expect(asked.filter((c) => c.startsWith('POST'))).toEqual(['POST /api/campaigns', 'POST /api/campaigns/9/audience']);
+});
+
+it('says that a brief is too long also when the limit could not be loaded at first', async () => {
+  const catalog = answers['GET /api/catalog'];
+  delete answers['GET /api/catalog'];
+  at('/');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Brief' }), { target: { value: 'ş'.repeat(2001) } });
+  await waitFor(() => expect(asked).toContain('GET /api/catalog'));
+  if (catalog) answers['GET /api/catalog'] = catalog;
+  expect(await screen.findByText(/en fazla 2\.000 karakter olabilir/, {}, { timeout: 4000 })).toBeInTheDocument();
+});
+
+it('says that a brief is too long before it is sent', async () => {
+  at('/');
+  const brief = screen.getByRole('textbox', { name: 'Brief' });
+  fireEvent.change(brief, { target: { value: 'ş'.repeat(2001) } });
+  expect(await screen.findByText(/en fazla 2\.000 karakter olabilir, bu 2\.001/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeDisabled();
+  fireEvent.change(brief, { target: { value: 'ş'.repeat(2000) } });
+  expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeEnabled();
 });
 
 it('says why a campaign could not begin, and lets somebody try again', async () => {

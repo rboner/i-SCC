@@ -59,48 +59,59 @@ func between(s, from, to string) string {
 const (
 	window = `(?:son (\d+) (gün|hafta|ay)\p{L}* )?`
 	times  = `(?:en az (\d+) kez )?`
-	who    = `(?: (?:müşteri|üye|kullanıcı)\p{L}*)?`
+	folks  = `(?:müşteri|üye|kullanıcı)(?:l[ae]r\p{L}*|[mydns]\p{L}*)?` // and not "üyelik"
+	who    = `(?: (?:üyeli(?:k|ğ)\p{L}*|` + folks + `))?`               // but "gold üyelik"
 	are    = `(?: ol(?:an|mayan)\p{L}*)?` + who
 	amount = `([\d.]+(?:,\d+)?) TL`
 	spend  = `harca(\p{L}+)` + who
+	lately = `(?:son \d+ )?` // "son 7 günde sepetini terk eden" is one phrase
+	// A time that an offer leaves out, and no people: "hafta sonu", "pazar
+	// günleri", "31 Aralık". The words are whole: "Bayrampaşa" is a place.
+	moments = `(?:(?:pazar|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi)(?:l[ae]r(?:ı|i))?|` +
+		`ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık|` +
+		`(?:hafta)?(?:sonu|sonları)|hafta(?: )?içi|(?:gün|saat|ay|hafta|gece|akşam|tatil|bayram|tarih)(?:ı|i|ü|sı|si)?(?:l[ae]r(?:ı|i)?)?|yılbaşı|bugün|yarın)`
 	manner = `(?:samimi|resmi|nazik|eğlenceli|kısa)`
 )
 
 var (
-	cartWords     = regexp.MustCompile(`(?i)` + window + `sepet\p{L}*((?: \p{L}+){0,3}?) (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
-	purchaseWords = regexp.MustCompile(`(?i)` + window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
-	visitWords    = regexp.MustCompile(`(?i)` + window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
-	notThem       = regexp.MustCompile(`(?i) olmayan`)
-	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?: ve)? (?:üstü|üzeri)\p{L}*` + are)
-	ageAbove      = regexp.MustCompile(`(?i)(\d+) yaş(?:ından büyük\p{L}*|ın (?:üst|üzer)\p{L}+)` + are)
-	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:(?:ın)? altı\p{L}*|ından küçük\p{L}*)` + are)
-	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*` + are)
-	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ` + amount + ` ` + spend)
-	spendAbove    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla ` + spend)
-	spendBelow    = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den az ` + spend)
-	spendBetween  = regexp.MustCompile(`(?i)(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spend)
-	spent         = regexp.MustCompile(`(?i)^(?:yan|m[ıi]ş)`)         // how "harca" says that it happened
-	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how another verb says so
-	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
+	cartWords     = turkish(window + `sepet\p{L}*((?: \p{L}+){0,3}?) (?:almayan|(?:alışveriş|satın alma|ödeme) yapmayan|bırakan|unutan|tamamlamayan)\p{L}*` + who)
+	purchaseWords = turkish(window + times + `(hiç )?(?:alışveriş yap|satın alma yap|satın al)(\p{L}+)` + who)
+	visitWords    = turkish(window + times + `(hiç )?site\p{L}* ` + times + `(hiç )?(?:ziyaret e[dt]|gir)(\p{L}+)` + who)
+	notThem       = turkish(` olmayan`)
+	ageOver       = turkish(`(\d+) yaş(?: ve)? (?:üstü|üzeri)\p{L}*` + are)
+	ageAbove      = turkish(`(\d+) yaş(?:ından büyük\p{L}*|ın (?:üst|üzer)\p{L}+)` + are)
+	ageBelow      = turkish(`(\d+) yaş(?:(?:ın)? altı\p{L}*|ından küçük\p{L}*)` + are)
+	ageUnder      = turkish(`en fazla (\d+) yaş\p{L}*` + are)
+	spendWords    = turkish(`(?:toplam )?en az ` + amount + ` ` + spend)
+	spendAbove    = turkish(`(?:toplam )?` + amount + `['’]?den fazla ` + spend)
+	spendBelow    = turkish(`(?:toplam )?` + amount + `['’]?den az ` + spend)
+	spendBetween  = turkish(`(?:toplam )?` + amount + `['’]?den fazla(?:,| ve|, ama| ama) ` + amount + `['’]?den az ` + spend)
+	spent         = turkish(`^(?:yan|mış)`)         // how "harca" says that it happened
+	happened      = turkish(`^(?:[ae]n|miş)`)       // how another verb says so
+	negated       = turkish(`^m[ae](?:y[ae]n|miş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
 	// nothing was bought at all, or nothing was put into the cart. "Hiçbir ürünü" is
 	// about what is in the cart.
-	noCart        = regexp.MustCompile(`(?i) (?:h[iıİI]ç(?:b[iıİI]r(?: ?[sş]ey| ürün))?|h[iıİI]çb[iıİI]r$|\p{L}+m[ae](?:y[ae]n|m[ıi]ş)\p{L}*)(?: |$)`)
-	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
-	offerWords    = regexp.MustCompile(`(?i)((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
-	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
-	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
-	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
-	toneWords     = regexp.MustCompile(`(?i)` + manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
-	orWords       = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ya da|veya)[^\p{L}\d]*$`) // right in front of a phrase
-	signalWords   = regexp.MustCompile(`mock:\p{L}+`)                                  // goes on to the texts
-	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
+	noCart        = turkish(` (?:hiç(?:bir(?:şey| şey| ürün))?|hiçbir$|\p{L}+m[ae](?:y[ae]n|miş)\p{L}*)(?: |$)`)
+	everyoneWords = turkish(`(?:bütün|tüm) ` + folks + `|herkes\p{L}*`)
+	offerWords    = turkish(`((?:%\s?\d+|yüzde \d+|[\d.]+(?:,\d+)? TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
+	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):?\s*([A-ZÇĞİÖŞÜ]+[0-9]+)`)
+	endWords      = turkish(`son gün (\d+ \p{L}+)`)
+	channelWords  = turkish(`(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
+	toneWords     = turkish(manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
+	orWords       = turkish(`(?:^|[^\p{L}])(?:ya da|veya)[^\p{L}\d]*$`) // right in front of a phrase
+	signalWords   = regexp.MustCompile(`mock:\p{L}+`)                   // goes on to the texts
+	peopleWords   = turkish(lately + `[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:` + folks + `|kişil[ae]r\p{L}*)`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
-	doingWords    = regexp.MustCompile(`(?i)(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-	noWords       = regexp.MustCompile(`(?i)har[iıİI][çc]\p{L}*|d[iıİI]ş[iıİI]nda\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
-	onlyPeople    = regexp.MustCompile(`(?i)^ +(?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* +)*$`) // between a phrase and its "no"
-	categoryWords = regexp.MustCompile(`(?i)` + strings.Join(everyName(catalog.Category), "|"))
+	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
+	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                         // "Samsun'dakilere"
+	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) hariç`) // "çalışanlarımız hariç"
+	asPeople       = turkish(`(?:[dt][ae]ki|ç(?:ı|i|u|ü))l[ae]r\p{L}* `)                 // "kampanyadakiler hariç", "kargocular hariç"
+	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
+	onlyPeople     = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* )*$`) // between a phrase and its "no"
+	categoryWords  = turkish(strings.Join(everyName(catalog.Category), "|"))
+	goods          = turkish(`^(?:` + moments + ` |\p{L}*ürün|\p{L}*indirim|kampanya|kdv|kargo|vergi|bunlar|` + strings.Join(everyName(catalog.Category), "|") + `)`)
 )
 
 // everyName returns the values of a field and their other names, ready to be
@@ -112,24 +123,40 @@ func everyName(field string) []string {
 		all = append(all, catalog.Synonyms(field, value)...)
 	}
 	for i, name := range all {
-		// "(?i)" does not know that İ is an i.
-		all[i] = strings.ReplaceAll(regexp.QuoteMeta(name), "İ", "[İIi]")
+		all[i] = regexp.QuoteMeta(name)
 	}
 	return all
 }
 
+// turkish compiles a pattern that takes a brief as people type it: in capitals,
+// without the Turkish letters, with two spaces in a row, and stays in one line. "(?i)" alone does not
+// know that İ is an i. None of these letters may stand inside brackets.
+func turkish(pattern string) *regexp.Regexp {
+	return regexp.MustCompile("(?i)" + strings.NewReplacer(
+		"İ", "[iıİI]", "i", "[iıİI]", "ı", "[iıİI]", "ü", "[üu]", "ö", "[öo]", "ş", "[şs]", "ç", "[çc]", "ğ", "[ğg]", " ", `[^\S\n]+`,
+	).Replace(pattern))
+}
+
+// ending is what can stand behind a name, and townEnding what can stand behind
+// the name of a town without an apostrophe: "konyadaki", "Bursalı". "Altında"
+// is not of altın, so a tier has only the first.
+const (
+	ending     = `(?:['’]\p{L}+)?`
+	townEnding = `(?:['’]\p{L}+|[dt][ae](?:ki(?:l[ae]r\p{L}*)?)?|l(?:i|u|ü)(?:l[ae]r\p{L}*)?)?`
+)
+
 // names returns a pattern for the values of a field and their other names,
-// one or several joined by "ve", "veya", "ya da" or a comma.
-func names(field string) (*regexp.Regexp, *regexp.Regexp) {
+// one or several, joined by "ve", "veya", "ya da" or a comma, or only listed.
+func names(field, ending string) (*regexp.Regexp, *regexp.Regexp) {
 	all := everyName(field)
-	one := `(?:` + strings.Join(all, "|") + `)(?:['’]\p{L}+)?`
-	return regexp.MustCompile(`(?i)` + one + `(?:(?:,| ve| veya| ya da) ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
-		regexp.MustCompile(`(?i)(?:` + strings.Join(all, "|") + `)`)
+	one := `(?:` + strings.Join(all, "|") + `)` + ending
+	return turkish(one + `(?:(?:,| ve| veya| ya da)? ` + one + `)*(?: (?:yaşayan|oturan)\p{L}*)?(?: olmayan\p{L}*)?` + who + excluded + `?`),
+		turkish(`(?:` + strings.Join(all, "|") + `)`)
 }
 
 // writeText writes a text out of the offer it is given and nothing else.
 // "mock:uzun" makes it too long at first, and "mock:hepuzun" also when it is
-// asked to correct that. The pieces come slowly enough to be seen.
+// asked to correct that.
 func writeText(r Request) Reply {
 	value := func(name string) string {
 		return between(between(r.User, "<offer>\n", "\n</offer>")+"\n", name+": ", "\n")
@@ -160,16 +187,29 @@ func writeText(r Request) Reply {
 	if err != nil {
 		panic(err) // a map of strings always encodes
 	}
-	return Reply{Text: string(encoded), Pause: 20 * time.Millisecond}
+	return Reply{Text: string(encoded)}
 }
 
-// excluded is how a list of names says that it means everybody else. "(?i)"
-// knows the capitals of ASCII only, and İ and ı are none.
-const excluded = `(?: har[iıİI][çc]\p{L}*| d[iıİI]ş[iıİI]nda\p{L}*)`
+// Slowly answers like reply, with a pause between the pieces of a text for a
+// message. Somebody looks at those while they come, and without the pause a
+// text is there in a tenth of a second: nobody would see that it streams, or
+// why it is written again. A reading is shown when it is whole and has none.
+func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply {
+	return func(r Request) Reply {
+		answer := reply(r)
+		if properties, _ := r.Schema["properties"].(map[string]any); properties["body"] != nil {
+			answer.Pause = pause
+		}
+		return answer
+	}
+}
+
+// excluded is how a list of names says that it means everybody else.
+const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
 var (
-	twiceNo             = regexp.MustCompile(`(?i) olmayan.*` + excluded + `$`)
-	excludes            = regexp.MustCompile(`(?i)(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
-	cityWords, cityName = names(catalog.City)
-	tierWords, tierName = names(catalog.LoyaltyTier)
+	twiceNo             = turkish(` olmayan.*` + excluded + `$`)
+	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
+	cityWords, cityName = names(catalog.City, townEnding)
+	tierWords, tierName = names(catalog.LoyaltyTier, ending)
 )

@@ -10,6 +10,9 @@ import (
 
 	"github.com/rboner/i-SCC/backend/internal/api"
 	"github.com/rboner/i-SCC/backend/internal/audience"
+	"github.com/rboner/i-SCC/backend/internal/broker"
+	"github.com/rboner/i-SCC/backend/internal/llm"
+	"github.com/rboner/i-SCC/backend/internal/writer"
 )
 
 // The page shows who reads the briefs, and whether a key is there. The API that
@@ -57,6 +60,13 @@ func TestTheMockOfClaudeServes(t *testing.T) {
 	result, err := audience.Understand(ctx, by.Reader.Model, by.Reader.Config, "Bursa'daki gold üyelerimize yazalım.", func(audience.Call) {})
 	if err != nil || result.Outcome != audience.Ready {
 		t.Errorf("a brief read by the mock at %q: %+v, %v", address, result, err)
+	}
+	// The page shows a text while it comes, so here it takes its time.
+	began, pieces := time.Now(), 0
+	order := writer.Order{Channel: broker.SMS, Offer: audience.Offer{Discount: "%20 indirim", Code: "BURSA20"}}
+	text, err := writer.Write(ctx, by.Author.Model, by.Author.Config, order, nil, func(writer.Event) { pieces++ }, func(llm.Call) {})
+	if took := time.Since(began); err != nil || text.Outcome != writer.Ready || pieces < 4 || took < 500*time.Millisecond {
+		t.Errorf("a text of the mock: %+v, %v, in %d pieces and %v, want half a second at least", text, err, pieces, took)
 	}
 	stop()
 	select {

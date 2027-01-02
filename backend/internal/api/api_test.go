@@ -91,7 +91,8 @@ func startWith(t *testing.T, model func(mockclaude.Request) mockclaude.Reply, ho
 		}
 		return nil
 	}
-	claude := httptest.NewServer(mockclaude.Handler(model))
+	// Slowly enough that a second request meets a text that is being written.
+	claude := httptest.NewServer(mockclaude.Handler(mockclaude.Slowly(model, 20*time.Millisecond)))
 	t.Cleanup(claude.Close)
 	client, err := llm.New("test-key", claude.URL)
 	if err != nil {

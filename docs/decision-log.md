@@ -361,7 +361,7 @@ The consumers:
 The command and compose:
 
 - `scc worker` runs the relay and the consumers on two connections to the broker. When one of the two ends, the other is stopped and the command ends; compose starts it again. It takes no message before the database answers, and it declares the queues when it starts.
-- A worker that has decided to end does end. It waits for its other half as long as the calls on their way get and two seconds more, and for each of its three closes two seconds: the pool is closed when every connection is back, and a connection to the broker when the broker has answered, and neither has to happen. With a write that is stuck that is eight seconds after the stop, and with a broker that no longer answers twelve, which is more than the ten that compose waits before it kills.
+- A worker that has decided to end does end. It waits for its other half as long as the calls on their way get and two seconds more, and for each of its three closes two seconds: the pool is closed when every connection is back, and a connection to the broker when the broker has answered, and neither has to happen. With a write that is stuck that is eight seconds after the stop, and with a broker that no longer answers twelve, which is more than the ten that compose waits before it kills. (2026-12-31) When both happen at the same stop it is fourteen: the pool is the third close.
 - Two workers, with `deploy.replicas`. Alternative: two services with two names, which says the same in more lines.
 - `WORKER_SEND_RATE` and `WORKER_RETRY_RATE` set the two rates. Their names belong into `.env.example`, which the agent's settings do not let it edit.
 
@@ -975,6 +975,22 @@ Not taken apart: functions that are a list already, such as `Server.fail`, and t
 - **The PostgreSQL of the tests takes 300 connections** and not the 100 of its default. The packages run at the same time and every test has a database of its own; two runs ended in "too many clients already". Alternative: fewer packages at a time, which makes every run longer.
 - From the review: **PostgreSQL and RabbitMQ start again with Docker**, like the API and the worker. An AI review of #13 saw it for the database of the provider: its reader came back after a restart of Docker, and the database did not. For the tests both have it switched off, or a run that was killed would come back with every start of the machine.
 
+### 2026-12-31 What a run of the whole stack found
+
+The session that wrote the plan ran the top of the stack in a browser and over the API, without a key, as somebody who tries it would. It named five points, and all five were right.
+
+- **The mock asks about what stands right next to the audience.** "Samsun'daki gold üyelere" was read as all gold members, with "Samsun'daki" as a line in the list of unused text: Samsun is not in the catalogue, and the mock only knew a group by a word like "müşteri" behind it. The same held for "Diyarbakır ve İzmir'deki" and "Bursa'daki öğrencilere". Turkish puts what narrows a group in front of it, and a phrase like "Bursa'daki" waits for somebody behind it, so the words there are about the audience too and are asked about now. "Bursalı" waits as "Bursa'daki" does: the AI review found "Bursalı öğrencilere" read as everybody in Bursa. Price: "Bursalı olanlara" is asked about and need not be. To let "olan" pass would have let "annesi Bursalı olanlara" go to those who live in Bursa.
+- **How good that is was measured with briefs of others.** The first version was tried with 74 briefs, 60 of them by the agent that wrote the rule, and looked right. Two reviewers then named fifteen that it got wrong, in both directions. So six agents who had a list of the words and not the code wrote 300 briefs with the right answer for each. They are a test now, with those that the mock gets wrong marked.
+- **The rule is the short one of two.** A second version went from word to word with the endings of Turkish, and each review found more to add: 231 lines of code, and 5 of the 150 briefs that have to stop went on. The session that wrote the plan proposed to throw most of it away, and that was right. This one looks at one word on each side and at a name before "ve": 72 lines, and 10 of the 150 go on, where 38 did without a rule. Of the 150 that may go on it stops 10, the long one stopped 12, and without a rule it was 14. The plan wants a small vocabulary, the developer asked for code that can be read, and this is the stand-in for Claude and not the product. More briefs of the kinds that the README names are a known limit and no reason to let it grow again.
+- Every pattern of the mock takes capitals, "uyelere" and two spaces in a row, and ends at the end of a line.
+- **The code does not do the same for the answer of a real model.** It was proposed, and would go by the ends of words. "The rule for people was taken back" above is about such a rule: it stopped ordinary offers. What no phrase takes is listed, and whoever approves has to have seen the list. How often Claude leaves such a word out is not known before the eval has run with a key; that is the time to look at it again. It has run once since: in its 42 answers a word was left out seven times, "var" six times and "hatırlatma" once. Neither says who is meant, and no brief was written to provoke it, so the question stays open.
+- **The texts of the mock take a second or more.** An SMS was there after 0.06 seconds, so the default mode did not show that a text streams. The running mock waits 120 ms between two pieces, and the tests ask it without a wait. The eval with the mock takes 8 seconds. Alternative: a setting for it, which nobody needs yet.
+- **Why a text was written again stays with it** until the next one. It stood on the page only while the second one was written. It goes by the version of the text, so it is gone when another page has saved one since, and it names every reason when there was more than one. It is not stored: after the page is loaded again it is gone. A repeat has three reasons and not one: the answer was cut off, was not in its form, or did not come whole.
+- **A brief has at most 2,000 characters.** There was no limit. A brief of 180,023 was taken and had not been read after 40 seconds; the work grows with the square of the length when phrases repeat, and with a key each character is paid for in every call. The longest brief of the eval has about 200. Alternative: work that does not grow like that, for texts nobody writes. The list shows three lines of a brief.
+- **An answer that did not get into its form is no answer that was cut off.** The page said "yarıda kaldı" for both. The code of the failure goes along now.
+
+The fifth point was a gap in the README: the recorded answers of the real Claude, which the plan wanted for three briefs, do not exist and were named nowhere.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -1176,3 +1192,49 @@ The endings that may follow the name of a day were a list from memory, without "
 The list of words that begin with the name of a day got seven entries for "pazarla-" and two test words. The AI review of #35 named four entries without a test. Taking out each of the eighteen alone showed twelve, and eight parts of the expression for the names of a channel or a currency had none either. A list of exceptions is as many guards as it has entries. Each has its word in the test now, and an entry without one fails.
 
 The first run of that said that all were caught. It was the test of the version of the checks, which falls for every change of those files, once more. The runner leaves that test out now. The numbers in #33 to #35 were looked up again: each break there had a failure of its own.
+
+### 2026-12-31 The agent measured a rule with sentences it had written for the rule, again
+
+The agent taught the mock to ask about the words next to an audience, and measured it with 74 briefs. None went wrong that had been right before, and it said so. 60 of the 74 were its own, written after the rule. The reviewers needed a few minutes to find briefs that broke it in both directions: capitals, small letters, "oturan" in the place of "yaşayan", "özel müşterilere", "değerli". This log has the same mistake from the day before: a rule for people that was tried with twenty sentences of its author. Rule: a rule about language is measured with sentences by somebody who has not seen it, and a part of them is not looked at until the end.
+
+### 2026-12-31 The agent told three reviewers that a check had passed that had failed
+
+`make check` had ended, and the agent read its result in the same step in which it started the reviewers, with "check: PASSED" written into their packet beforehand. The check had failed, on a finding of the linter. What had said "exit code 0" was the script around the check and not the check. The three reviewers were stopped before they answered, the finding was fixed, and they were started again after the check. "Reviewers were started before the check had ended" above is the same mistake a day earlier. Rule: the lines of the check in a packet are copied from its output, so there is nothing to write before it has been read; and a script around a check ends with the result of the check.
+
+### 2026-12-31 The agent marked a review comment as resolved with a finding in it unanswered
+
+An AI review of #16 asked for a test of a result that is written and whose answer from the database is lost. The agent answered other findings, marked the whole comment as resolved, and neither wrote that test nor said why not. Two reviews of #16 asked for a test of a claim that finds its row taken after a look that did not; the agent wrote it in #24 and once more in #33, and #16 stayed without one.
+
+The developer then asked for the reviews of #16. Four readers went through every finding again, against the code and not against the answers. One of them found a third gap, which no review had named: `3dd87ab` had put the relay of a test into a write that ends by itself after ten seconds, and with that the limit on closing the relay's connection had lost the only test it had.
+
+Each of the three was taken out of the code of #16, and every test passed. All three have a test there now, and nothing else in the code changed. Rule: a comment is resolved finding by finding, each with the name of its test or the reason why not; and when a test is changed, what it held before is broken once more.
+
+### 2026-12-31 What the reviews of #19 changed in it, and in the pull requests above it
+
+The findings of four AI reviews of #19 had been fixed in #24, #27 and #33, and #19 stayed as it was. The developer asked for its reviews, so the fixes and their tests went down into #19. Three rounds of the reviewers then found faults that every branch up to the top had. They are fixed in #19 as well, and #20, #21, #24, #27, #33 and #35 each got a merge that brings them up. No history was rewritten.
+
+The comparison of a correction with the first answer is written anew, and is the same in #19 and at the top but for one function. Rules had been added to it one by one, one for each finding, and each round found the next gap between two of them. Two sentences hold most of it now. A phrase asks for what it asked for, no less and no more. No condition that the brief has goes without a person being told. The entry of step 11 ("Everything else has to come back") holds with these differences:
+
+- A phrase that a mistake is about, or whose condition the rule language refuses, may be given up: it is open then, and a person decides. What it asked for goes with it. Before, a brief with a window of two years ended as unusable.
+- In the place of a refused condition stands the same one with other numbers. Alternative: one about the same field or event. Then "bought" could become "did not buy".
+- Of several phrases for everyone all but one may go or become something else.
+- A condition that no phrase asked for may go when no phrase has a word of it: then it was the model's own. One that is only numbers has no words to look for, and stays. A made-up value needs an open phrase with its words.
+- In doubt the correction is refused, and that includes some that are right: a misquoted phrase that comes back open and without a word in common, and a made-up value in one of two conditions with one id.
+
+The first run with the real model, on the same day, read fourteen briefs three times and needed no correction at all. This path is rare, so it is kept short: 312 lines of code, where the version with one rule for each finding had 402. The 42 answers of that run were put through the checks before and after this change, and every outcome and every warning is the same.
+
+The end of an offer is looked for in the brief, which goes further than the plan: it leaves the last day to the reader. Only a day that the brief does not have is told, not one that the offer leaves out. "Mart" was found in "Mardin", because a t can become a d in front of an ending. Only k and p are softened now, so "yoğurt" for "yoğurdu" is told without need. An amount in a phrase about the audience vouches for no offer any more: "en az 500 TL harcayan müşterilere indirim" offers no 500 TL.
+
+### 2026-12-31 The agent answered four reviews with a place higher up, and missed the sentence each of them repeated
+
+Every AI review of #19 said that its description was wrong: a repeat "waits for nothing", while the code waits up to twenty seconds. The agent answered the numbered findings each time, with the number of the pull request that has the fix, marked the comments as resolved, and never mentioned the description. It stood outside of the list, in the verdict. The description is right now.
+
+### 2026-12-31 The agent closed findings one by one until the code was twice as long
+
+Three rounds of the two reviewers brought 16, 12 and 18 findings, most of them about what a correction may change. The agent gave each a rule of its own. A rule for a refused window let a city go that another phrase had asked for, and the next round found that. The file went from 186 lines of code to 402. It took a word from the session that plans the work, that this path had not been used once in the real run, for the agent to ask what the rules have in common.
+
+What helped before that was a test that makes the cases itself: every combination of up to three mistakes, with corrections that have to be taken and corrections that have to be refused. It found in seconds what a round of review takes minutes for, and it made the rewrite safe. Rule: when a second finding lands in the same place, write the test that makes such cases, and look for the rule behind them, before a third exception goes in.
+
+### 2026-12-31 The agent committed a line that does not compile
+
+A name in #19 was taken in #27, and only the test of the merges upward showed it. The agent renamed it with a `sed` expression that macOS does not know, committed in the same step, and tested afterwards. `9b98c63` does not compile, and the commit after it says so; it was never pushed alone. Rule: the test stands between the change and the commit, joined with `&&`, also for a new name.

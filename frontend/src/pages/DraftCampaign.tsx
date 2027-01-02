@@ -86,6 +86,7 @@ export function DraftCampaign({
       <Box component="section" aria-label="Brief">
         <Brief
           campaign={campaign}
+          catalog={catalog}
           disabled={asking || busy}
           unsaved={below}
           onTyped={onBriefTyped}
