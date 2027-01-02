@@ -93,6 +93,23 @@ it('says next to a condition what it does and what was assumed', () => {
   expect(screen.getByText('Brief süre belirtmiyor, sistem 30 gün varsaydı')).toBeInTheDocument();
 });
 
+it('says of a rule with "or" that one is enough, and what each condition adds', () => {
+  const conditions = audience.segment.rule?.conditions ?? [];
+  render(
+    <Conditions
+      audience={{ ...audience, segment: { scope: 'filtered', rule: { match: 'any', conditions } } }}
+      reach={reach}
+      catalog={catalog}
+      focus={false}
+      busy={false}
+      onTyped={vi.fn()}
+      onSave={vi.fn()}
+    />,
+  );
+  expect(screen.getByText('Bu koşullardan biri yeter.')).toBeInTheDocument();
+  expect(screen.getByText('Kitledeki 1.200 müşteri yalnızca bu koşulla giriyor.')).toBeInTheDocument();
+});
+
 it('lets a number of times be typed anew, and saves none that is empty', async () => {
   const often: Audience = {
     ...audience,

@@ -368,6 +368,19 @@ describe('another brief', () => {
     expect(screen.getByRole('button', { name: 'Kitleyi bul' })).toBeDisabled();
   });
 
+  it('that says the same is not sent, and one that the server refuses says why', async () => {
+    answers['PUT /api/campaigns/1/brief'] = () => Response.json({ error: 'x', code: 'invalid' }, { status: 422 });
+    await write();
+    const box = screen.getByRole('textbox', { name: 'Brief' });
+    const button = screen.getByRole('button', { name: 'Kitleyi bul' });
+    await userEvent.click(button);
+    expect(await screen.findByText(/kabul etmedi/)).toBeInTheDocument();
+    expect(box).toHaveValue(`${campaign.brief} yazalım`);
+    await userEvent.clear(box);
+    await userEvent.type(box, campaign.brief);
+    expect(button).toBeDisabled();
+  });
+
   it('is sent once, however often the button is pressed', async () => {
     let answer: (response: Response) => void = () => undefined;
     const slow = new Promise<Response>((done) => (answer = done));
@@ -455,6 +468,28 @@ describe('the approval', () => {
     expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
   });
 
+  it('of every customer waits again when the word is taken back', async () => {
+    campaign.audience = { ...audience, criteria: [], rule: 'Bütün müşteriler.', segment: { scope: 'everyone' } };
+    open();
+    const word = await screen.findByRole('checkbox', { name: /Kitle bütün müşteriler/ });
+    await userEvent.click(word);
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeEnabled();
+    await userEvent.click(word);
+    expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+  });
+
+  it('that was given here is not told as the one of somebody else', async () => {
+    answers['POST /api/campaigns/1/approve'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({});
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(screen.queryByText(/bu arada onaylandı/)).not.toBeInTheDocument();
+  });
+
   it('that was given in another tab is seen here, and how far the sending has come', async () => {
     answers['POST /api/campaigns/1/review'] = () => {
       campaign = { ...campaign, status: 'sending' };
@@ -482,6 +517,55 @@ describe('the approval', () => {
     open();
     expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
     expect(screen.queryByText(/bu arada onaylandı/)).not.toBeInTheDocument();
+  });
+
+  it('that comes before a text or another brief is saved is told too', async () => {
+    const approved = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({ error: 'x', code: 'approved' }, { status: 409 });
+    };
+    answers['PUT /api/campaigns/1/content/sms'] = approved;
+    answers['PUT /api/campaigns/1/brief'] = approved;
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'SMS metni' }), ', selam');
+    await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(screen.getByText(/Kaydetmediğiniz değişiklikler gönderilmedi/)).toBeInTheDocument();
+    cleanup();
+    campaign = { ...campaign, status: 'draft' };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Brief' }), ' yazalım');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(times('POST /api/campaigns/1/audience')).toBe(0);
+  });
+
+  it('that somebody gave before is told to who presses the button after it', async () => {
+    // The server sends nothing for the second one, and does not call it a mistake.
+    answers['POST /api/campaigns/1/approve'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({ already: true, channels: {} });
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await screen.findByText(/bu arada onaylandı/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
+  });
+
+  it('that cannot be previewed without a connection leaves no message behind when there is one again', async () => {
+    open();
+    const button = await screen.findByRole('button', { name: 'Önizle ve onayla' });
+    const all = answers;
+    answers = {};
+    await userEvent.click(button);
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    answers = all;
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument());
   });
 
   it('waits for the texts, and says so', async () => {
@@ -525,6 +609,12 @@ describe('the approval', () => {
     const phrases = within(dialog).getByRole('list', { name: "Brief'teki ifadeler" });
     expect(within(phrases).getByText('şehri Bursa olanlar')).toBeInTheDocument();
     expect(within(phrases).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('shows how many get a message, and why the others do not', async () => {
+    const row = within(await change()).getByRole('row', { name: /^SMS/ });
+    const numbers = within(row).getAllByRole('cell');
+    expect(numbers.map((cell) => cell.textContent)).toEqual(['12', '1', '2', '0', '9']);
   });
 
   it('shows the longest subject, also over the same text', async () => {
@@ -621,4 +711,15 @@ it('says that something is missing when the catalogue cannot be loaded, and show
   open();
   expect(await screen.findByText('Merhaba {{first_name}}')).toBeInTheDocument();
   expect(await screen.findByText(/Sunucuya ulaşılamıyor\. Bağlantıyı/)).toBeInTheDocument();
+});
+
+it('shows who a campaign went to, and the messages of its channels only', async () => {
+  campaign.status = 'completed';
+  const mail: Text = { ...text, channel: 'email', subject: 'Yeni sezon', body: 'Bir e-posta' };
+  campaign.texts.email = { current: mail, last: mail };
+  open();
+  expect(await screen.findByRole('region', { name: 'Kitle' })).toHaveTextContent('şehri Bursa olanlar');
+  const messages = screen.getByRole('region', { name: 'Mesajlar' });
+  expect(await within(messages).findByText('Merhaba Ayşe SMS iptal: RET yaz 0000')).toBeInTheDocument();
+  expect(within(messages).queryByText(/Bir e-posta/)).not.toBeInTheDocument();
 });

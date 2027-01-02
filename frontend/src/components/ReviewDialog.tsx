@@ -43,7 +43,8 @@ export function ReviewDialog({
   /** Opens a new review in the place of this one. */
   onAgain: () => void;
   onClose: () => void;
-  onApproved: () => void;
+  /** It is approved: by this preview, or already by another one. */
+  onApproved: (already: boolean) => void;
 }) {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,8 +64,8 @@ export function ReviewDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.approve(campaign, review.id, accepted);
-      onApproved();
+      const { already } = await api.approve(campaign, review.id, accepted);
+      onApproved(already);
     } catch (e) {
       setError(e);
       setBusy(false);

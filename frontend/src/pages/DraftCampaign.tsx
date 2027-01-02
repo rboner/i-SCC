@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box';
 import { useCallback, useState } from 'react';
 
-import { api, CHANNELS } from '../api';
+import { api, CHANNELS, isApproved } from '../api';
 import { Approval } from '../components/Approval';
 import { Brief } from '../components/Brief';
 import { Failure } from '../components/Failure';
@@ -24,7 +24,7 @@ export function DraftCampaign({
   campaign: Campaign;
   catalog: Catalog | undefined;
   onChange: () => Promise<void>;
-  onApproved: () => void;
+  onApproved: (already: boolean) => void;
 }) {
   const { reading, asking, read, error, setError } = useReading(campaign, onChange);
   const [busy, setBusy] = useState(false);
@@ -75,6 +75,9 @@ export function DraftCampaign({
             setBusy(true);
             try {
               await api.setBrief(campaign.id, brief);
+            } catch (e) {
+              if (isApproved(e)) void onChange();
+              throw e;
             } finally {
               setBusy(false);
             }
@@ -114,10 +117,9 @@ export function DraftCampaign({
                 audience={audience}
                 unsaved={unsaved}
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
-                onRefused={() => {
+                onRefused={(why) => {
                   void reach.reload();
-                  // It can have been approved in another tab.
-                  void onChange();
+                  if (isApproved(why)) void onChange();
                 }}
                 onApproved={onApproved}
               />
