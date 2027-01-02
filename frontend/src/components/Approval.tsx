@@ -4,7 +4,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { api, ApiError } from '../api';
 import type { Audience, Campaign, Reach, Review } from '../types/api';
@@ -66,6 +66,11 @@ export function Approval({
 
   // The newest question for a preview. Whoever closes the dialog waits for none.
   const question = useRef(0);
+  // What is typed while it is on its way is not in it, and would be gone with an approval.
+  const isTyped = useRef(unsaved);
+  useEffect(() => {
+    isTyped.current = unsaved;
+  }, [unsaved]);
   const open = async () => {
     const mine = ++question.current;
     const isLate = () => mine !== question.current;
@@ -74,7 +79,7 @@ export function Approval({
     try {
       const next = await api.review(campaign.id, version, needsWord && everyone);
       if (isLate()) return;
-      setReview(next);
+      setReview(isTyped.current ? undefined : next);
     } catch (e) {
       if (isLate()) return;
       setReview(undefined);

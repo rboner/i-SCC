@@ -37,7 +37,10 @@ export function MessageTrouble({ result, last }: { result: Result | undefined; l
       Bu metin bu hâliyle gönderilemez. Düzeltip kaydedin.
       <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
         {problems.map((p) => (
-          <li key={p.code}>{p.text}</li>
+          <li key={p.code}>
+            {p.text}
+            {p.example && ` En uzun örnek: ${p.example}`}
+          </li>
         ))}
       </ul>
     </Alert>
