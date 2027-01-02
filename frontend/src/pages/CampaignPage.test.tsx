@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -891,22 +891,6 @@ describe('the approval', () => {
     }
   });
 
-  it('whose answer was lost is not called the one of somebody else', async () => {
-    answers['POST /api/campaigns/1/approve'] = () => {
-      campaign = { ...campaign, status: 'sending' };
-      throw new TypeError('the connection is gone');
-    };
-    const dialog = await change();
-    await userEvent.click(within(dialog).getByRole('checkbox'));
-    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
-    expect(await within(dialog).findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
-    answers['POST /api/campaigns/1/review'] = () => Response.json({ error: 'x', code: 'approved' }, { status: 409 });
-    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
-    expect(await screen.findByText(/bu arada onaylandı/)).toBeInTheDocument();
-    expect(screen.queryByText(/başka bir önizlemeden/)).not.toBeInTheDocument();
-  });
-
   it('that comes before a change is saved is told, and that the change is not in it', async () => {
     answers['PUT /api/campaigns/1/segment'] = () => {
       campaign = { ...campaign, status: 'sending' };
@@ -1243,6 +1227,55 @@ describe('the approval', () => {
     // The keyboard goes on where the sending is told about.
     expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
     expect(screen.getByRole('heading', { level: 1, name: 'Kampanya 1' })).toBeInTheDocument();
+  });
+
+  it('whose answer is lost is found out', async () => {
+    answers['POST /api/campaigns/1/approve'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      throw new TypeError('lost');
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(screen.queryByText(/Siz onaylamadan hiçbir şey gönderilmez/)).not.toBeInTheDocument();
+    // Nobody knows whose approval it was, so it is not called the one of somebody else.
+    expect(screen.getByText(/bu arada onaylandı/)).toBeInTheDocument();
+    expect(screen.queryByText(/başka bir önizlemeden/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['comes late', () => Response.json({ ...review, id: 6 }, { status: 201 })],
+    ['is refused late', () => Response.json({ error: 'x', code: 'nobody' }, { status: 422 })],
+  ])('can be left while another preview is on its way, and stays closed when that %s', async (_, late) => {
+    answers['POST /api/campaigns/1/approve'] = () =>
+      Response.json({ error: 'x', code: 'review_over' }, { status: 409 });
+    const dialog = within(await change());
+    await userEvent.click(dialog.getByRole('checkbox'));
+    await userEvent.click(dialog.getByRole('button', { name: '9 SMS gönder' }));
+    const again = await dialog.findByRole('button', { name: 'Yeniden önizle' });
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+      path.endsWith('/review') ? slow : others(path, init),
+    );
+    await userEvent.click(again);
+    expect(again).toBeDisabled();
+    await userEvent.click(dialog.getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // Another one can be asked for at once, and the one that comes too late is nobody's.
+    vi.stubGlobal('fetch', others);
+    const open = screen.getByRole('button', { name: 'Önizle ve onayla' });
+    expect(open).toBeEnabled();
+    await act(async () => {
+      answer(late());
+      await slow;
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/mesaj alabilecek kimse yok/)).not.toBeInTheDocument();
+    await userEvent.click(open);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('is not left while it is on its way, says why it failed, and can be left then', async () => {
