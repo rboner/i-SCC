@@ -22,7 +22,7 @@ export function Message({
   draft,
   result,
   waits,
-  isGone,
+  gone,
   catalog,
   onTyped,
   onRewrite,
@@ -36,7 +36,7 @@ export function Message({
   result: Result | undefined;
   waits: boolean;
   /** The campaign no longer goes out by this channel, and something is typed into its text. */
-  isGone: boolean;
+  gone: 'channel' | 'audience' | undefined;
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
@@ -56,6 +56,7 @@ export function Message({
   const { held, outdated, isEdited, onEdit, onSaved, giveUp } = useHeld(
     { version: next?.version ?? 0, value: next },
     typed && !generating,
+    gone === 'audience',
   );
   if (isEdited && generating) giveUp();
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
@@ -77,7 +78,7 @@ export function Message({
         <Typography variant="body2" color="textSecondary">
           {!generating && shown && (shown.origin === 'human' ? 'sizin metniniz' : 'model yazdı')}
         </Typography>
-        {current && !generating && !isGone && (
+        {current && !generating && !gone && (
           <Button size="small" disabled={waits} onClick={onRewrite} sx={{ ml: 'auto' }}>
             Yeniden yazdır
           </Button>
@@ -88,10 +89,11 @@ export function Message({
       ) : (
         <>
           <MessageTrouble result={result} last={held ? shown : last} />
-          {isGone ? (
+          {gone ? (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
-              Kampanya artık bu kanaldan gönderilmiyor. Yazdığınız burada duruyor. Kaydetmek için kanalı yeniden
-              ekleyin.
+              {gone === 'channel'
+                ? 'Kampanya artık bu kanaldan gönderilmiyor. Yazdığınız burada duruyor. Kaydetmek için kanalı yeniden ekleyin.'
+                : 'Kampanyanın şu an bir kitlesi yok. Yazdığınız burada duruyor, ama kitle olmadan kaydedilemez.'}
             </Alert>
           ) : (
             <>
@@ -127,7 +129,7 @@ export function Message({
             channel={channel}
             text={shown ?? EMPTY}
             catalog={catalog}
-            isGone={isGone}
+            isGone={gone !== undefined}
             onTyped={onEdited}
             outdated={outdated}
             onGivenUp={giveUp}
