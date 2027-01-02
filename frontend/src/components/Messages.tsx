@@ -1,18 +1,13 @@
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useCallback, useRef, useState } from 'react';
 
-import type { Campaign, Catalog, Channel } from '../api';
+import type { Campaign, Catalog, Channel } from '../types/api';
 import { useWriting } from '../useWriting';
-import { CHANNEL } from '../words';
 import { Message } from './Message';
+import { RewriteDialog } from './RewriteDialog';
 
 /**
  * The texts of a campaign, side by side. One button has every text written
@@ -95,24 +90,14 @@ export function Messages({
           />
         ))}
       </Box>
-      <Dialog open={asking !== undefined} onClose={() => setAsking(undefined)}>
-        <DialogTitle>Kendi yazdığınız metnin yerine yenisi yazılsın mı?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>{asking?.map((c) => CHANNEL[c]).join(' ve ')} metni baştan yazılacak.</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setAsking(undefined)}>Benimki kalsın</Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              asking?.forEach((c) => void write(c));
-              setAsking(undefined);
-            }}
-          >
-            Yenisini yazdır
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <RewriteDialog
+        channels={asking}
+        onKeep={() => setAsking(undefined)}
+        onRewrite={() => {
+          asking?.forEach((c) => void write(c));
+          setAsking(undefined);
+        }}
+      />
     </>
   );
 }

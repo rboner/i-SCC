@@ -6,7 +6,8 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, type Audience, type Campaign, type Review } from '../api';
+import { api } from '../api';
+import type { Audience, Campaign, Review } from '../types/api';
 import { CHANNEL, UNSAVED } from '../words';
 import { Failure } from './Failure';
 import { ReviewDialog } from './ReviewDialog';
@@ -25,12 +26,14 @@ export function Approval({
   unsaved: boolean;
   /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
   everybody: boolean;
-  /** The customers can be others than when they were counted, and then everybody needs the word. */
+  /** The customers can be others than when they were counted, and the campaign another one than it was. */
   onRefused: () => void;
   onApproved: () => void;
 }) {
   const [review, setReview] = useState<Review>();
-  const [everyone, setEveryone] = useState(false);
+  // The version of the audience that somebody meant everybody by. Another one is asked about again.
+  const [meant, setMeant] = useState<number>();
+  const everyone = meant !== undefined && meant === campaign.version;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
 
@@ -67,7 +70,12 @@ export function Approval({
       {everybody && (
         <Box>
           <FormControlLabel
-            control={<Checkbox checked={everyone} onChange={(e) => setEveryone(e.target.checked)} />}
+            control={
+              <Checkbox
+                checked={everyone}
+                onChange={(e) => setMeant(e.target.checked ? campaign.version : undefined)}
+              />
+            }
             label="Kitle bütün müşteriler, bunu istiyorum"
           />
         </Box>

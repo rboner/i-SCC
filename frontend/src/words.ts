@@ -1,4 +1,5 @@
-import { ApiError, type Audience, type Campaign, type Channel, type Role, type State } from './api';
+import { ApiError } from './api';
+import type { Audience, Campaign, Channel, Role, State } from './types/api';
 
 const numbers = new Intl.NumberFormat('tr-TR');
 

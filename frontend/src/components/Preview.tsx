@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 
-import type { Catalog, Channel } from '../api';
+import type { Catalog, Channel } from '../types/api';
 
 /** The message as one customer gets it: with a name, and with what is put under every message. */
 export function Preview({

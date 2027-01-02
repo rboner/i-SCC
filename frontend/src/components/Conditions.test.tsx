@@ -2,8 +2,9 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
-import type { Audience, Catalog, Reach } from '../api';
-import { Conditions, type Edit } from './Conditions';
+import type { Audience, Catalog, Reach } from '../types/api';
+import type { Edit } from '../types/page';
+import { Conditions } from './Conditions';
 
 const audience: Audience = {
   rule: '',
