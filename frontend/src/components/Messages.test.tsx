@@ -453,6 +453,23 @@ it('leaves the keyboard where it is when a text that was saved here comes back a
   expect(box()).not.toHaveFocus();
 });
 
+it('leaves the keyboard where it is when a text that was saved here comes back after a failed one', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  const mine = written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' });
+  again(withText(mine));
+  // The other tab has it written anew, which fails, and then saves another rule.
+  const failed = written({ version: 3, status: 'failed', body: 'uzun' });
+  again(withText(mine, failed));
+  expect(box()).toHaveValue('uzun');
+  again({ ...withText(mine, { ...failed, stale: true }), version: 3 });
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  expect(box()).not.toHaveFocus();
+});
+
 it.each([
   ['a letter more', '?', 'Merhaba {{first_name}}!?'],
   ['a letter taken back', '{Backspace}', 'Merhaba {{first_name}}'],
@@ -548,6 +565,8 @@ it('lets go of what was given up after a save that could not be loaded', async (
   expect(onTyped).toHaveBeenLastCalledWith('sms', false);
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
   expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  // It was on a button that is gone.
+  expect(box()).toHaveFocus();
   expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
 });
 

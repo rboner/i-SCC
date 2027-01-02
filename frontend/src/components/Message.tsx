@@ -55,11 +55,11 @@ export function Message({
     typed && !generating,
   );
   if (isEdited && generating) giveUp();
-  // Its field has had the keyboard, and comes back without it.
-  if (mine !== undefined && generating) setMine(undefined);
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
   const shown = held ? ([newest, current].find((t) => t?.version === held.version) ?? held.value) : next;
   const version = shown?.version ?? 0;
+  // Its field has had the keyboard, and comes back without it.
+  if (mine !== undefined && (generating || version > mine)) setMine(undefined);
   const onEdited = useCallback(
     (channel: Channel, is: boolean) => {
       setTyped(is);
