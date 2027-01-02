@@ -1602,6 +1602,98 @@ describe('what was saved, but whose answer was lost', () => {
   });
 });
 
+describe('what came out of a reading', () => {
+  it.each([
+    ['a refusal', () => Response.json({ ...audience, outcome: 'refused', current: true }), /okumayı reddetti/],
+    ['no answer', () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 }), /Claude cevap vermedi/],
+  ])('is not said of another brief, also when nobody knows whether that was saved: %s', async (_, end, said) => {
+    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+    answers['POST /api/campaigns/1/audience'] = end;
+    answers['PUT /api/campaigns/1/brief'] = () => {
+      campaign = { ...campaign, brief: 'Başka bir brief' };
+      throw new TypeError('lost');
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: "Brief'i değiştir" }));
+    const box = screen.getByRole('textbox', { name: 'Brief' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Başka bir brief');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    await waitFor(() => expect(box).not.toBeInTheDocument());
+    expect(screen.queryByText(said)).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    'is not said of a brief that the other tab has saved, before the end of it or after: %s',
+    async (current) => {
+      answers['POST /api/campaigns/1/audience'] = () => {
+        if (!current) campaign = { ...campaign, brief: 'Öbür brief', version: 8 };
+        return Response.json({ ...audience, outcome: 'refused', current });
+      };
+      answers['PUT /api/campaigns/1/content/sms'] = () => {
+        campaign = { ...campaign, brief: 'Öbür brief', version: 8 };
+        return Response.json({ version: 4 });
+      };
+      open();
+      await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+      if (current) {
+        expect(await screen.findByText(/okumayı reddetti/)).toBeInTheDocument();
+        await userEvent.type(await screen.findByRole('textbox', { name: 'SMS metni' }), '!');
+        await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+      }
+      expect(await screen.findByText('Öbür brief')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.queryByRole('progressbar', { name: 'Brief okunuyor' })).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText(/okumayı reddetti/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('is said of another brief that was written here and read', async () => {
+    answers['PUT /api/campaigns/1/brief'] = () => {
+      campaign = {
+        ...campaign,
+        brief: 'Başka bir brief',
+        rule: '',
+        version: undefined,
+        audience: undefined,
+        texts: {},
+      };
+      return Response.json({});
+    };
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'refused', current: true });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    const box = screen.getByRole('textbox', { name: 'Brief' });
+    await userEvent.clear(box);
+    await userEvent.type(box, ' Başka bir brief ');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByText(/okumayı reddetti/)).toBeInTheDocument();
+    expect(screen.getByText('Başka bir brief')).toBeInTheDocument();
+  });
+
+  it('is said to be of no use when the other tab has saved another brief meanwhile', async () => {
+    answers['POST /api/campaigns/1/audience'] = () => {
+      campaign = { ...campaign, brief: 'Öbür brief', version: 8 };
+      return Response.json({ ...audience, outcome: 'ready', current: false });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(await screen.findByText('Öbür brief')).toBeInTheDocument();
+    expect(await screen.findByText(/okunan kitle kullanılmadı/)).toBeInTheDocument();
+  });
+
+  it('is said to be of no use also when there was nobody in it, when the campaign has changed meanwhile', async () => {
+    answers['POST /api/campaigns/1/audience'] = () =>
+      Response.json({ ...audience, outcome: 'no_audience', current: false });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(await screen.findByText(/okunan kitle kullanılmadı/)).toBeInTheDocument();
+  });
+});
+
 describe('what was saved and is loaded later', () => {
   const back = async () => {
     answers['GET /api/campaigns/1'] = () => Response.json(campaign);
