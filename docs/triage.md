@@ -2,7 +2,7 @@
 
 The session that wrote the change decides what happens with a finding. The developer looks at these decisions when they merge the pull request, and changes one if need be. A reviewer is an agent, and its finding is a claim until it has been checked in the code.
 
-1. The agent shows each reviewer's reply to the developer unchanged: as a comment on the pull request, or in the session when there is none.
+1. The agent shows each reviewer's reply to the developer unchanged: as a comment on the pull request, or in the session when there is none. What was said and decided before there was a pull request is posted on it when it is opened, so that it is there at the merge.
 2. The agent verifies each blocking finding before it changes code: it reads the cited lines, and runs the "Confirm" command or test from the finding.
 3. It decides, and writes the decision under the reply:
 
@@ -17,7 +17,7 @@ The session that wrote the change decides what happens with a finding. The devel
 4. Then the code is changed, and `make check` runs again. A fix that adds a file or a check is a change of its own and gets its own review.
 5. Advisory findings need no decision. When two reviewers report the same fault, it gets one decision.
 6. A decision that changes direction, and an agent's mistake that could repeat, get an entry in `docs/decision-log.md`.
-7. When the fix for a finding is pushed, the agent marks the comment that reported it as resolved on the pull request. A comment is marked when no blocking finding in it still waits for the developer: each is fixed, or discarded with the decision written under the comment. That includes a comment without a blocking finding. What is still open on a pull request is then what still waits.
+7. When the fix for a finding is pushed, the agent marks the comment that reported it as resolved on the pull request. A comment is marked when every blocking finding in it is fixed. That includes a comment without a blocking finding. One with a blocking finding that was discarded stays open until the merge, with the decision under it: nobody but the session has looked at that decision. What is still open on a pull request is then what still waits.
 
 There is no separate record file. The raw session record is the record.
 

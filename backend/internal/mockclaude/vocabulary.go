@@ -70,24 +70,28 @@ var (
 	ageOver       = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)?(?: ve)? (?:üstü|üzeri)\p{L}*` + who)
 	ageBelow      = regexp.MustCompile(`(?i)(\d+) yaş(?:ın)? altı\p{L}*` + who)
 	ageUnder      = regexp.MustCompile(`(?i)en fazla (\d+) yaş\p{L}*(?: olan\p{L}*)?` + who)
-	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca\p{L}+` + who)
-	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how a verb says that it happened
+	spendWords    = regexp.MustCompile(`(?i)(?:toplam )?en az ([\d.]+) TL harca(\p{L}+)` + who)
+	spent         = regexp.MustCompile(`(?i)^(?:yan|m[ıi]ş)`)         // how "harca" says that it happened
+	happened      = regexp.MustCompile(`(?i)^(?:[ae]n|m[ıi]ş)`)       // how another verb says so
 	negated       = regexp.MustCompile(`(?i)^m[ae](?:y[ae]n|m[ıi]ş)`) // and that it did not
 	// What between the cart and the last verb says that no cart was left:
-	// nothing was bought at all, or nothing was put into the cart.
-	noCart        = regexp.MustCompile(`(?i) (?:h[iıİI]ç|\p{L}+m[ae](?:y[ae]n|m[ıi]ş)\p{L}*)(?: |$)`)
+	// nothing was bought at all, or nothing was put into the cart. "Hiçbir ürünü" is
+	// about what is in the cart.
+	noCart        = regexp.MustCompile(`(?i) (?:h[iıİI]ç(?:b[iıİI]r(?: ?[sş]ey| ürün))?|h[iıİI]çb[iıİI]r$|\p{L}+m[ae](?:y[ae]n|m[ıi]ş)\p{L}*)(?: |$)`)
 	everyoneWords = regexp.MustCompile(`(?i)(?:bütün|tüm) (?:müşteri|üye|kullanıcı)\p{L}*|herkes\p{L}*`)
 	offerWords    = regexp.MustCompile(`(?i)((?:%\s?\d+|yüzde \d+|[\d.]+ TL)(?:['’]\p{L}+)?(?: \p{L}*indirim\p{L}*)?)(?: hatırlatma\p{L}*)?`)
 	codeWords     = regexp.MustCompile(`(?i:kod\p{L}*):? ?([A-ZÇĞİÖŞÜ]+[0-9]+)`)
 	endWords      = regexp.MustCompile(`(?i)son gün (\d+ \p{L}+)`)
 	channelWords  = regexp.MustCompile(`(?i)(sms|e-?posta|e-?mail)(?:\p{L}*)(?: ile)?`)
 	toneWords     = regexp.MustCompile(`(?i)` + manner + `(?:(?:,| ve| ama) ` + manner + `)*(?: bir (?:dil|ton|üslup)\p{L}*| olsun)`)
-	orWords       = regexp.MustCompile(`(?i)^\s*(?:ya da|veya)\s*$`)
-	signalWords   = regexp.MustCompile(`mock:\p{L}+`) // goes on to the texts
+	orWords       = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ya da|veya)[^\p{L}\d]*$`) // right in front of a phrase
+	signalWords   = regexp.MustCompile(`mock:\p{L}+`)                                  // goes on to the texts
 	peopleWords   = regexp.MustCompile(`(?i)[\p{L}'’]+(?: [\p{L}'’]+){0,3} (?:müşteri|üye|kullanıcı|kişi)\p{L}*`)
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
 	doingWords    = regexp.MustCompile(`(?i)(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
+	noWords       = regexp.MustCompile(`(?i)har[iıİI][çc]\p{L}*|d[iıİI]ş[iıİI]nda\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
+	onlyPeople    = regexp.MustCompile(`(?i)^ +(?:(?:ol|kişi|müşteri|üye|kullanıcı)\p{L}* +)*$`) // between a phrase and its "no"
 	categoryWords = regexp.MustCompile(`(?i)` + strings.Join(everyName(catalog.Category), "|"))
 )
 
@@ -153,9 +157,10 @@ func writeText(r Request) Reply {
 
 // excluded is how a list of names says that it means everybody else. "(?i)"
 // knows the capitals of ASCII only, and İ and ı are none.
-const excluded = `(?: har[iıİI]ç| d[iıİI]ş[iıİI]nda\p{L}*)`
+const excluded = `(?: har[iıİI][çc]\p{L}*| d[iıİI]ş[iıİI]nda\p{L}*)`
 
 var (
+	twiceNo             = regexp.MustCompile(`(?i) olmayan.*` + excluded + `$`)
 	excludes            = regexp.MustCompile(`(?i)(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)
 	cityWords, cityName = names(catalog.City)
 	tierWords, tierName = names(catalog.LoyaltyTier)

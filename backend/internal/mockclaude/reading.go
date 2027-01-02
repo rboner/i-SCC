@@ -41,6 +41,7 @@ func readBrief(brief string) string {
 	// A place that a pattern took is not taken again, so the order is the
 	// order of preference.
 	r.audience()
+	r.turnedAround()
 	r.offer()
 	r.channelsAndTone()
 	r.unknown()
@@ -57,10 +58,15 @@ func (r *reading) askAboutOr() {
 	for i, f := range r.all {
 		has[i] = len(f.conditions) > 0
 	}
-	for i := 1; i < len(r.all); i++ {
-		if has[i-1] && has[i] && orWords.MatchString(r.brief[r.all[i-1].to:r.all[i].from]) {
+	last := -1 // the phrase before it that has a condition; an offer can stand between the two
+	for i := range r.all {
+		if !has[i] {
+			continue
+		}
+		if last >= 0 && orWords.MatchString(r.brief[r.all[last].to:r.all[i].from]) {
 			r.all[i].conditions, r.all[i].verdict, r.all[i].note = nil, "unclear", "Mock iki koşulu “ya da” ile birleştiremiyor."
 		}
+		last = i
 	}
 }
 
@@ -115,12 +121,40 @@ func (r *reading) audience() {
 	r.add(ageUnder, number(segment.Age, segment.AtMost, 0))
 	r.add(ageBelow, number(segment.Age, segment.AtMost, -1))
 	r.add(ageOver, number(segment.Age, segment.AtLeast, 0))
-	r.add(spendWords, number(segment.LifetimeSpend, segment.AtLeast, 0))
+	r.add(spendWords, func(m []string) (found, bool) {
+		if !spent.MatchString(m[2]) {
+			return unclear("Mock bu fiili tanımıyor.") // "harcamayan"
+		}
+		return number(segment.LifetimeSpend, segment.AtLeast, 0)(m)
+	})
 	r.add(everyoneWords, func([]string) (found, bool) { return found{role: "audience", everyone: true}, true })
+}
+
+// turnedAround looks for a "no" right behind a phrase about the audience, such as
+// "30 yaş üstü hariç" and "Bursa'da yaşamayanlara". The phrase was read as the
+// opposite of what it says, so it is a question now and no condition.
+func (r *reading) turnedAround() {
+	known := len(r.all)
+	r.add(noWords, func([]string) (found, bool) { return unclear("Mock bu olumsuz ifadeyi okuyamıyor.") })
+	no := slices.Clone(r.all[known:])
+	r.all = r.all[:known]
+	for i, f := range r.all {
+		for _, n := range no {
+			if len(f.conditions) > 0 && f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from]) {
+				n.from = f.from
+				r.all[i] = n
+			}
+		}
+	}
 }
 
 func condition(c segment.Condition) (found, bool) {
 	return found{role: "audience", conditions: []segment.Condition{c}}, true
+}
+
+// unclear is a phrase about the audience that a person has to decide about.
+func unclear(note string) (found, bool) {
+	return found{role: "audience", verdict: "unclear", note: note}, true
 }
 
 // event is something a customer did. order puts the parts of a match in one
@@ -130,14 +164,16 @@ func event(kind string, order func(m []string) []string) meaning {
 		m = order(m)
 		c := segment.Condition{Type: segment.Event, Event: kind, Operator: segment.Happened, WithinDays: days(m[1], m[2]), MinCount: count(m[3])}
 		switch {
+		case negated.MatchString(m[5]) && c.MinCount != nil:
+			// Who did not buy three times may have bought twice.
+			return unclear("“En az N kez” olumsuz bir fiille koşul olamıyor.")
 		case negated.MatchString(m[5]):
-			c.Operator, c.MinCount = segment.NotHappened, nil
+			c.Operator = segment.NotHappened
 		case !happened.MatchString(m[5]):
-			// "alışveriş yapmaya", "alışveriş yapmadığını"
-			return found{role: "audience", verdict: "unclear", note: "Mock bu fiili tanımıyor."}, true
+			return unclear("Mock bu fiili tanımıyor.") // "yapmadıysanız", "yapmadılar"
 		}
 		if m[4] != "" && c.WithinDays == nil {
-			return found{role: "audience", verdict: "unclear", note: "“Hiç” için bir süre gerekiyor."}, true
+			return unclear("“Hiç” için bir süre gerekiyor.")
 		}
 		return condition(c)
 	}
@@ -149,6 +185,9 @@ func listed(field string, name *regexp.Regexp) meaning {
 		c := segment.Condition{Type: segment.Attribute, Field: field, Operator: segment.In}
 		if excludes.MatchString(m[0]) {
 			c.Operator = segment.NotIn
+		}
+		if twiceNo.MatchString(m[0]) {
+			return unclear("Mock iki olumsuz ifadeyi birlikte okuyamıyor.") // "gold olmayanlar hariç" are the gold ones
 		}
 		for _, n := range name.FindAllString(m[0], -1) {
 			if value, ok := catalog.Resolve(field, n); ok && !slices.Contains(c.Values, value) {

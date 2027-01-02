@@ -45,6 +45,12 @@ it('lists the campaigns, and says when it is not Claude who answers', async () =
   expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
 });
 
+it('says what Claude does when it is Claude who answers', async () => {
+  answers['GET /api/mode'] = () => Response.json({ llm_mode: 'real', key_set: true });
+  at('/');
+  expect(await screen.findByText("Brief'leri Claude okuyor, metinleri Claude yazıyor")).toBeInTheDocument();
+});
+
 it('begins a campaign from an example and has its brief read', async () => {
   at('/');
   await userEvent.click(screen.getByRole('button', { name: 'Terk edilen sepet' }));
@@ -56,4 +62,9 @@ it('begins a campaign from an example and has its brief read', async () => {
 it('has a word for an address that is none', async () => {
   at('/kampanya/dokuz');
   expect(await screen.findByText('Böyle bir kampanya yok.')).toBeInTheDocument();
+});
+
+it('has a word for a page that is none', () => {
+  at('/yok');
+  expect(screen.getByText('Böyle bir sayfa yok.')).toBeInTheDocument();
 });

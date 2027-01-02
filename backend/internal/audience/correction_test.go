@@ -25,6 +25,11 @@ func TestWhatACorrectionMayChange(t *testing.T) {
 		a.Criteria = append(a.Criteria, Phrase{Text: "duyuralım", Role: RoleOther, Verdict: Mapped, ConditionIDs: []string{"c2"}})
 	})
 	openMisquoted := edit(func(a *answer) { a.Criteria[2].Text = "sadık müşterilerre" })
+	openOffer := func(text, verdict string) answer {
+		return edit(func(a *answer) {
+			a.Criteria = append(a.Criteria, Phrase{Text: text, Role: RoleOffer, Verdict: verdict, Note: "ne duyurulacak?", ConditionIDs: []string{}})
+		})
+	}
 	badWindow := edit(func(a *answer) {
 		a.Rule.Conditions[1] = written(t, "filtered", all(strings.Replace(bought, "20", "700", 1))).Rule.Conditions[0]
 		a.Criteria[1].ConditionIDs = []string{"c3"}
@@ -60,6 +65,9 @@ func TestWhatACorrectionMayChange(t *testing.T) {
 			a.Criteria[2].Verdict = Mapped
 			a.Criteria[2].ConditionIDs = []string{"c2"}
 		}), false},
+		// An open phrase is for a person, whatever it is about.
+		"the open phrase of the offer is quoted right": {openOffer("duyuralımm", Unclear), openOffer("duyuralım", Unclear), true},
+		"the open phrase of the offer is mapped now":   {openOffer("duyuralımm", Unclear), openOffer("duyuralım", Mapped), false},
 		"any for all":     {misquoted, edit(func(a *answer) { a.Rule.Match = "any" }), false},
 		"another offer":   {misquoted, edit(func(a *answer) { a.Offer.Code = "YENI20" }), false},
 		"another channel": {misquoted, edit(func(a *answer) { a.Channels = []string{"sms"} }), false},

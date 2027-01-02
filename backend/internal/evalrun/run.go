@@ -106,12 +106,20 @@ var (
 	errOver  = errors.New("the run has ended")
 )
 
-// end says that no more calls are made, and why. The first reason stays.
-// Calls that are on their way are not broken off: they are paid for.
+// end says that no more calls are made, and why. Calls that are on their way are
+// not broken off: they are paid for.
 func (r *run) end(why error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.why == nil {
+	r.because(why)
+}
+
+// because is end for whoever holds the lock. The first reason stays, but an
+// error of this program is told in any case: with "the limit is reached" nobody
+// would learn that an answer that was paid for is lost.
+func (r *run) because(why error) {
+	var broken *brokenError
+	if r.why == nil || errors.As(why, &broken) && !errors.As(r.why, &broken) {
 		r.why = why
 	}
 }
@@ -188,7 +196,10 @@ func (r *run) read(ctx context.Context, c *Case) (reading *audience.Reading, err
 			return nil, err
 		}
 		s, err := score(ctx, c.Brief, result, r.people)
-		if err != nil {
+		switch {
+		case err != nil && ctx.Err() != nil:
+			return nil, ctx.Err() // stopped, and no error of this program
+		case err != nil:
 			return nil, &brokenError{fmt.Errorf("score a reading: %w", err)}
 		}
 		c.Scores = append(c.Scores, s)
@@ -254,7 +265,7 @@ func judge(b eval.Brief, channel string, w writer.Result, calls int) Text {
 	// An offer without a value can be said in many words, so a person looks
 	// for it and not the code.
 	if b.Offer.Discount != "" && len(audience.OfferValues(audience.Offer{Discount: b.Offer.Discount})) == 0 {
-		t.ToFind = b.Offer.Discount
+		t.ToFind = strings.TrimSpace(b.Offer.Discount) // as the comparison does
 	}
 	says := map[string]string{content.NotOffered: "says ", content.OfferLeft: "does not say ", content.PhoneInIt: "has the telephone number "}
 	for _, o := range content.Compare(w.Text, audience.Offer(b.Offer)) {
