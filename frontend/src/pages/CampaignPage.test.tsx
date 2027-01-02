@@ -575,6 +575,23 @@ describe('the approval', () => {
     expect(screen.getByRole('heading', { name: 'Gönderim' })).toBeInTheDocument();
   });
 
+  it('that is refused twice because the audience moved is told about both times', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      const version = (campaign.version ?? 0) + 1;
+      const moved = { ...audience, criteria: [], offer: { ...audience.offer, code: `V${version}` } };
+      campaign = { ...campaign, version, audience: moved };
+      return Response.json({ error: 'x', code: 'moved' }, { status: 409 });
+    };
+    open();
+    for (const code of ['V8', 'V9']) {
+      const button = await screen.findByRole('button', { name: 'Önizle ve onayla' });
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Kod' })).toHaveValue(code));
+      expect(screen.getByText(/Kampanya bu arada değişti/)).toBeInTheDocument();
+    }
+  });
+
   it('whose answer was lost is not called the one of somebody else', async () => {
     answers['POST /api/campaigns/1/approve'] = () => {
       campaign = { ...campaign, status: 'sending' };

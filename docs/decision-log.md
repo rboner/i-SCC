@@ -932,6 +932,12 @@ The auditor also saw that "teşekkür hediyemiz: 250 TL" cost a right text a poi
 
 Broken on purpose, each once: 100 guards of the Go code that this change adds or touches, and 119 of the page, which are all it has. In the end each was caught by a test about it. That was not so at first. One of the page passed: that the customers are counted again after a refusal, because this change had made the test for it say less. One of the Go code passed after the fixes: that a gift of the offer is missed in the text, because the fix had given it a second way. Two more were caught only by the test of the version of the checks, which falls whenever one of those files changes. All four have a test of their own now. So have six of the new rule for people, which the same test alone had caught; one of them was code that did nothing, and is gone.
 
+**Three choices of 2027-01-02, from the open reviews of this step**
+
+- Two names of different fields side by side, "Bursa'daki gold üyelere", are fewer people than a rule takes that wants one or the other, so the campaign stops. With "veya" or a comma between them they are two groups. The other way, to read every list of names as one group, had let an offer for the gold members of Bursa go to all of Bursa.
+- The sentence about nearly everyone is kept with the review, as the first item of the column `to_accept`, and is taken out again when the review is read: nobody ticks it, and the API does not send it. A column of its own would have been cleaner and a migration for one sentence. Until now the approval worked out the numbers anew and wrote down some that nobody had seen.
+- "Saat" makes an hour of "18.10" only behind a day, a mark or a word like "gün" and "akşam". Everywhere else a day is read, "akıllı saat 18.10'a kadar": a needless warning costs a look, and a day that is taken for an hour is told to nobody. The first version took any "saat", and all three reviewers found it. They also found "3/4 kol saati" and "bu kodla bedava kargo".
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.

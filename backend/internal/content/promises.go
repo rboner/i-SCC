@@ -147,11 +147,11 @@ func withoutTheCode(text, code string) string {
 }
 
 // calledACode finds the code of an offer where the words around it say that it is
-// one, in any case of its letters: "kod: BEDAVA", "bedava koduyla". "(?i)" does not
-// know that İ and ı are an i.
+// one, in any case of its letters: "kod: BEDAVA", "bedava koduyla". What follows
+// "kodla" or "koduyla" is something else. "(?i)" does not know that İ and ı are an i.
 func calledACode(code string) *regexp.Regexp {
 	letters := strings.NewReplacer("i", "[iıİ]", "ı", "[iıİ]", "İ", "[iıİ]", "I", "[iıİ]").Replace(regexp.QuoteMeta(code))
-	return regexp.MustCompile(`(?i)kod\p{L}*[:"“ ]*` + letters + `|` + letters + `["”]? kod`)
+	return regexp.MustCompile(`(?i)kod(?:u[mn](?:uz)?)?u?[:"“ ]*` + letters + `|` + letters + `["”]? kod`)
 }
 
 // hasNumbers says whether a discount has a number, a bundle or a half to look
