@@ -19,8 +19,12 @@ export function Editor({
   text,
   focus,
   catalog,
+  outdated,
   onTyped,
+  onEdit,
+  onGivenUp,
   onSaved,
+  onApproved,
 }: {
   campaign: number;
   channel: Channel;
@@ -28,9 +32,17 @@ export function Editor({
   /** Takes the keyboard when it appears. */
   focus: boolean;
   catalog: Catalog | undefined;
+  /** The campaign has another text by now, which takes the place of this one when it is given up. */
+  outdated: boolean;
   onTyped: (channel: Channel, is: boolean) => void;
+  /** A letter was typed or taken back. */
+  onEdit: () => void;
+  /** What was typed is thrown away. */
+  onGivenUp: () => void;
   /** Loads the new version, and is over when it is here. */
-  onSaved: () => Promise<void>;
+  onSaved: (version: number) => Promise<void>;
+  /** The campaign was approved before. There is nothing left to correct here, and the page has to show that. */
+  onApproved: () => Promise<void>;
 }) {
   const [subject, setSubject] = useState(text.subject);
   const [body, setBody] = useState(text.body);
@@ -38,20 +50,19 @@ export function Editor({
   const [error, setError] = useState<unknown>();
   const changed = subject !== text.subject || body !== text.body;
   useEffect(() => {
-    onTyped(channel, changed);
+    onTyped(channel, changed || outdated);
     return () => onTyped(channel, false);
-  }, [onTyped, channel, changed]);
+  }, [onTyped, channel, changed, outdated]);
 
   const save = async () => {
     setSaving(true);
     setError(undefined);
     try {
-      await api.setText(campaign, channel, subject, body);
-      await onSaved();
+      const { version } = await api.setText(campaign, channel, subject, body);
+      await onSaved(version);
     } catch (e) {
       setError(e);
-      // There is nothing left to correct here, and the page has to show that.
-      if (isApproved(e)) await onSaved();
+      if (isApproved(e)) await onApproved();
     }
     setSaving(false);
   };
@@ -83,7 +94,10 @@ export function Editor({
         <TextField
           label="Konu"
           value={subject}
-          onChange={(e) => setSubject(e.target.value)}
+          onChange={(e) => {
+            setSubject(e.target.value);
+            onEdit();
+          }}
           fullWidth
           size="small"
           slotProps={slotProps}
@@ -93,7 +107,10 @@ export function Editor({
       <TextField
         label={channel === 'sms' ? 'SMS metni' : 'E-posta metni'}
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => {
+          setBody(e.target.value);
+          onEdit();
+        }}
         fullWidth
         multiline
         minRows={4}
@@ -107,7 +124,7 @@ export function Editor({
             {text.parts} SMS olarak ücretlenir
           </Typography>
         )}
-        {changed && (
+        {(changed || outdated) && (
           <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
             <Button
               size="small"
@@ -115,13 +132,16 @@ export function Editor({
               onClick={() => {
                 setSubject(text.subject);
                 setBody(text.body);
+                onGivenUp();
               }}
             >
               Vazgeç
             </Button>
-            <Button type="submit" variant="outlined" size="small" disabled={saving}>
-              Metni kaydet
-            </Button>
+            {changed && (
+              <Button type="submit" variant="outlined" size="small" disabled={saving}>
+                Metni kaydet
+              </Button>
+            )}
           </Stack>
         )}
       </Stack>
