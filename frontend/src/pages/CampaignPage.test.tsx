@@ -1337,6 +1337,36 @@ describe('what was saved, but whose answer was lost', () => {
   });
 });
 
+describe('what came out of a reading', () => {
+  it('is not said of another brief, also when nobody knows whether that was saved', async () => {
+    campaign = { ...campaign, audience: undefined, version: undefined, rule: '' };
+    const nobody: Audience = { ...audience, rule: '', criteria: [], segment: { scope: 'filtered', rule: null } };
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...nobody, outcome: 'refused', current: true });
+    answers['PUT /api/campaigns/1/brief'] = () => {
+      campaign = { ...campaign, brief: 'Başka bir brief' };
+      throw new TypeError('lost');
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByText(/okumayı reddetti/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: "Brief'i değiştir" }));
+    const box = screen.getByRole('textbox', { name: 'Brief' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Başka bir brief');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    await waitFor(() => expect(box).not.toBeInTheDocument());
+    expect(screen.queryByText(/okumayı reddetti/)).not.toBeInTheDocument();
+  });
+
+  it('is said to be of no use also when there was nobody in it, when the campaign has changed meanwhile', async () => {
+    answers['POST /api/campaigns/1/audience'] = () =>
+      Response.json({ ...audience, outcome: 'no_audience', current: false });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(await screen.findByText(/okunan kitle kullanılmadı/)).toBeInTheDocument();
+  });
+});
+
 describe('what was saved and is loaded later', () => {
   const back = async () => {
     answers['GET /api/campaigns/1'] = () => Response.json(campaign);

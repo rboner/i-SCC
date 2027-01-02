@@ -26,7 +26,7 @@ export function DraftCampaign({
   onChange: () => Promise<void>;
   onApproved: (already: boolean) => void;
 }) {
-  const { reading, asking, read, error, setError } = useReading(campaign, onChange);
+  const { reading, asking, read, error, setError, forget } = useReading(campaign, onChange);
   const [busy, setBusy] = useState(false);
   // Why nothing was sent. The campaign can come back with another brief and
   // without an audience, and then the part that asked is gone with its message.
@@ -91,7 +91,10 @@ export function DraftCampaign({
             try {
               await api.setBrief(campaign.id, brief);
             } catch (e) {
-              if (mayHaveChanged(e)) void onChange();
+              if (mayHaveChanged(e)) {
+                forget();
+                void onChange();
+              }
               throw e;
             } finally {
               setBusy(false);

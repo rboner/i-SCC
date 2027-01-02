@@ -4,7 +4,8 @@ import type { Reading } from '../types/api';
 
 /** What to do when a reading gave no audience that can be used as it is. */
 export function WhatCameOut({ reading }: { reading: Reading }) {
-  if (!reading.current && (reading.outcome === 'ready' || reading.outcome === 'needs_decision')) {
+  // The others failed, and say so themselves.
+  if (!reading.current && ['ready', 'needs_decision', 'no_audience'].includes(reading.outcome)) {
     return (
       <Alert severity="info" sx={{ mt: 2 }}>
         Bu arada kampanya değiştiği için okunan kitle kullanılmadı.

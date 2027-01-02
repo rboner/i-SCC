@@ -46,5 +46,10 @@ export function useReading(campaign: Campaign, onChange: () => Promise<void>) {
     void finish(under ?? readBrief(campaign.id, false));
   }, [wanted, navigate, finish, found, campaign.id]);
 
-  return { reading, asking, read, error, setError };
+  /** What came out of a reading says nothing about another brief. */
+  const forget = () => {
+    setReading(undefined);
+    setError(undefined);
+  };
+  return { reading, asking, read, error, setError, forget };
 }
