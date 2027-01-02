@@ -90,6 +90,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
       campaign={campaign}
       channels={['sms']}
       waits={waits}
+      locked={false}
       catalog={catalog}
       onTyped={onTyped}
       onChange={onChange}
@@ -104,6 +105,7 @@ const show = (campaign: Campaign, onChange = vi.fn(() => Promise.resolve()), wai
           campaign={next}
           channels={['sms']}
           waits={false}
+          locked={false}
           catalog={catalog}
           onTyped={onTyped}
           onChange={onChange}
@@ -642,6 +644,12 @@ it('says that a new text was not used also when a newer one failed for another a
   expect(await screen.findByText(/yeni metin kullanılmadı/)).toBeInTheDocument();
 });
 
+it('names the longest example of what is wrong with a text', () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.', example: 'Abdurrahman Gazi' }];
+  show(withText(null, written({ status: 'failed', body: 'uzun', problems })));
+  expect(screen.getByText(/SMS çok uzun\. En uzun örnek: Abdurrahman Gazi/)).toBeInTheDocument();
+});
+
 it('says what is wrong with a newer text, and not that one before it was not used', async () => {
   const { onChange, again } = show(withText(written({ stale: true })));
   await userEvent.click(screen.getByRole('button', { name: 'Eksik ve eski metinleri yazdır' }));
@@ -812,6 +820,7 @@ it('keeps the text of a person, and has the other ones written all the same', as
         campaign={{ ...withText(null), texts }}
         channels={['sms', 'email']}
         waits={false}
+        locked={false}
         catalog={catalog}
         onTyped={onTyped}
         onChange={() => Promise.resolve()}
@@ -864,6 +873,7 @@ it('shows an e-mail with its subject while it is written, and saves another subj
       campaign={{ ...withText(null), texts }}
       channels={['email']}
       waits={false}
+      locked={false}
       catalog={catalog}
       onTyped={onTyped}
       onChange={() => Promise.resolve()}
@@ -905,6 +915,7 @@ it('saves nothing when nothing was changed, and shows the subject with a name', 
       campaign={campaign}
       channels={['email']}
       waits={false}
+      locked={false}
       catalog={catalog}
       onTyped={vi.fn()}
       onChange={() => Promise.resolve()}

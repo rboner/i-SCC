@@ -17,6 +17,7 @@ export function Messages({
   campaign,
   channels,
   waits,
+  locked,
   catalog,
   onTyped: tell,
   onChange,
@@ -25,6 +26,8 @@ export function Messages({
   channels: Channel[];
   /** A phrase of the brief waits for a decision, and a text for it. */
   waits: boolean;
+  /** The rule is being saved, and can come back without a channel. */
+  locked: boolean;
   catalog: Catalog | undefined;
   /** Says whether something is typed into a text and not saved. */
   onTyped: (channel: Channel, is: boolean) => void;
@@ -86,6 +89,7 @@ export function Messages({
             draft={drafts[channel]}
             result={results[channel]}
             waits={waits}
+            locked={locked}
             catalog={catalog}
             onTyped={onTyped}
             onRewrite={() => ask([channel])}

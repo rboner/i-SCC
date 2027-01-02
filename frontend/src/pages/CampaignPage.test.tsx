@@ -487,6 +487,29 @@ describe('the audience', () => {
     expect(await screen.findByText('12 müşteri. Hiçbirine mesaj gidemez.')).toBeInTheDocument();
   });
 
+  it('that is on its way takes no letters in a text, whose channel can be gone after it', async () => {
+    const mail: Text = { ...text, channel: 'email', subject: 'Yeni sezon', body: 'Bir e-posta' };
+    campaign.audience = { ...audience, criteria: [], channels: ['sms', 'email'] };
+    campaign.texts.email = { current: mail, last: null };
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+      path.endsWith('/segment') ? slow : others(path, init),
+    );
+    open();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'E-posta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'E-posta metni' }), '!');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Konu' }), '!');
+    expect(screen.getByRole('textbox', { name: 'E-posta metni' })).toHaveValue('Bir e-posta');
+    expect(screen.getByRole('textbox', { name: 'Konu' })).toHaveValue('Yeni sezon');
+    answer(Response.json({ error: 'x', code: 'invalid' }, { status: 422 }));
+    expect(await screen.findByText(/kabul etmedi/)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'E-posta metni' }), '!');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'E-posta metni' })).toHaveValue('Bir e-posta!'));
+  });
+
   it('that the server refuses says why until somebody has read it', async () => {
     answers['PUT /api/campaigns/1/segment'] = () => Response.json({ error: 'x', code: 'invalid' }, { status: 422 });
     open();
@@ -1111,6 +1134,31 @@ describe('the approval', () => {
     // The keyboard goes on where the sending is told about.
     expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
     expect(screen.getByRole('heading', { level: 1, name: 'Kampanya 1' })).toBeInTheDocument();
+  });
+
+  it('is not opened over something that was typed while it was on its way', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+      path.endsWith('/review') ? slow : others(path, init),
+    );
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+    await act(async () => {
+      answer(Response.json(review, { status: 201 }));
+      await slow;
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}!');
+    const approval = within(screen.getByRole('region', { name: 'Gönderim' }));
+    expect(approval.getByText('Önce değişikliği kaydedin ya da vazgeçin.')).toBeInTheDocument();
+    // Without it there is a preview again, for who asks for one.
+    vi.stubGlobal('fetch', others);
+    await userEvent.click(within(screen.getByRole('region', { name: 'SMS' })).getByRole('button', { name: 'Vazgeç' }));
+    await userEvent.click(approval.getByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   it('whose answer is lost is found out', async () => {

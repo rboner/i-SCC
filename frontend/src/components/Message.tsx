@@ -22,6 +22,7 @@ export function Message({
   draft,
   result,
   waits,
+  locked,
   catalog,
   onTyped,
   onRewrite,
@@ -34,6 +35,8 @@ export function Message({
   draft: Draft | undefined;
   result: Result | undefined;
   waits: boolean;
+  /** The rule is being saved, and can come back without a channel. */
+  locked: boolean;
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
@@ -115,6 +118,7 @@ export function Message({
             channel={channel}
             text={shown ?? EMPTY}
             catalog={catalog}
+            locked={locked}
             onTyped={onEdited}
             outdated={outdated}
             onGivenUp={giveUp}

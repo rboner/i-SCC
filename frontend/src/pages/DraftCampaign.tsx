@@ -132,6 +132,7 @@ export function DraftCampaign({
                   campaign={campaign}
                   channels={audience.channels}
                   waits={audience.criteria.some((p) => p.open)}
+                  locked={busy}
                   catalog={catalog}
                   onTyped={onTyped}
                   onChange={onChange}
