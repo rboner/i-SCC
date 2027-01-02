@@ -307,12 +307,16 @@ it('keeps what is typed into a text that failed, also when the audience is anoth
 });
 
 it('says that Claude did not want to write a text, and leaves room for one', async () => {
-  show(withText(null));
+  const { onChange, again } = show(withText(null));
   await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
   act(() => send('final', { outcome: 'refused', current: true, subject: '', body: '', problems: [], refused: 'x' }));
   act(() => end());
   expect(await screen.findByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+  // The campaign only knows that there is no text, and not why.
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(null, written({ status: 'failed', body: '' })));
+  expect(screen.getByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
 });
 
 it('forgets the problems of a text once the audience is another one', async () => {
