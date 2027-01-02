@@ -45,6 +45,27 @@ it('lists the campaigns, and says when it is not Claude who answers', async () =
   expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
 });
 
+it('says that there is no campaign yet, and that a long list is only the newest', async () => {
+  const entry = { id: 1, brief: 'b', status: 'draft', created_at: '2026-12-30T10:00:00Z', planned: 0 };
+  const list = (n: number) =>
+    Response.json({ campaigns: Array.from({ length: n }, (_, i) => ({ ...entry, id: i + 1 })) });
+  answers['GET /api/campaigns'] = () => list(0);
+  const none = at('/');
+  expect(await screen.findByText(/Henüz kampanya yok/)).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  none.unmount();
+  answers['GET /api/campaigns'] = () => list(99);
+  const all = at('/');
+  expect(await screen.findByRole('table')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Bütün kampanyalar' })).toBeInTheDocument();
+  expect(screen.queryByText(/Henüz kampanya yok/)).not.toBeInTheDocument();
+  all.unmount();
+  // The API lists a hundred.
+  answers['GET /api/campaigns'] = () => list(100);
+  at('/');
+  expect(await screen.findByRole('heading', { name: 'En yeni 100 kampanya' })).toBeInTheDocument();
+});
+
 it('says what Claude does when it is Claude who answers', async () => {
   answers['GET /api/mode'] = () => Response.json({ llm_mode: 'real', key_set: true });
   at('/');
