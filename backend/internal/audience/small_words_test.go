@@ -150,6 +150,8 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"PS5 (kodunuz YAZLIK)":                    {"PS5", "YAZLIK"},
 		"PS5 (kodunuz YAZLIK, kişi başı 1 kupon)": {"PS5", "YAZLIK"},
 		"PS5 (kodunuz YAZKUPON)":                  {"PS5", "YAZKUPON"},
+		"KIS20 (indirim koduyla) TÜM ürünlerde":   {"KIS20"},
+		"KIS20 (kodla) TÜM ürünlerde":             {"KIS20"},
 		"KIS20 (kuponunuz) TÜM ürünlerde":         {"KIS20"},
 		"KIS20 (kupon kodunuz) TÜM ürünlerde":     {"KIS20"},
 		"PS5 [kodunuz YAZLIK]":                    {"PS5", "YAZLIK"},
