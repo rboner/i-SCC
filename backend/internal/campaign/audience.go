@@ -33,6 +33,8 @@ type Reading struct {
 	// Version is the version of the audience that was written. It is 0 when
 	// there was nothing to write.
 	Version int64 `json:"version,omitempty"`
+	// Brief is the brief that was read. Somebody can have saved another one by then.
+	Brief string `json:"brief"`
 	// Stored says that the answer was given before and was not paid for again.
 	Stored bool `json:"stored"`
 	// Current is false when the campaign was changed while Claude answered:
@@ -170,6 +172,7 @@ func ReadBrief(ctx context.Context, db Pool, ask Asker, id int64, fresh bool, no
 		return Reading{}, err
 	}
 	out := Reading{Outcome: result.Outcome, Stored: stored, View: view(result.Reading, now), Refused: result.Refused, Problems: result.Problems}
+	out.Brief = brief
 	switch result.Outcome {
 	case audience.Refused, audience.Unusable, audience.Failed:
 		// There is nothing the campaign could use, and nothing that came too
