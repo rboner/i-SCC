@@ -1,0 +1,72 @@
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+
+import { penOf } from '../theme';
+import type { Audience } from '../types/api';
+import { PhraseMeaning } from './PhraseMeaning';
+
+/**
+ * Every phrase of the brief and what became of it. A phrase about the
+ * audience shows the condition it points to, in the words that the server
+ * writes from the rule, so that a phrase on the wrong condition can be seen.
+ */
+export function Phrases({
+  audience,
+  busy,
+  onDrop,
+}: {
+  audience: Audience;
+  busy?: boolean;
+  /** Goes on without a phrase. Without it the phrases can only be read. */
+  onDrop?: (index: number) => void;
+}) {
+  if (audience.criteria.length === 0) return null;
+  return (
+    <Box
+      component="ul"
+      aria-label="Brief'teki ifadeler"
+      sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.25 }}
+    >
+      {audience.criteria.map((phrase, index) => (
+        <Box
+          component="li"
+          key={index}
+          tabIndex={-1}
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'minmax(180px, 38%) 1fr' },
+            columnGap: 2,
+            alignItems: 'baseline',
+          }}
+        >
+          <Box>
+            <Box
+              component="span"
+              sx={{ bgcolor: penOf(phrase).paper, color: penOf(phrase).ink, px: 0.75, py: 0.25, borderRadius: 0.75 }}
+            >
+              {phrase.source_phrase}
+            </Box>
+          </Box>
+          <Box>
+            <PhraseMeaning phrase={phrase} conditions={audience.conditions} />
+            {phrase.open && onDrop && (
+              <Button
+                size="small"
+                color="error"
+                disabled={busy}
+                onClick={(e) => {
+                  // The button goes, and the line stays: that is where the keyboard is afterwards.
+                  e.currentTarget.closest('li')?.focus();
+                  onDrop(index);
+                }}
+                sx={{ ml: -0.5 }}
+              >
+                Bu ifade olmadan devam et
+              </Button>
+            )}
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  );
+}

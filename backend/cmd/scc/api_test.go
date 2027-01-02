@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -280,5 +282,34 @@ func TestTheAPIGivesUpTextsOfAProcessBeforeIt(t *testing.T) {
 	var state string
 	if err := db.QueryRow(ctx, "select status from content_versions").Scan(&state); err != nil || state != "failed" {
 		t.Errorf("the text of the process before is %q, %v", state, err)
+	}
+}
+
+// The image names the folder of the page, and the API serves it next to its
+// own answers. A folder without a page is a build that went wrong.
+func TestTheAPIServesThePage(t *testing.T) {
+	s := newStage(t)
+	folder := t.TempDir()
+	s.env["WEB_DIR"] = folder
+	settings := map[string]string{"API_ADDR": "127.0.0.1:0"}
+	for name, value := range s.env {
+		settings[name] = value
+	}
+	if err := run(context.Background(), []string{"api"}, env(settings), io.Discard); err == nil || !strings.Contains(err.Error(), "WEB_DIR holds no page") {
+		t.Fatalf("a folder without a page: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "index.html"), []byte("<title>the page</title>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	api, served, stop := s.serve()
+	if status, body := fetch(t, api+"/kampanya/1"); status != http.StatusOK || !strings.Contains(body, "the page") {
+		t.Errorf("the page: %d, %q", status, body)
+	}
+	if status, answer := ask(t, "GET", api+"/api/campaigns/1", ""); status != http.StatusNotFound || answer["code"] != "not_found" {
+		t.Errorf("the API next to it: %d, %v", status, answer)
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Error(err)
 	}
 }

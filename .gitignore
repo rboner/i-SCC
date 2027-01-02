@@ -14,4 +14,5 @@ docs/eval/*-mock/
 
 # Installed packages and editor settings.
 node_modules/
+frontend/dist/
 .idea/

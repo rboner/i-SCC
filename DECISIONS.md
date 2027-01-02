@@ -790,6 +790,64 @@ Three choices of 2 January about what a text says of the last day, each open to 
 - **A year of two digits behind slashes lies between 25 and 35.** "3/6/12 taksit" and "6/12/36 taksit" are rows, and "10/1/27" is a day. Alternative: no year of two digits at all, and "10/1/27" would be told as a day without its year.
 - **What only the text has is not told**: a year, or an hour such as "23:59". When the offer names one, the text has to have the same; an hour has to be there at all, because an offer until 18:00 is another one than an offer until the end of the day. Alternative: to tell every difference, which would warn at most texts.
 
+### 2026-12-30 The page
+
+`frontend/`, `backend/internal/web` and the stage `page` of `backend/Dockerfile`: the React part of day 5 of the plan, section 13. Choices, each open to change:
+
+- One image and one address for the page and the API. A web server of its own would be one more container, and the browser would talk to two addresses, which the guard against pages of other sites would have to be told about. `WEB_DIR` names the folder; the image sets it, and without it the API is alone.
+- The folder of the page comes into the build as a second context with a name, so the context of the image stays `backend/`. It needs Docker Compose with BuildKit, which every version since 2023 has.
+- The page may load only its own files, and no other page may hold it in a frame. The library writes its styles into the page while it runs, so styles inside the page are allowed.
+- No store and no library for asking the API: one hook of forty lines, `useLoaded`, which throws an answer away that comes too late. The numbers of one rule are never shown under another.
+- The stream of a text comes by `fetch`, because it is a POST and `EventSource` can only ask.
+- The page decides nothing. It counts the letters of a text along while somebody types, with the numbers of `GET /api/catalog`, and what the server says counts.
+- The one place with colour is the brief: it is marked like with felt pens, one for each thing a phrase can be about, and red where a decision waits. The fonts are those of the system, so nothing is loaded for them.
+- What a refused approval says stands outside of the part that scrolls. In the first version it was below the edge of the window.
+- A campaign that has ended is asked about every five seconds as long as some of its messages were given up, because `make dlq-redrive` can start it again. Without such messages nothing is asked after the end.
+
+The page was gone through in a browser against the whole stack, with the mock in the place of Claude: the brief of the task, a phrase that waits, a brief without an audience, everybody, a text that stays too long, each way in which Claude can fail, a consent taken back between the review and the approval, an outage of the provider until every message was given up, and the redrive. What that found, and no test had: texts could be asked for while a phrase waited or when there was no audience, and the API then refused; a brief without an audience said so only until the page was opened again; the page stopped looking at a campaign that had ended, so a redrive was not seen; and on a phone the column with the number of messages lay outside of the dialog. Each but the last has a test now. The page was looked at with a width of 375.
+
+**The order of the files, 2027-01-02.** The developer reviewed the page and asked for the addresses in `routes.ts`, for the interfaces of `api.ts` in another file, and for three components in files of their own. They added that the same root causes are in other files of this change. Choices, each open to change:
+
+- **Root causes.** More than one component in a file, a section with a heading of its own inside of a page or of a large component, types next to the code that uses them, and functions that draw nothing in the file of a component. Every file of the page was gone through for these four. 26 components and two files of functions are new, and no file is longer than 160 lines but for the types and the tests.
+- **`routes.ts` and not `routes.tsx`.** A route can name its component and needs no element, so the file holds no JSX.
+- **Two files of types**, `src/types/api.ts` for the JSON of the API and `src/types/page.ts` for what the page makes of it. The list of parameters of a component stays with the component.
+- **The folder of the components stays flat.** Folders by subject would be the next step; the names begin with the subject instead (`ReviewCounts`, `MessageTrouble`).
+- **Three lint rules hold it**, written with the rule of ESLint that the colours have already. `eslint-plugin-react` has one of the three and would be a package more.
+
+It was a move and no change: the code was cut out and not written again, and the tests stayed as they were but for their import lines. Every state of the DOM that the page goes through in the 88 tests was recorded, six times in the old order and six times in the new one. Without the ripple of a button and the fading of a dialog, which go by the clock, there are 376, and they are the same.
+
+Then 37 things were broken on purpose, most of them in what one file now hands to another. Eight were caught by no test, and would not have been before either: among them the rule and the channels of a campaign that was sent, the numbers in the preview, and why another brief is refused. Each has a test now.
+
+**What the open findings changed, 2027-01-02.** The word for everybody is kept as the version of the audience that it was given for, so a saved rule, channel or offer asks again. A campaign that was approved somewhere else is loaded again as soon as the server says so: for a preview, a rule, a text and a brief. Whoever had it open as a draft reads that it was approved in the meantime and that what they had not saved is not in it. The page cannot know whose approval it was. When the answer to one's own was lost, the same sentence stands there, and it is true. The two reviewers found that the first version did this for the preview only. And whoever pressed "gönder" second was shown the sending as their own, although the server had sent the other version and had said so with `already`.
+
+**What is typed stays, 2027-01-02.** Three AI reviews and seven readings of a reviewer found one way after another in which a letter that somebody had typed was gone without a word: a failed text that became one for another audience, a text or a rule that another tab had saved, a save whose answer came after that. They were closed one by one at first, and each fix left the next one open. One hook, `useHeld`, has the rule now, for a text and for the rule of the audience: what somebody edits stays until they save it or give it up, whatever the campaign would show by now, and the page says so while the campaign has something else. Which version is newer is never guessed: the end of a call and the answer to a save name it. A text stays also when its channel is taken out; it cannot be saved then, because the server takes none, but it can be read and given up. It ends with another brief, which takes the audience and the texts with it. The price is that saving writes over what the other tab has saved. The page says that before, and the older text stays in the database. The other way, to refuse such a save, would need the version in the request and is open.
+
+**A load that failed is tried again, 2027-01-02.** Every second and without a limit, by the hook that all of them go through, until there is an answer. A "no such campaign" is one. Before, the campaign of a draft, the catalogue, the list and the numbers each stayed away after one failed call until somebody reloaded the page, and two AI reviews and a reviewer found them one by one. The price is a question a second from every open page while the server is away, as from the tracking of a campaign that is being sent.
+
+The packages were confirmed by the five points of `docs/dependencies.md` on 2026-12-30, in the npm registry: name, repository, licence (MIT, and Apache-2.0 for TypeScript), a release within the last months or a project that is done, and a use for each. They were chosen as of 2026-12-23, a week back, so that a bad release has had time to be noticed (`npm install --before`). Two are older than the newest: TypeScript is 6.0.3 because `typescript-eslint` takes nothing from 6.1 on, and `typescript-eslint` is 8.77.0. `eslint-plugin-jsx-a11y` is not used: it does not take ESLint 10. The tests ask for elements by role and name instead, which fails for a field without a label.
+
+The three reviewers of this change found twenty-three things that the tests and the tour had not, and all but one are closed. The ones a marketer would have met:
+
+- A campaign that goes out by SMS only showed a card "E-posta 0 / 0". The API names both channels always, and the tests used an answer with one.
+- When the campaign could not be loaded after an approval, the dialog stayed, with every button off, over a campaign that was being sent.
+- Enter in the subject of an e-mail saved the text although nothing was changed. It then counted as written by a person for the audience as it is now, and the warning that it is old was gone.
+- What somebody had typed and not saved was thrown away by "Yeniden yazdır" without a question.
+- A text that had failed for an earlier brief stood under the new one, to be corrected.
+- After a refusal the page said "write it yourself" and had no field for it. The field is always there now.
+- A phrase that waits stopped the button above the texts and not the one next to each text. This entry had said that this was closed.
+- A server that takes a question and never answers was waited for without a word. After five seconds the page says that the numbers are old.
+- A number that was deleted to type another one became 1 at once, so that a 3 made it 13.
+- A line break inside of a phrase left it unmarked in the brief.
+- Grey text was black: Material UI 9 does nothing with `color="text.secondary"` and does not say so. One reviewer had named this as the point it could not settle. A lint rule refuses it now.
+
+Not closed: whoever loads the page again while a brief is read sees "Kitleyi bul" and can ask a second time. Whoever only leaves the page and comes back finds the reading that is under way. The API would have to say that a brief is being read, as it does for a text.
+
+What is wrong with a text has a code of its own now, `faulty_text`: those sentences are in Turkish, for the marketer. The other reasons under `invalid` are in English, for whoever writes a request by hand, and the page has its own sentence for them.
+
+The AI review of the pull request found six of these as well, and one more: when two sample messages had the same text and another subject, the dialog left out the longer one, and the subject is what has a limit in an e-mail.
+
+Broken on purpose, each once: 70 guards of the page and 15 of the Go code around it, and each was caught, two of them only after a test was added or a guard that had become useless was taken out. Three earlier rounds of this said "caught" and meant nothing. In the first the copies of the page could not be written, so every test failed. In the second two tests of the serving failed without any break; both had found a real fault, a redirect of `/index.html` and a list of the files under `/assets/`. In the third the machine was so busy that the first page of a file took longer than the second a test waits, and in seven of the breaks that was the only failure that was printed. The runner now tests the untouched code first and prints more than one failure, a test waits ten seconds, and the seven were broken again.
+
 ## Agent mistakes
 
 The 14 from the preparation are in the commit named above.
@@ -886,3 +944,7 @@ A sentence in a comment that says what a caller gets is a claim like any other, 
 At 16:45 the disk of the developer's machine was full. Docker answered with input and output errors, also in the databases of other projects, and the machine had to be started again. At 17:53 `make check` failed twice with a PostgreSQL that crashed, and its log said "No space left on device": this time the disk inside of Docker was full. The cache of Go builds, the volume `harness-go-build`, had 26.5 GB, all of it from that day. Every guard that is broken on purpose compiles the packages again, with the race detector, and Go keeps each build for days. Hundreds of breaks had been run, several at a time.
 
 The agent had looked at the disk only after the first failure, and had then named the images it had built, without a measurement. The cache was emptied with `go clean -cache`; nothing else was deleted. A run of breaks has a cache of its own now, which is deleted with it. `make check` keeps its cache: it builds the same code again and again, and stays small.
+
+### 2026-12-30 The tests of the page answered with what the agent thought the API says
+
+The agent wrote the types of the page, the answers in its tests and the page itself from the same belief: that the progress of a campaign names only the channels it goes out by. The Go code names both, and has a test that says so. 50 tests passed, 40 guards were broken and caught, and the example "Yalnızca SMS" of the page itself showed an empty card for e-mail. All three reviewers found it by reading `ReadProgress`. A comment in `api.ts` stated the belief as a fact. The answer in the tests has both channels now. A stand-in that is written by whoever writes the code it stands in for proves only that both agree; where the other side is in the same repository, its test is the place to copy the answer from.

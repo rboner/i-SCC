@@ -1,0 +1,34 @@
+import Typography from '@mui/material/Typography';
+
+import { letters } from '../letters';
+import type { Catalog, Channel } from '../types/api';
+
+/**
+ * Counts along while a text is written. The server counts again for the name
+ * of every recipient, and what it says is what counts.
+ */
+export function Counter({
+  channel,
+  subject,
+  body,
+  text,
+}: {
+  channel: Channel;
+  subject: string;
+  body: string;
+  text: Catalog['text'] | undefined;
+}) {
+  if (!text) return null;
+  const n = letters(channel, subject, body, text);
+  const limit = channel === 'sms' ? text.sms : text.subject;
+  return (
+    <Typography
+      variant="body2"
+      color={n > limit ? 'error' : 'textSecondary'}
+      sx={{ fontVariantNumeric: 'tabular-nums' }}
+    >
+      {channel === 'sms' ? 'SMS' : 'Konu'} {n} / {limit} karakter
+      {n > limit && ', çok uzun'}
+    </Typography>
+  );
+}

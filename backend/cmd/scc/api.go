@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/rboner/i-SCC/backend/internal/llm"
 	"github.com/rboner/i-SCC/backend/internal/mockclaude"
 	"github.com/rboner/i-SCC/backend/internal/store"
+	"github.com/rboner/i-SCC/backend/internal/web"
 	"github.com/rboner/i-SCC/backend/internal/writer"
 )
 
@@ -83,7 +86,17 @@ func serveAPI(ctx context.Context, getenv func(string) string, out io.Writer) er
 	if names := getenv("API_HOSTS"); names != "" {
 		hosts = strings.Split(names, ",")
 	}
-	return serve(ctx, out, "api", addr, api.New(pool, by, ready, log, hosts...))
+	handler := api.New(pool, by, ready, log, hosts...)
+	// The image holds the page and names its folder. Without one the API is
+	// alone, as it is in the tests and next to Vite.
+	if dir := getenv("WEB_DIR"); dir != "" {
+		files := os.DirFS(dir)
+		if _, err := fs.Stat(files, "index.html"); err != nil {
+			return fmt.Errorf("WEB_DIR holds no page: %w", err)
+		}
+		handler = web.Handler(files, handler)
+	}
+	return serve(ctx, out, "api", addr, handler)
 }
 
 // The two modes of LLM_MODE.
