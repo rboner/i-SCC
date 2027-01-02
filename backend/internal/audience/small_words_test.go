@@ -69,6 +69,9 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"kodu 24saat geçerli":                             nil,
 		"Kodu 24SAAT geçerli":                             nil,
 		"kodu 3kez kullanılabilir":                        nil,
+		"kodu 24saatliğine açtık":                         nil,
+		"kodu 3kezliğine kullanın":                        nil,
+		"kodunuzla YAZLIK alın":                           {"YAZLIK"},
 		"kodu 5kişiye gönderelim":                         nil,
 		"kod: 20YIL":                                      {"20YIL"}, // the colon says that it is the code
 		"kodunuz: 24SAAT":                                 {"24SAAT"},
