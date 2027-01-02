@@ -33,6 +33,19 @@ done
 set +f
 IFS=$old_ifs
 
+# Whoever chooses a model in .env gets it: the two services that ask Claude are
+# given every setting of the model that the code reads. Without that `make eval`
+# measures another model than the one that was chosen, and is paid for.
+settings=$(grep -o '"CLAUDE_[A-Z_]*"' backend/cmd/scc/api.go 2>/dev/null | tr -d '"')
+[ -n "$settings" ] || bad "backend/cmd/scc/api.go reads no setting of the model"
+for service in api eval; do
+  given=$(sed -n "/^  $service:\$/,/^  [a-z]/p" compose.yaml 2>/dev/null)
+  for name in $settings; do
+    printf '%s\n' "$given" | grep -q -F "      $name: \${$name:-}" ||
+      bad "the service $service in compose.yaml is not given $name, which backend/cmd/scc/api.go reads"
+  done
+done
+
 # CLAUDE.md stays under 60 lines.
 if [ -f CLAUDE.md ]; then
   lines=$(wc -l <CLAUDE.md | tr -d ' ')

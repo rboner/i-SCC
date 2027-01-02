@@ -33,6 +33,16 @@ func TestAWorkerNeedsItsNumbers(t *testing.T) {
 	if cfg := DefaultConfig(); cfg.Hold != time.Second || cfg.MinLease != sender.Timeout+time.Second || cfg.SendHandlers != 20 || cfg.RetryHandlers != 10 {
 		t.Errorf("the worker of the plan holds for %v, wants a lease of %v, and has %d and %d messages in work", cfg.Hold, cfg.MinLease, cfg.SendHandlers, cfg.RetryHandlers)
 	}
+	// Nor of these: the other tests set their own. A write without its limit
+	// keeps a handler, repeats without their second are used up within an
+	// outage, and with dice that always fall the same they come all at once.
+	cfg := DefaultConfig()
+	if cfg.Write != 5*time.Second || cfg.Pause != time.Second || cfg.Grace != 6*time.Second || cfg.Backoff.Unit != time.Second {
+		t.Errorf("the worker of the plan gives a write %v and a stop %v, and waits %v after a failure and %v before a repeat", cfg.Write, cfg.Grace, cfg.Pause, cfg.Backoff.Unit)
+	}
+	if a, b := cfg.Backoff.Random(), cfg.Backoff.Random(); a == b || min(a, b) < 0 || max(a, b) >= 1 {
+		t.Errorf("the dice of the worker of the plan fell on %v and %v", a, b)
+	}
 	if _, err := New(nil, nil, nil, DefaultConfig(), quiet); err != nil {
 		t.Errorf("the worker of the plan: %v", err)
 	}

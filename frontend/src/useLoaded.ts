@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-export interface Loaded<T> {
-  value: T | undefined;
-  error: unknown;
-  /** Asks again. It is over when the answer is there, or the error. */
-  reload: () => Promise<void>;
-}
+import type { Loaded } from './types/page';
 
 /**
  * Loads a value when the component appears and whenever key changes. An

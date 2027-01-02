@@ -33,7 +33,7 @@ A brief is untrusted. Four things keep it from doing more than a brief may:
 3. A brief cannot reach consent, limits, the rate or the confirmation for everyone: they are code, and the model is not asked about them.
 4. HTML, another variable, and a link that is recognised as one stop a text from being sent (`TestWhatStopsAText`). A percentage, an amount, a code, a day, a telephone number or one of a few words of a promise ("ücretsiz", "hediyeniz") that the offer does not have is shown to the person who approves.
 
-What is left: a sentence in a brief can bend what a text says or how, or lead to a rule that is valid and wrong. "Yüzde elli" in words or "12 taksit" gets no warning, because only a few kinds of numbers and words are looked for, and "ornek.news" is no link to the code, because its ending is not on the list. So the rule is shown in words with its numbers, next to the phrases it came from, the messages are shown as customers get them, and nothing goes out before a person has approved it.
+What is left: a sentence in a brief can bend what a text says or how, or lead to a rule that is valid and wrong. "Yüzde elli" in words or "12 taksit" gets no warning, because only a few kinds of numbers and words are looked for, and "ornek.news" is no link to the code, because its ending is not on the list. Neither is "Ornek.Net" with one capital and nothing behind it, which looks like the start of a sentence. So the rule is shown in words with its numbers, next to the phrases it came from, the messages are shown as customers get them, and nothing goes out before a person has approved it.
 
 ## Where the agent was wrong
 
