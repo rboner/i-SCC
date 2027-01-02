@@ -229,6 +229,7 @@ it('says what is wrong with a text it does not save, and keeps what was typed', 
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ', selam');
   await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
   expect(await screen.findByText(/en uzun adla 172 karakter/)).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Bu metin bu hâliyle gönderilemez.');
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}, selam');
   expect(onChange).not.toHaveBeenCalled();
   // What is said about it goes with it.
@@ -245,6 +246,7 @@ it('takes no letters while a text is saved', async () => {
   const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
   await userEvent.type(box(), ', selam');
   await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  for (const name of ['Metni kaydet', 'Vazgeç']) expect(screen.getByRole('button', { name })).toBeDisabled();
   await userEvent.type(box(), ' ek');
   expect(box()).toHaveValue('Merhaba {{first_name}}, selam');
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}, selam' })));
@@ -276,6 +278,7 @@ it('goes back to the text as it was', async () => {
 
 it('can be written by hand before there is a text', async () => {
   show(withText(null));
+  expect(screen.getByText(/Henüz metin yok/)).toBeInTheDocument();
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), 'Merhaba');
   await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
   expect(stored).toEqual({ body: 'Merhaba' });
@@ -807,6 +810,51 @@ it('asks before it throws away what was typed and not saved', async () => {
   expect(asked).not.toHaveBeenCalled();
   await userEvent.click(await screen.findByRole('button', { name: 'Benimki kalsın' }));
   expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}} ekim');
+});
+
+it('says what the text that is saved costs, and not of one that is being typed', async () => {
+  show(withText(written({ parts: 2 })));
+  expect(screen.getByText('2 SMS olarak ücretlenir')).toBeInTheDocument();
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+  expect(screen.queryByText(/olarak ücretlenir/)).not.toBeInTheDocument();
+});
+
+it('shows an e-mail with its subject while it is written, and saves another subject', async () => {
+  const page = (texts: Campaign['texts']) => (
+    <Messages
+      campaign={{ ...withText(null), texts }}
+      channels={['email']}
+      waits={false}
+      catalog={catalog}
+      onTyped={onTyped}
+      onChange={() => Promise.resolve()}
+    />
+  );
+  const { rerender } = render(page({}));
+  expect(screen.getByRole('heading', { name: 'E-posta' })).toBeInTheDocument();
+  expect(screen.getByText(/Henüz metin yok/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  expect(await screen.findByText('E-posta metni yazılıyor')).toBeInTheDocument();
+  act(() => send('delta', { field: 'subject', text: 'Yeni sezon' }));
+  expect(await screen.findByText('Yeni sezon')).toBeInTheDocument();
+  act(() =>
+    send('final', {
+      outcome: 'ready',
+      version: 1,
+      current: true,
+      subject: 'Yeni sezon',
+      body: 'Merhaba',
+      problems: [],
+    }),
+  );
+  act(() => end());
+  rerender(
+    page({ email: { current: written({ channel: 'email', subject: 'Yeni sezon', body: 'Merhaba' }), last: null } }),
+  );
+  const subject = await screen.findByRole('textbox', { name: 'Konu' });
+  await userEvent.type(subject, ' geldi');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(stored).toEqual({ subject: 'Yeni sezon geldi', body: 'Merhaba' }));
 });
 
 it('saves nothing when nothing was changed, and shows the subject with a name', async () => {

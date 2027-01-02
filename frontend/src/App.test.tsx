@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -41,8 +41,18 @@ const at = (path: string) =>
 it('lists the campaigns, and says when it is not Claude who answers', async () => {
   at('/');
   expect(await screen.findByRole('link', { name: "Konya'dakilere" })).toHaveAttribute('href', '/kampanya/4');
-  expect(screen.getByRole('cell', { name: '1.240' })).toBeInTheDocument();
+  const row = screen.getByRole('row', { name: /Konya/ });
+  expect(within(row).getByRole('cell', { name: 'Bitti' })).toBeInTheDocument();
+  expect(within(row).getByRole('cell', { name: '1.240' })).toBeInTheDocument();
+  expect(within(row).getByRole('cell', { name: /^30 Aralık/ })).toBeInTheDocument();
   expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
+});
+
+it('says why there is no list', async () => {
+  delete answers['GET /api/campaigns'];
+  at('/');
+  const all = within(screen.getByRole('region', { name: 'Bütün kampanyalar' }));
+  expect(await all.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
 });
 
 it('says that there is no campaign yet, and that a long list is only the newest', async () => {
@@ -98,8 +108,11 @@ it('takes no letters while a campaign begins, which would not be in it', async (
   );
   at('/');
   const box = screen.getByRole('textbox', { name: 'Brief' });
+  const begin = screen.getByRole('button', { name: 'Kitleyi bul' });
+  expect(begin).toBeDisabled();
   await userEvent.type(box, 'Herkese');
-  await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+  await userEvent.click(begin);
+  expect(begin).toBeDisabled();
   await userEvent.type(box, ' ek');
   expect(box).toHaveValue('Herkese');
   expect(screen.getByRole('button', { name: 'Terk edilen sepet' })).toHaveAttribute('aria-disabled', 'true');

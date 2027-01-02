@@ -1,5 +1,3 @@
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -8,8 +6,8 @@ import { useEffect, useState } from 'react';
 
 import { api, isApproved } from '../api';
 import type { Catalog, Channel, Text } from '../types/api';
-import { explain } from '../words';
 import { Counter } from './Counter';
+import { Failure } from './Failure';
 import { Preview } from './Preview';
 
 /** A text to correct, or to write. */
@@ -140,14 +138,7 @@ export function Editor({
           {w.text}
         </Typography>
       ))}
-      {error !== undefined && (
-        <Alert severity="error" sx={{ mt: 1.5 }}>
-          {explain(error).title}
-          {explain(error).details.map((d) => (
-            <Box key={d}>{d}</Box>
-          ))}
-        </Alert>
-      )}
+      <Failure error={error} />
     </form>
   );
 }
