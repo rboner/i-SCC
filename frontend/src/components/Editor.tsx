@@ -6,7 +6,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
-import { api, isApproved } from '../api';
+import { api, mayHaveChanged } from '../api';
 import type { Catalog, Channel, Text } from '../types/api';
 import { useKeyboard } from '../useKeyboard';
 import { CHANNEL } from '../words';
@@ -26,7 +26,7 @@ export function Editor({
   onEdit,
   onGivenUp,
   onSaved,
-  onApproved,
+  onUncertain,
 }: {
   campaign: number;
   channel: Channel;
@@ -43,8 +43,8 @@ export function Editor({
   onGivenUp: () => void;
   /** Loads the new version, and is over when it is here. */
   onSaved: (version: number) => Promise<void>;
-  /** The campaign was approved before. There is nothing left to correct here, and the page has to show that. */
-  onApproved: () => Promise<void>;
+  /** The campaign can be another one by now, approved or with this text, and the page has to show that. */
+  onUncertain: () => Promise<void>;
 }) {
   const [subject, setSubject] = useState(text.subject);
   const [body, setBody] = useState(text.body);
@@ -65,7 +65,7 @@ export function Editor({
       await onSaved(version);
     } catch (e) {
       setError(e);
-      if (isApproved(e)) await onApproved();
+      if (mayHaveChanged(e)) await onUncertain();
     }
     setSaving(false);
   };
