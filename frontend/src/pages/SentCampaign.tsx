@@ -34,7 +34,7 @@ export function SentCampaign({
           Bu kampanya bu arada onaylandı. Kaydetmediğiniz değişiklikler gönderilmedi. Giden kural ve metinler aşağıda.
         </Alert>
       )}
-      <Tracking id={campaign.id} focus={approved !== undefined} onEnd={onEnd} />
+      <Tracking id={campaign.id} ended={campaign.status === 'completed'} focus={approved !== undefined} onEnd={onEnd} />
       <SentAudience rule={campaign.rule} />
       <SentMessages campaign={campaign} catalog={catalog} />
     </>

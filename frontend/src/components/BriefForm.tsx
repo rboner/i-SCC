@@ -46,7 +46,11 @@ export function BriefForm({
         autoFocus
         sx={{ bgcolor: 'background.paper' }}
         helperText="Başka bir brief, kitleyi ve metinleri baştan başlatır."
-        slotProps={{ input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } } }}
+        slotProps={{
+          input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } },
+          // What is typed while the brief is read would be gone with this form.
+          htmlInput: { readOnly: disabled },
+        }}
       />
       <Failure error={error} />
       <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center' }}>

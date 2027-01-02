@@ -379,6 +379,24 @@ describe('the audience', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('keeps a channel whose text is typed and not saved', async () => {
+    const mail: Text = { ...text, channel: 'email', subject: 'Yeni sezon', body: 'Bir e-posta' };
+    campaign.audience = { ...audience, criteria: [], channels: ['sms', 'email'] };
+    campaign.texts.email = { current: mail, last: null };
+    open();
+    const save = () => screen.getByRole('button', { name: 'Değişikliği kaydet' });
+    await userEvent.type(await screen.findByRole('textbox', { name: 'E-posta metni' }), '!');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    expect(save()).toBeEnabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'E-posta' }));
+    expect(save()).toBeDisabled();
+    expect(screen.getByText(/Önce E-posta metnindeki değişikliği/)).toBeInTheDocument();
+    const part = within(screen.getByRole('region', { name: 'E-posta' }));
+    await userEvent.click(part.getByRole('button', { name: 'Vazgeç' }));
+    expect(save()).toBeEnabled();
+    expect(screen.queryByText(/Önce E-posta metnindeki değişikliği/)).not.toBeInTheDocument();
+  });
+
   it('that no rule language knows any more is not counted', async () => {
     campaign.rule_problem = 'x';
     open();
@@ -457,6 +475,26 @@ describe('another brief', () => {
     await userEvent.clear(box);
     await userEvent.type(box, campaign.brief);
     expect(button).toBeDisabled();
+  });
+
+  it('takes no letters while it is read, which would be gone after that', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => {
+      const response = others(path, init);
+      return path.endsWith('/audience') ? slow : response;
+    });
+    answers['PUT /api/campaigns/1/brief'] = () => Response.json({});
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({});
+    await write();
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByRole('progressbar', { name: 'Brief okunuyor' })).toBeInTheDocument();
+    const box = screen.getByRole('textbox', { name: 'Brief' });
+    await userEvent.type(box, ' ek');
+    expect(box).toHaveValue(`${campaign.brief} yazalım`);
+    answer(Response.json({ ...audience, outcome: 'ready', current: true }));
+    await waitFor(() => expect(box).not.toBeInTheDocument());
   });
 
   it('is sent once, however often the button is pressed', async () => {
@@ -921,7 +959,7 @@ describe('the approval', () => {
 
   it('sends only after what is listed was accepted', async () => {
     answers['POST /api/campaigns/1/approve'] = () => {
-      campaign = { ...campaign, status: 'completed' };
+      campaign = { ...campaign, status: 'sending' };
       return Response.json({});
     };
     const dialog = await change();
@@ -1161,6 +1199,7 @@ it('shows who a campaign went to, and the messages of its channels only', async 
   campaign.texts.email = { current: mail, last: null };
   open();
   expect(await screen.findByRole('region', { name: 'Kitle' })).toHaveTextContent('şehri Bursa olanlar');
+  expect(screen.getByRole('heading', { name: 'Gönderim bitti' })).toBeInTheDocument();
   const messages = screen.getByRole('region', { name: 'Mesajlar' });
   expect(await within(messages).findByText('Merhaba Ayşe SMS iptal: RET yaz 0000')).toBeInTheDocument();
   expect(within(messages).queryByText(/Bir e-posta/)).not.toBeInTheDocument();
