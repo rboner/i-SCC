@@ -6,7 +6,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
-import { api } from '../api';
+import { api, isApproved } from '../api';
 import type { Catalog, Channel, Text } from '../types/api';
 import { explain } from '../words';
 import { Counter } from './Counter';
@@ -50,6 +50,8 @@ export function Editor({
       await onSaved();
     } catch (e) {
       setError(e);
+      // There is nothing left to correct here, and the page has to show that.
+      if (isApproved(e)) await onSaved();
     }
     setSaving(false);
   };

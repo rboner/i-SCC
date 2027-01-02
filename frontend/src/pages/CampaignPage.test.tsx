@@ -369,12 +369,12 @@ describe('another brief', () => {
   });
 
   it('that says the same is not sent, and one that the server refuses says why', async () => {
-    answers['PUT /api/campaigns/1/brief'] = () => Response.json({ error: 'x', code: 'approved' }, { status: 409 });
+    answers['PUT /api/campaigns/1/brief'] = () => Response.json({ error: 'x', code: 'invalid' }, { status: 422 });
     await write();
     const box = screen.getByRole('textbox', { name: 'Brief' });
     const button = screen.getByRole('button', { name: 'Kitleyi bul' });
     await userEvent.click(button);
-    expect(await screen.findByText(/onaylandı, artık değiştirilemez/)).toBeInTheDocument();
+    expect(await screen.findByText(/kabul etmedi/)).toBeInTheDocument();
     expect(box).toHaveValue(`${campaign.brief} yazalım`);
     await userEvent.clear(box);
     await userEvent.type(box, campaign.brief);
@@ -517,6 +517,55 @@ describe('the approval', () => {
     open();
     expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
     expect(screen.queryByText(/bu arada onaylandı/)).not.toBeInTheDocument();
+  });
+
+  it('that comes before a text or another brief is saved is told too', async () => {
+    const approved = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({ error: 'x', code: 'approved' }, { status: 409 });
+    };
+    answers['PUT /api/campaigns/1/content/sms'] = approved;
+    answers['PUT /api/campaigns/1/brief'] = approved;
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'SMS metni' }), ', selam');
+    await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(screen.getByText(/Kaydetmediğiniz değişiklikler gönderilmedi/)).toBeInTheDocument();
+    cleanup();
+    campaign = { ...campaign, status: 'draft' };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: "Brief'i değiştir" }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Brief' }), ' yazalım');
+    await userEvent.click(screen.getByRole('button', { name: 'Kitleyi bul' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(times('POST /api/campaigns/1/audience')).toBe(0);
+  });
+
+  it('that somebody gave before is told to who presses the button after it', async () => {
+    // The server sends nothing for the second one, and does not call it a mistake.
+    answers['POST /api/campaigns/1/approve'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({ already: true, channels: {} });
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await screen.findByText(/bu arada onaylandı/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
+  });
+
+  it('that cannot be previewed without a connection leaves no message behind when there is one again', async () => {
+    open();
+    const button = await screen.findByRole('button', { name: 'Önizle ve onayla' });
+    const all = answers;
+    answers = {};
+    await userEvent.click(button);
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    answers = all;
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Vazgeç' }));
+    await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument());
   });
 
   it('waits for the texts, and says so', async () => {

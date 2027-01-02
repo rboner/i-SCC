@@ -6,7 +6,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import type { Audience, Campaign, Review } from '../types/api';
 import { CHANNEL, UNSAVED } from '../words';
 import { Failure } from './Failure';
@@ -27,8 +27,8 @@ export function Approval({
   /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
   everybody: boolean;
   /** The customers can be others than when they were counted, and the campaign another one than it was. */
-  onRefused: () => void;
-  onApproved: () => void;
+  onRefused: (why: ApiError) => void;
+  onApproved: (already: boolean) => void;
 }) {
   const [review, setReview] = useState<Review>();
   // The version of the audience that somebody meant everybody by. Another one is asked about again.
@@ -54,7 +54,8 @@ export function Approval({
     } catch (e) {
       setReview(undefined);
       setError(e);
-      onRefused();
+      // Without an answer there is nothing new to load.
+      if (e instanceof ApiError) onRefused(e);
     }
     setBusy(false);
   };

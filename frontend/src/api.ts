@@ -33,6 +33,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether a call was refused because the campaign has been approved. */
+export const isApproved = (error: unknown) => error instanceof ApiError && error.code === 'approved';
+
 async function failure(response: Response): Promise<ApiError> {
   let body: { error?: string; code?: string; problems?: string[]; changed?: Changed } = {};
   try {
@@ -74,8 +77,9 @@ export const api = {
   setText: (id: number, channel: Channel, subject: string, body: string) =>
     call<unknown>('PUT', `/campaigns/${id}/content/${channel}`, channel === 'email' ? { subject, body } : { body }),
   review: (id: number, everyone: boolean) => call<Review>('POST', `/campaigns/${id}/review`, { everyone }),
+  /** `already` when somebody has approved it before. Then nothing was sent for this call. */
   approve: (id: number, review: number, accepted: boolean) =>
-    call<unknown>('POST', `/campaigns/${id}/approve`, { review, accepted }),
+    call<{ already: boolean }>('POST', `/campaigns/${id}/approve`, { review, accepted }),
   progress: (id: number, signal?: AbortSignal) => call<Progress>('GET', `/campaigns/${id}/progress`, undefined, signal),
 };
 
