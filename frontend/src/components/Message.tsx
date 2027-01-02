@@ -1,17 +1,17 @@
 import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import type { Catalog, Channel, Text } from '../api';
-import type { Draft, Result } from '../useWriting';
+import type { Catalog, Channel, Text } from '../types/api';
+import type { Draft, Result } from '../types/page';
 import { CHANNEL } from '../words';
 import { Editor } from './Editor';
-import { Failure } from './Failure';
-import { Hidden } from './Hidden';
+import { MessageCorrected } from './MessageCorrected';
+import { MessageTrouble } from './MessageTrouble';
+import { MessageWriting } from './MessageWriting';
 
 /** The text of one channel: as it is, while it is written, or what became of it. */
 export function Message({
@@ -72,11 +72,11 @@ export function Message({
         )}
       </Stack>
       {generating ? (
-        <Writing draft={draft} channel={channel} />
+        <MessageWriting draft={draft} channel={channel} />
       ) : (
         <>
-          <Trouble result={result} last={last} />
-          <Corrected result={result} shown={version} />
+          <MessageTrouble result={result} last={last} />
+          <MessageCorrected result={result} shown={version} />
           {current?.stale && !failed && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Bu metin başka bir kitle ya da teklif için yazıldı.
@@ -109,80 +109,3 @@ export function Message({
 
 /** What there is to edit before there is a text. */
 const EMPTY: Pick<Text, 'subject' | 'body' | 'parts' | 'warnings'> = { subject: '', body: '', warnings: [] };
-
-/** A text while it arrives: pale until the server says that it is whole. */
-function Writing({ draft, channel }: { draft: Draft | undefined; channel: Channel }) {
-  return (
-    <Box aria-busy="true">
-      {draft && draft.reasons.length > 0 && (
-        <Alert severity="info" sx={{ mb: 1.5 }}>
-          Yeniden yazılıyor. {draft.reasons.join(' ')}
-        </Alert>
-      )}
-      {channel === 'email' && draft?.subject && (
-        <Typography color="textSecondary" sx={{ fontWeight: 600, mb: 1 }}>
-          {draft.subject}
-        </Typography>
-      )}
-      <Typography color="textSecondary" sx={{ whiteSpace: 'pre-wrap', minHeight: '6em' }}>
-        {draft?.body || 'Yazılıyor…'}
-      </Typography>
-      {/* Not the letters one by one, which nobody could listen to. */}
-      <Hidden role="status">{CHANNEL[channel]} metni yazılıyor</Hidden>
-    </Box>
-  );
-}
-
-/**
- * Why a text was written more than once. While it is written the reason stands
- * there too, but only for a moment. The result of a call outlives its text,
- * which another page can have saved over, so the note goes by the version.
- */
-function Corrected({ result, shown }: { result: Result | undefined; shown: number }) {
-  const { written, reasons = [] } = result ?? {};
-  if (written?.outcome !== 'ready' || written.version !== shown || reasons.length === 0) return null;
-  return (
-    <Alert severity="info" sx={{ mb: 1.5 }}>
-      Bu metin yeniden yazıldı. Nedeni: {reasons.join(' ')}
-    </Alert>
-  );
-}
-
-function Trouble({ result, last }: { result: Result | undefined; last: Text | null }) {
-  if (result?.error !== undefined) return <Failure error={result.error} />;
-  const written = result?.written;
-  if (written?.outcome === 'refused') {
-    return (
-      <Alert severity="error" sx={{ mb: 1.5 }}>
-        Claude bu metni yazmayı reddetti. Brief&apos;i değiştirin ya da metni kendiniz yazın.
-      </Alert>
-    );
-  }
-  // Also when the page was opened after that.
-  if (written?.outcome === 'failed' || (!written && last?.status === 'failed' && last.body === '')) {
-    return (
-      <Alert severity="error" sx={{ mb: 1.5 }}>
-        Metin yazılamadı. Yeniden deneyin ya da kendiniz yazın.
-      </Alert>
-    );
-  }
-  if (written?.outcome === 'ready' && !written.current) {
-    return (
-      <Alert severity="info" sx={{ mb: 1.5 }}>
-        Bu arada kampanya değiştiği için yeni metin kullanılmadı.
-      </Alert>
-    );
-  }
-  const problems = written?.outcome === 'faulty' ? written.problems : last?.status === 'failed' ? last.problems : [];
-  if (problems.length === 0) return null;
-  return (
-    <Alert severity="error" sx={{ mb: 1.5 }}>
-      Bu metin bu hâliyle gönderilemez. Düzeltip kaydedin.
-      <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-        {problems.map((p) => (
-          <li key={p.code}>{p.text}</li>
-        ))}
-      </ul>
-    </Alert>
-  );
-}

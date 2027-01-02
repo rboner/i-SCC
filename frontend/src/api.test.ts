@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { api, ApiError, generate, splitEvents, type WritingEvent } from './api';
+import { api, ApiError, generate, splitEvents } from './api';
+import type { WritingEvent } from './types/api';
 
 afterEach(() => vi.unstubAllGlobals());
 

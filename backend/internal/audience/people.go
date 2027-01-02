@@ -135,6 +135,24 @@ func selects(r Reading, groups ...group) bool {
 	})
 }
 
+// narrows says whether two names of different fields stand side by side: "Bursa'daki
+// gold üyelere" are those of Bursa who are gold, and fewer than a rule takes that
+// wants one or the other. With a word or a comma between them they are two groups.
+func narrows(words []string) bool {
+	field := ""
+	for _, w := range words {
+		switch g, ok := nameOf(w); {
+		case ok && field != "" && g.field != field:
+			return true
+		case ok:
+			field = g.field
+		case !polite[w] && !total[w]:
+			field = ""
+		}
+	}
+	return false
+}
+
 // mayName says whether a phrase may name people who are not all of the
 // audience: by a name that the rule does not select, wherever it stands, by
 // any other word in front of people, or by calling them all.
@@ -183,7 +201,7 @@ func peopleIn(r Reading, p Phrase) elsewhere {
 	}
 	words := inWords(p.Text)
 	switch groups := named(words); {
-	case len(groups) > 0 && !selects(r, groups...):
+	case len(groups) > 0 && (!selects(r, groups...) || narrows(words) && r.Segment.Rule.Match == segment.Any):
 		return certainly
 	case mayName(r, words):
 		return perhaps

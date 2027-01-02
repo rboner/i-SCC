@@ -508,3 +508,11 @@ func TestTheExamplesOfThePage(t *testing.T) {
 		}
 	}
 }
+
+// An amount with a part behind the comma is taken whole, and not from the comma on.
+func TestAnOfferInLiraAndCents(t *testing.T) {
+	result, _, err := read(t, "Konya'daki müşterilere 12,50 TL indirim")
+	if err != nil || result.Reading.Offer.Discount != "12,50 TL indirim" || len(result.Reading.Warnings) != 0 {
+		t.Errorf("%+v, %+v, %v", result.Reading.Offer, result.Reading.Warnings, err)
+	}
+}

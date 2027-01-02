@@ -1,15 +1,15 @@
 import Box from '@mui/material/Box';
-import LinearProgress from '@mui/material/LinearProgress';
-import Typography from '@mui/material/Typography';
 import { useCallback, useState } from 'react';
 
-import { api, type Campaign, type Catalog, type Channel, CHANNELS } from '../api';
+import { api, CHANNELS } from '../api';
 import { Approval } from '../components/Approval';
 import { Brief } from '../components/Brief';
 import { Failure } from '../components/Failure';
 import { Messages } from '../components/Messages';
+import { ReadingProgress } from '../components/ReadingProgress';
 import { WhatCameOut } from '../components/WhatCameOut';
 import { Who } from '../components/Who';
+import type { Campaign, Catalog, Channel } from '../types/api';
 import { useLoaded } from '../useLoaded';
 import { useReading } from '../useReading';
 import { ruled } from '../words';
@@ -95,12 +95,7 @@ export function DraftCampaign({
             await read(false);
           }}
         />
-        {asking && (
-          <Box sx={{ mt: 2 }} role="status">
-            <Typography sx={{ mb: 1 }}>Brief okunuyor. Bu bir dakikayı bulabilir.</Typography>
-            <LinearProgress aria-label="Brief okunuyor" />
-          </Box>
-        )}
+        {asking && <ReadingProgress />}
         <Failure error={error} onClose={() => setError(undefined)} />
         <Failure error={sends ? undefined : refused?.why} onClose={() => setRefused(undefined)} />
         {reading && !asking && <WhatCameOut reading={reading} />}

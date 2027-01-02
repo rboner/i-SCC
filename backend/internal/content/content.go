@@ -143,8 +143,9 @@ var (
 	// "ayakkabı.com" is no link, and "indirim.Coşkuyla" is one that ends in
 	// ".Co". So a letter is any letter here. "Biz" is "we", and
 	// "Online", "Net", "Dev", "Site" and "Link" begin a sentence too: with one
-	// capital in front they are an ending only when a path follows.
-	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)/)`)
+	// capital in front they are an ending only when a path, a port, a query or a
+	// fragment follows.
+	link = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|(?:^|[^\p{L}\p{N}])www\.|[\p{L}\p{N}-]+\.(?:(?:com|org|info|io|co|app|me|ly|gl|tr|shop|store|xyz|example|(?-i:` + small + `|` + strings.ToUpper(small) + `))(?:$|[^\p{L}\p{N}])|(?:` + small + `)(?:/|:\d|[?#][\p{L}\p{N}]))`)
 )
 
 // unusable says whether a character is none for a message. PostgreSQL takes
@@ -312,8 +313,8 @@ var twoAmounts = regexp.MustCompile(`^\d{1,3}(?:\.\d{3})+ ?- ?\d{1,3}(?:\.\d{3})
 
 // A time of day: "18:00" and "9.30", or "saat 18" without minutes.
 var (
-	clock  = regexp.MustCompile(`\b([01]?\d|2[0-3])[:.]([0-5]\d)\b`)
-	oClock = regexp.MustCompile(`(?i)\bsaat[\s\p{Zs}]+([01]?\d|2[0-3])(?:[^\d:.\p{L}]|[:.]?$|[:.]\D)`)
+	clock  = regexp.MustCompile(`\b([01]?\d|2[0-4])[:.]([0-5]\d)\b`)
+	oClock = regexp.MustCompile(`(?i)\bsaat[\s\p{Zs}]+([01]?\d|2[0-4])(?:[^\d:.\p{L}]|[:.]?$|[:.]\D)`)
 )
 
 // hours returns the times of day in a text, in one form.
