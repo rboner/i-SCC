@@ -8,8 +8,9 @@ import { useEffect, useState } from 'react';
 
 import { api, isApproved } from '../api';
 import type { Catalog, Channel, Text } from '../types/api';
-import { CHANNEL, explain } from '../words';
+import { CHANNEL } from '../words';
 import { Counter } from './Counter';
+import { Failure } from './Failure';
 import { Preview } from './Preview';
 
 /** A text to correct, or to write. */
@@ -145,14 +146,7 @@ export function Editor({
         )}
       </Stack>
       {catalog && <Preview channel={channel} subject={subject} body={body} text={catalog.text} />}
-      {error !== undefined && (
-        <Alert severity="error" sx={{ mt: 1.5 }}>
-          {explain(error).title}
-          {explain(error).details.map((d) => (
-            <Box key={d}>{d}</Box>
-          ))}
-        </Alert>
-      )}
+      <Failure error={error} />
     </form>
   );
 }
