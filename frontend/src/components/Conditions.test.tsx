@@ -30,6 +30,7 @@ const audience: Audience = {
 };
 const catalog = { values: {}, most: { age: 120, within_days: 365, min_count: 1000 } } as unknown as Catalog;
 const reach: Reach = {
+  version: 7,
   matched: 5,
   customers: 5000,
   everyone: false,
