@@ -49,6 +49,17 @@ it('lists the campaigns, and says when it is not Claude who answers', async () =
   expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
 });
 
+it('names its tab, also for who comes back from a campaign', async () => {
+  const before = document.createElement('title');
+  before.textContent = 'another page';
+  document.head.append(before);
+  at('/');
+  await screen.findByRole('link', { name: "Konya'dakilere" });
+  expect([...document.querySelectorAll('title')].map((t) => t.textContent)).toContain('Kampanyalar');
+  before.remove();
+  expect(document.title).toBe('Kampanyalar');
+});
+
 it('says why there is no list, until there is one', async () => {
   const list = answers['GET /api/campaigns'];
   delete answers['GET /api/campaigns'];
