@@ -169,6 +169,13 @@ describe('the brief', () => {
     expect(times('POST /api/campaigns/1/audience')).toBe(1);
   });
 
+  it('that was read for a campaign that has changed meanwhile says so', async () => {
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ ...audience, outcome: 'ready', current: false });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Yeniden okut' }));
+    expect(await screen.findByText(/okunan kitle kullanılmadı/)).toBeInTheDocument();
+  });
+
   it('is not read when somebody only looks', async () => {
     open();
     expect(await screen.findByText('12 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();

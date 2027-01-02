@@ -281,6 +281,40 @@ it('leaves out a text that failed for another audience', () => {
   expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
 });
 
+it('forgets the problems of a text once there is a good one from somewhere else', async () => {
+  const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
+  const { onChange, again } = show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() => send('final', { outcome: 'faulty', current: true, subject: '', body: 'eski', problems }));
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(null, written({ status: 'failed', body: 'eski', problems })));
+  expect(await screen.findByText('SMS çok uzun.')).toBeInTheDocument();
+  again(withText(written({ version: 2, origin: 'human', body: 'kısa' })));
+  expect(screen.queryByText('SMS çok uzun.')).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('kısa');
+});
+
+it('keeps what is typed into a text that failed, also when the audience is another one', async () => {
+  const failed = written({ status: 'failed', body: 'eski' });
+  const { again } = show(withText(null, failed));
+  await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ', düzeltildi');
+  again({ ...withText(null, { ...failed, stale: true }), version: 3 });
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('eski, düzeltildi');
+  // Without a change there is no reason to show the text for another audience.
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+});
+
+it('says that Claude did not want to write a text, and leaves room for one', async () => {
+  show(withText(null));
+  await userEvent.click(screen.getByRole('button', { name: 'Metinleri yazdır' }));
+  act(() => send('final', { outcome: 'refused', current: true, subject: '', body: '', problems: [], refused: 'x' }));
+  act(() => end());
+  expect(await screen.findByText(/Claude bu metni yazmayı reddetti/)).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('');
+});
+
 it('forgets the problems of a text once the audience is another one', async () => {
   const problems = [{ code: 'too_long', text: 'SMS çok uzun.' }];
   const { onChange, again } = show(withText(null));

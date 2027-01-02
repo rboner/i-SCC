@@ -3,7 +3,7 @@ import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import type { Catalog, Channel, Text } from '../types/api';
 import type { Draft, Result } from '../types/page';
@@ -41,9 +41,18 @@ export function Message({
   // The version somebody has saved over. The form begins again with the next
   // one, and the keyboard goes back into it.
   const [saved, setSaved] = useState<number>();
+  const [typed, setTyped] = useState(false);
+  const onEdited = useCallback(
+    (channel: Channel, is: boolean) => {
+      setTyped(is);
+      onTyped(channel, is);
+    },
+    [onTyped],
+  );
   // A text that failed is shown to be corrected, when there is no other one
-  // or when it has just been written. One for another audience is over.
-  const last = newest?.status === 'failed' && newest.stale ? null : newest;
+  // or when it has just been written. One for another audience is over, unless
+  // somebody is correcting it: what is typed would be gone with it.
+  const last = newest?.status === 'failed' && newest.stale && !typed ? null : newest;
   const failed =
     last?.status === 'failed' && last.body !== '' && (!current || last.version > current.version) ? last : null;
   const shown = failed ?? current;
@@ -93,7 +102,7 @@ export function Message({
             channel={channel}
             text={shown ?? EMPTY}
             catalog={catalog}
-            onTyped={onTyped}
+            onTyped={onEdited}
             onSaved={() => {
               setSaved(version);
               return onSaved();
