@@ -455,6 +455,35 @@ describe('the approval', () => {
     expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
   });
 
+  it('that was given in another tab is seen here, and how far the sending has come', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({ error: 'x', code: 'approved' }, { status: 409 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
+    expect(screen.getByText(/Bu kampanya bu arada onaylandı/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Önizle ve onayla' })).not.toBeInTheDocument();
+  });
+
+  it('that comes before a change is saved is told, and that the change is not in it', async () => {
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      return Response.json({ error: 'x', code: 'approved' }, { status: 409 });
+    };
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    expect(await screen.findByText(/Kaydetmediğiniz değişiklikler gönderilmedi/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    // Whoever opens a campaign that has been sent hears nothing of the kind.
+    cleanup();
+    open();
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(screen.queryByText(/bu arada onaylandı/)).not.toBeInTheDocument();
+  });
+
   it('waits for the texts, and says so', async () => {
     campaign.texts = {};
     open();

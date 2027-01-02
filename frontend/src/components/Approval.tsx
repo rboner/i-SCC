@@ -26,7 +26,7 @@ export function Approval({
   unsaved: boolean;
   /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
   everybody: boolean;
-  /** The customers can be others than when they were counted, and then everybody needs the word. */
+  /** The customers can be others than when they were counted, and the campaign another one than it was. */
   onRefused: () => void;
   onApproved: () => void;
 }) {

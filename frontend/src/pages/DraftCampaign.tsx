@@ -114,7 +114,11 @@ export function DraftCampaign({
                 audience={audience}
                 unsaved={unsaved}
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
-                onRefused={() => void reach.reload()}
+                onRefused={() => {
+                  void reach.reload();
+                  // It can have been approved in another tab.
+                  void onChange();
+                }}
                 onApproved={onApproved}
               />
             </>

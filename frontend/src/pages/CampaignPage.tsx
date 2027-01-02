@@ -13,6 +13,9 @@ export function CampaignPage({ id }: { id: number }) {
   const { value: campaign, error, reload } = useLoaded((signal) => api.read(id, signal), String(id));
   const { value: catalog, error: noCatalog } = useLoaded(api.catalog, 'catalog');
   const [approved, setApproved] = useState(false);
+  // Whoever saw a draft here and did not send it is told that it has been sent.
+  const [draft, setDraft] = useState(false);
+  if (!draft && campaign?.status === 'draft') setDraft(true);
   if (!campaign)
     return error === undefined ? <LinearProgress aria-label="Kampanya yükleniyor" /> : <Failure error={error} />;
   return (
@@ -31,7 +34,12 @@ export function CampaignPage({ id }: { id: number }) {
           }}
         />
       ) : (
-        <SentCampaign campaign={campaign} catalog={catalog} approved={approved} onEnd={reload} />
+        <SentCampaign
+          campaign={campaign}
+          catalog={catalog}
+          approved={approved ? 'here' : draft ? 'meanwhile' : undefined}
+          onEnd={reload}
+        />
       )}
     </Stack>
   );

@@ -1,3 +1,5 @@
+import Alert from '@mui/material/Alert';
+
 import { AnnotatedBrief } from '../components/AnnotatedBrief';
 import { Hidden } from '../components/Hidden';
 import { SentAudience } from '../components/SentAudience';
@@ -14,15 +16,20 @@ export function SentCampaign({
 }: {
   campaign: Campaign;
   catalog: Catalog | undefined;
-  /** It was approved on this page, just now. */
-  approved: boolean;
+  /** It was approved while this page was open: on it, or somewhere else. */
+  approved: 'here' | 'meanwhile' | undefined;
   onEnd: () => Promise<void>;
 }) {
   return (
     <>
       <Hidden component="h1">Kampanya {campaign.id}</Hidden>
       <AnnotatedBrief brief={campaign.brief} phrases={campaign.audience?.criteria ?? []} />
-      <Tracking id={campaign.id} focus={approved} onEnd={onEnd} />
+      {approved === 'meanwhile' && (
+        <Alert severity="warning">
+          Bu kampanya bu arada onaylandı. Kaydetmediğiniz değişiklikler gönderilmedi. Giden kural ve metinler aşağıda.
+        </Alert>
+      )}
+      <Tracking id={campaign.id} focus={approved !== undefined} onEnd={onEnd} />
       <SentAudience rule={campaign.rule} />
       <SentMessages campaign={campaign} catalog={catalog} />
     </>
