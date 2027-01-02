@@ -389,6 +389,8 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"Son gün saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, []string{OfferLeft + " 10 Ocak"}},
 		{"Son gün 10.01.2027 saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
 		{"Son gün 10 Ocak, saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Son gün 10 Ocak 2027 saat 18.10'a kadar", audience.Offer{Ends: "10 Ocak 18:10"}, nil},
+		{"Kapanış bugün saat\n11.12'ye kadar", audience.Offer{Ends: "11 Aralık"}, nil},
 		{"Son gün 5/12 kol saatlerinde %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{NotOffered + " 5 Aralık"}},
 		{"Son gün 3/4 kol saatlerinde %20 indirim", audience.Offer{Discount: "%20 indirim", Ends: "3 Nisan"}, nil},
 		// What stands behind "kodla" is no code.

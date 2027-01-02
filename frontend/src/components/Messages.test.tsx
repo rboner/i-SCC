@@ -276,11 +276,12 @@ it('saves what a person writes, and gives the keyboard back', async () => {
 
 it('says what is wrong with a text it does not save, and keeps what was typed', async () => {
   faults = ['Metin en uzun adla 172 karakter, bir SMS 160.'];
-  show(withText(written({})));
+  const { onChange } = show(withText(written({})));
   await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), ', selam');
   await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
   expect(await screen.findByText(/en uzun adla 172 karakter/)).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'SMS metni' })).toHaveValue('Merhaba {{first_name}}, selam');
+  expect(onChange).not.toHaveBeenCalled();
 });
 
 it('takes no letters while a text is saved', async () => {
