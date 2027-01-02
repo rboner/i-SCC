@@ -14,7 +14,18 @@ const AFTER = 5000;
 const LATE = 5000;
 
 /** How far the sending has come, asked for every second until it has ended. */
-export function Tracking({ id, focus, onEnd }: { id: number; focus: boolean; onEnd: () => Promise<void> }) {
+export function Tracking({
+  id,
+  ended,
+  focus,
+  onEnd,
+}: {
+  id: number;
+  /** The campaign had ended when it was loaded. What is asked for here is newer. */
+  ended: boolean;
+  focus: boolean;
+  onEnd: () => Promise<void>;
+}) {
   const [progress, setProgress] = useState<Progress>();
   const [lost, setLost] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -40,12 +51,12 @@ export function Tracking({ id, focus, onEnd }: { id: number; focus: boolean; onE
         if (gone) return;
         setProgress(next);
         setLost(false);
-        const ended = next.status === 'completed';
-        if (ended && !told) void onEnd();
-        told = ended;
+        const done = next.status === 'completed';
+        if (done && !told) void onEnd();
+        told = done;
         // What was given up can be sent again by hand, and the page should
         // see that. Otherwise nothing comes after the end.
-        if (ended) wait = CHANNELS.some((c) => next.channels[c]?.states.dead) ? AFTER : 0;
+        if (done) wait = CHANNELS.some((c) => next.channels[c]?.states.dead) ? AFTER : 0;
       } catch {
         if (gone) return;
         setLost(true);
@@ -70,14 +81,16 @@ export function Tracking({ id, focus, onEnd }: { id: number; focus: boolean; onE
     return of && of.planned > 0 ? [{ channel, of }] : [];
   });
 
+  const over = progress ? progress.status === 'completed' : ended;
   return (
     <Box component="section" aria-labelledby="tracking">
       <Typography variant="h2" id="tracking" ref={heading} tabIndex={-1} sx={{ mb: 2, outline: 'none' }}>
-        {progress?.status === 'completed' ? 'Gönderim bitti' : 'Gönderiliyor'}
+        {over ? 'Gönderim bitti' : 'Gönderiliyor'}
       </Typography>
       {lost && (
         <Alert severity="warning" sx={{ mb: 2 }}>
-          Sunucuya ulaşılamıyor, yeniden deneniyor. Gönderim bu sayfaya bağlı değil, sürüyor olabilir.
+          Sunucuya ulaşılamıyor, yeniden deneniyor.
+          {!over && ' Gönderim bu sayfaya bağlı değil, sürüyor olabilir.'}
           {progress && ` Sayılar ${time(progress.at)} saatinden.`}
         </Alert>
       )}

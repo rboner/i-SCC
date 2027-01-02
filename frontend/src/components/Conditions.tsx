@@ -3,8 +3,9 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 
-import type { Audience, Catalog, Condition, Reach } from '../types/api';
+import type { Audience, Catalog, Channel, Condition, Reach } from '../types/api';
 import type { Edit } from '../types/page';
+import { CHANNEL } from '../words';
 import { ChannelChoice } from './ChannelChoice';
 import { OfferFields } from './OfferFields';
 import { OneCondition } from './OneCondition';
@@ -18,6 +19,7 @@ export function Conditions({
   audience,
   reach,
   catalog,
+  typedIn,
   focus,
   busy,
   onTyped,
@@ -26,6 +28,8 @@ export function Conditions({
   audience: Audience;
   reach: Reach | undefined;
   catalog: Catalog | undefined;
+  /** The channels whose text is typed and not saved. Without the channel it would be gone. */
+  typedIn: Channel[];
   /** Takes the keyboard when it appears: it was on the button of the form before this one. */
   focus: boolean;
   busy: boolean;
@@ -47,6 +51,7 @@ export function Conditions({
   const before: Edit = { segment: audience.segment, channels: audience.channels, offer: audience.offer };
   const changed = JSON.stringify(edit) !== JSON.stringify(before);
   const same = JSON.stringify(edit.segment) === JSON.stringify(before.segment);
+  const losing = typedIn.filter((c) => !channels.includes(c)).map((c) => CHANNEL[c]);
   const wrong = channels.length === 0 || conditions.some((c) => !complete(c));
 
   useEffect(() => {
@@ -94,7 +99,7 @@ export function Conditions({
         <ChannelChoice channels={channels} onChange={setChannels} />
         <OfferFields offer={offer} onChange={setOffer} />
         <Stack direction="row" spacing={1}>
-          <Button type="submit" variant="outlined" disabled={!changed || wrong || busy}>
+          <Button type="submit" variant="outlined" disabled={!changed || wrong || losing.length > 0 || busy}>
             Değişikliği kaydet
           </Button>
           {changed && (
@@ -111,6 +116,11 @@ export function Conditions({
           {changed && wrong && (
             <Typography color="textSecondary" sx={{ alignSelf: 'center' }}>
               {channels.length === 0 ? 'En az bir kanal seçin.' : 'Boş alan kalmamalı, gün ve adet en az 1 olmalı.'}
+            </Typography>
+          )}
+          {losing.length > 0 && (
+            <Typography color="textSecondary" sx={{ alignSelf: 'center' }}>
+              Önce {losing.join(' ve ')} metnindeki değişikliği kaydedin ya da vazgeçin.
             </Typography>
           )}
         </Stack>
