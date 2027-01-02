@@ -587,6 +587,83 @@ describe('the approval', () => {
     expect(screen.getByRole('heading', { name: 'Gönderiliyor' })).toHaveFocus();
   });
 
+  it('that is refused because the rule is another one by now shows that rule', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, matched: 400, everyone: true });
+      const all: Audience = { ...audience, criteria: [], rule: 'Bütün müşteriler.', segment: { scope: 'everyone' } };
+      campaign = { ...campaign, version: 8, rule: all.rule, audience: all };
+      return Response.json({ error: 'x', code: 'everyone' }, { status: 422 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByText('Bütün müşteriler.')).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: /Kitle bütün müşteriler/ })).not.toBeChecked();
+    // Why nothing was opened stays, next to the button.
+    expect(screen.getByText(/Bunu istediğinizi işaretleyin/)).toBeInTheDocument();
+  });
+
+  it('that is refused because somebody edited shows what there is now behind the dialog', async () => {
+    answers['POST /api/campaigns/1/approve'] = () => {
+      const other = { ...audience, criteria: [], offer: { ...audience.offer, code: 'ANKARA30' } };
+      campaign = { ...campaign, version: 8, audience: other };
+      const changed = { left: [], left_count: 0, joined: [], joined_count: 0, texts: 0, edited: true, everyone: false };
+      return Response.json({ error: 'x', code: 'changed', changed }, { status: 409 });
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Kod', hidden: true })).toHaveValue('ANKARA30'));
+    expect(within(dialog).getByText(/ya da metni düzenlendi/)).toBeInTheDocument();
+  });
+
+  it('of a campaign that has another brief by now still says that nothing was sent', async () => {
+    const anotherBrief = { brief: 'Başka bir brief', rule: '', version: undefined, audience: undefined, texts: {} };
+    answers['POST /api/campaigns/1/approve'] = () => {
+      campaign = { ...campaign, ...anotherBrief };
+      const changed = { left: [], left_count: 0, joined: [], joined_count: 0, texts: 0, edited: true, everyone: false };
+      return Response.json({ error: 'x', code: 'changed', changed }, { status: 409 });
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    // This button is there once the campaign without an audience is loaded.
+    const read = await screen.findByRole('button', { name: 'Kitleyi bul', hidden: true });
+    expect(screen.getByText(/hiçbir şey gönderilmedi/)).toBeInTheDocument();
+    // The next reading is another matter.
+    answers['POST /api/campaigns/1/audience'] = () => Response.json({ error: 'x', code: 'no_answer' }, { status: 502 });
+    await userEvent.click(read);
+    expect(await screen.findByText(/Claude cevap vermedi/)).toBeInTheDocument();
+    expect(screen.queryByText(/hiçbir şey gönderilmedi/)).not.toBeInTheDocument();
+  });
+
+  it('that is refused says why once, and not again about something that the person does later', async () => {
+    answers['POST /api/campaigns/1/review'] = () => {
+      delete answers['GET /api/campaigns/1'];
+      return Response.json({ error: 'x', code: 'nobody' }, { status: 422 });
+    };
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Önizle ve onayla' }));
+    expect(await screen.findByText(/mesaj alabilecek kimse yok/)).toBeInTheDocument();
+    // The campaign could not be loaded, and the reason still stands there once.
+    expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+    expect(screen.getByText(/mesaj alabilecek kimse yok/)).toBeInTheDocument();
+    const load = (next: Partial<Campaign>) => {
+      campaign = { ...campaign, ...next };
+      answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+      return Response.json({});
+    };
+    answers['PUT /api/campaigns/1/segment'] = () => load({ version: 8 });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Kod' })).toHaveValue('BURSA20'));
+    const none: Audience = { ...audience, criteria: [], segment: { scope: 'filtered', rule: null } };
+    answers['PUT /api/campaigns/1/segment'] = () => load({ version: 9, audience: none });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Gönderim' })).not.toBeInTheDocument());
+    expect(screen.queryByText(/mesaj alabilecek kimse yok/)).not.toBeInTheDocument();
+  });
+
   it('that cannot be previewed without a connection leaves no message behind when there is one again', async () => {
     open();
     const button = await screen.findByRole('button', { name: 'Önizle ve onayla' });

@@ -35,6 +35,7 @@ export function ReviewDialog({
   campaign,
   review,
   onAgain,
+  onRefused,
   onClose,
   onApproved,
 }: {
@@ -42,6 +43,8 @@ export function ReviewDialog({
   review: Review;
   /** Opens a new review in the place of this one. */
   onAgain: () => void;
+  /** What the page behind shows can be another campaign by now. */
+  onRefused: (why: ApiError) => void;
   onClose: () => void;
   /** It is approved: by this preview, or already by another one. */
   onApproved: (already: boolean) => void;
@@ -69,6 +72,7 @@ export function ReviewDialog({
     } catch (e) {
       setError(e);
       setBusy(false);
+      if (e instanceof ApiError) onRefused(e);
     }
   };
 

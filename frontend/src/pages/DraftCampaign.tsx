@@ -28,7 +28,13 @@ export function DraftCampaign({
 }) {
   const { reading, asking, read, error, setError } = useReading(campaign, onChange);
   const [busy, setBusy] = useState(false);
+  // Why nothing was sent. The campaign can come back with another brief and
+  // without an audience, and then the part that asked is gone with its message.
+  const [refused, setRefused] = useState<{ why: unknown; campaign: Campaign }>();
   const audience = campaign.audience;
+  // The part of the page that sends. While it is there it says such things itself.
+  const sends = audience !== undefined && !asking && ruled(audience);
+  if (sends && refused && refused.campaign !== campaign) setRefused(undefined);
   // The numbers are those of one version of the rule. With no rule there is nobody to count.
   const reach = useLoaded(
     (signal) =>
@@ -69,7 +75,10 @@ export function DraftCampaign({
           disabled={asking || busy}
           unsaved={below}
           onTyped={onBriefTyped}
-          onRead={() => void read(audience !== undefined)}
+          onRead={() => {
+            setRefused(undefined);
+            void read(audience !== undefined);
+          }}
           onSave={async (brief) => {
             // From the first click on, so that a second one asks for nothing.
             setBusy(true);
@@ -81,11 +90,13 @@ export function DraftCampaign({
             } finally {
               setBusy(false);
             }
+            setRefused(undefined);
             await read(false);
           }}
         />
         {asking && <ReadingProgress />}
         <Failure error={error} onClose={() => setError(undefined)} />
+        <Failure error={sends ? undefined : refused?.why} onClose={() => setRefused(undefined)} />
         {reading && !asking && <WhatCameOut reading={reading} />}
       </Box>
       {audience && !asking && (
@@ -117,9 +128,10 @@ export function DraftCampaign({
                 audience={audience}
                 unsaved={unsaved}
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
+                // The numbers come after the campaign: they are those of its rule.
                 onRefused={(why) => {
-                  void reach.reload();
-                  if (isApproved(why)) void onChange();
+                  setRefused({ why, campaign });
+                  void onChange().then(reach.reload);
                 }}
                 onApproved={onApproved}
               />
