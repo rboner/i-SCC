@@ -370,7 +370,8 @@ it('keeps what is typed when another tab saves a text, and can give it up withou
   expect(box()).toHaveValue('Merhaba {{first_name}}!');
   await userEvent.type(box(), '{Backspace}');
   expect(box()).toHaveValue('Merhaba {{first_name}}');
-  expect(screen.queryByRole('button', { name: 'Metni kaydet' })).not.toBeInTheDocument();
+  // It can take the place of the other one as it is.
+  expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled();
   // What is sent is not what stands here, so the page waits for a decision.
   expect(screen.getByText(/başka bir metni var/)).toBeInTheDocument();
   expect(onTyped).toHaveBeenLastCalledWith('sms', true);
@@ -465,6 +466,36 @@ it.each([
   await userEvent.type(box(), typed);
   again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
   expect(box()).toHaveValue(want);
+  expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled();
+});
+
+it('can put the own text back over the one of another tab', async () => {
+  becomes = 3;
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  await userEvent.type(box(), '{Backspace}');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(stored).toEqual({ body: 'Merhaba {{first_name}}' });
+});
+
+it('lets go of what was given up after a save that could not be loaded', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+  await userEvent.type(box(), '{Backspace}');
+  // What is saved is another text, so this one is not.
+  expect(onTyped).toHaveBeenLastCalledWith('sms', true);
+  await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+  expect(onTyped).toHaveBeenLastCalledWith('sms', false);
+  again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
 });
 
 it('shows the warnings of the present offer next to a text that is held', async () => {

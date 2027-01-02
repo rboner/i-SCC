@@ -33,7 +33,7 @@ export function Conditions({
   catalog: Catalog | undefined;
   /** The channels whose text is typed and not saved. Without the channel it would be gone. */
   typedIn: Channel[];
-  /** The campaign has another rule by now, which takes the place of this one when it is given up. */
+  /** The campaign has another rule by now. This one can take its place as it is, or be given up. */
   outdated: boolean;
   /** Takes the keyboard when it appears: it was on the button of the form before this one. */
   focus: boolean;
@@ -116,7 +116,11 @@ export function Conditions({
         <ChannelChoice channels={channels} onChange={edited(setChannels)} />
         <OfferFields offer={offer} onChange={edited(setOffer)} />
         <Stack direction="row" spacing={1}>
-          <Button type="submit" variant="outlined" disabled={!changed || wrong || losing.length > 0 || busy}>
+          <Button
+            type="submit"
+            variant="outlined"
+            disabled={!(changed || outdated) || wrong || losing.length > 0 || busy}
+          >
             Değişikliği kaydet
           </Button>
           {(changed || outdated) && (

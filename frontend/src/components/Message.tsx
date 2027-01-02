@@ -55,7 +55,6 @@ export function Message({
   if (held && generating) giveUp();
   // Its field has had the keyboard, and comes back without it.
   if (saved && generating) setSaved(undefined);
-  const outdated = held !== undefined;
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
   const shown = held ? ([newest, current].find((t) => t?.version === held.version) ?? held.value) : next;
   const version = shown?.version ?? 0;
@@ -91,25 +90,25 @@ export function Message({
         <MessageWriting draft={draft} channel={channel} />
       ) : (
         <>
-          <MessageTrouble result={result} last={outdated ? shown : last} />
-          {failed && current && !outdated && (
+          <MessageTrouble result={result} last={held ? shown : last} />
+          {failed && current && !held && (
             <Typography variant="body2" sx={{ mb: 1.5 }}>
               Bu metin düzelene kadar bir önceki metin gönderilir, önizlemede de o görünür.
             </Typography>
           )}
-          {outdated && (
+          {held && (
             <Alert severity="info" sx={{ mb: 1.5 }}>
               {next
                 ? 'Kampanyanın bu arada başka bir metni var. Yazdığınız burada duruyor, kaydederseniz onun yerine geçer.'
                 : 'Bu metin başka bir kitle ya da teklif için yazıldı. Yazdığınız burada duruyor.'}
             </Alert>
           )}
-          {current?.stale && !failed && !outdated && (
+          {current?.stale && !failed && !held && (
             <Alert severity="warning" sx={{ mb: 1.5 }}>
               Bu metin başka bir kitle ya da teklif için yazıldı.
             </Alert>
           )}
-          {!shown && !outdated && (
+          {!shown && !held && (
             <Typography color="textSecondary" sx={{ mb: 1.5 }}>
               Henüz metin yok. Yazdırabilir ya da kendiniz yazabilirsiniz.
             </Typography>
@@ -123,8 +122,12 @@ export function Message({
             text={shown ?? EMPTY}
             catalog={catalog}
             onTyped={onEdited}
-            outdated={outdated}
-            onGivenUp={giveUp}
+            // What was changed after a save can look like the text before it, and is none.
+            outdated={held !== undefined || (saved?.changed === true && saved.over === version)}
+            onGivenUp={() => {
+              setSaved(undefined);
+              giveUp();
+            }}
             // What is typed after that was not saved with it.
             onEdit={() => setSaved((s) => s && { ...s, changed: true })}
             onSaved={(as) => {

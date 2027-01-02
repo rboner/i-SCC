@@ -108,13 +108,17 @@ export function Who({
               reach={held ? undefined : reach}
               catalog={catalog}
               typedIn={typedIn}
-              outdated={held !== undefined}
+              // What was changed after a save can look like the rule before it, and is none.
+              outdated={held !== undefined || (saved?.changed === true && saved.over === form.version)}
               focus={saved?.as === form.version && !saved.changed}
               busy={busy}
               onTyped={onTyped}
               // What is changed after that was not saved with it.
               onEdit={() => setSaved((s) => s && { ...s, changed: true })}
-              onGivenUp={giveUp}
+              onGivenUp={() => {
+                setSaved(undefined);
+                giveUp();
+              }}
               onSave={(edit) => {
                 onChange(async () => {
                   const answer = await api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer);

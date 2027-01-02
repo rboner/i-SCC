@@ -423,6 +423,31 @@ describe('the audience', () => {
       expect(screen.getByText(/hemen/)).toBeInTheDocument();
     });
 
+    it('is gone when it was given up, also before the campaign could be loaded after a save', async () => {
+      answers['PUT /api/campaigns/1/segment'] = () => {
+        delete answers['GET /api/campaigns/1'];
+        return Response.json({ version: 8 });
+      };
+      open();
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+      await save();
+      expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled());
+      await userEvent.type(code(), '2');
+      await userEvent.click(within(screen.getByRole('form')).getByRole('button', { name: 'Vazgeç' }));
+      campaign = {
+        ...campaign,
+        version: 8,
+        audience: { ...elsewhere, offer: { ...audience.offer, code: 'BURSA201' } },
+      };
+      answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+      answers['PUT /api/campaigns/1/content/sms'] = () => Response.json({ version: 4 });
+      await userEvent.type(screen.getByRole('textbox', { name: 'SMS metni' }), '!');
+      await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+      await waitFor(() => expect(code()).toHaveValue('BURSA201'));
+      expect(screen.queryByText(/Kaydedilen kural bu arada/)).not.toBeInTheDocument();
+    });
+
     it.each([
       ['a letter more', '2', 'BURSA2012'],
       ['a letter taken back', '{Backspace}', 'BURSA20'],
@@ -437,6 +462,7 @@ describe('the audience', () => {
       expect(await screen.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
       await waitFor(() => expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled());
       await userEvent.type(code(), typed);
+      expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
       campaign = {
         ...campaign,
         version: 8,
@@ -448,6 +474,10 @@ describe('the audience', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
       await waitFor(() => expect(screen.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument());
       expect(code()).toHaveValue(want);
+      expect(screen.getByRole('button', { name: 'Değişikliği kaydet' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Önizle ve onayla' })).toBeDisabled();
+      await userEvent.click(within(screen.getByRole('form')).getByRole('button', { name: 'Vazgeç' }));
+      expect(code()).toHaveValue('BURSA201');
     });
   });
 

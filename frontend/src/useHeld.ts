@@ -13,7 +13,6 @@ export function useHeld<T>(now: { version: number; value: T }, editing: boolean,
   const isSaved = mine !== undefined && !mine.changed && now.version >= mine.as;
   const held = first && first.version !== now.version && !isSaved ? first : undefined;
   if (editing && !first) setFirst(now);
-  // What was changed after a save can look like the version before it, and is none.
-  if (first && !editing && !held && !mine?.changed) setFirst(undefined);
+  if (first && !editing && !held) setFirst(undefined);
   return { held, giveUp: () => setFirst(undefined) };
 }

@@ -32,7 +32,7 @@ export function Editor({
   /** Takes the keyboard when it appears. */
   focus: boolean;
   catalog: Catalog | undefined;
-  /** The campaign has another text by now, which takes the place of this one when it is given up. */
+  /** The campaign has another text by now. This one can take its place as it is, or be given up. */
   outdated: boolean;
   onTyped: (channel: Channel, is: boolean) => void;
   /** A letter was typed or taken back. */
@@ -77,7 +77,7 @@ export function Editor({
         e.preventDefault();
         // Enter sends a form without a button as well, and a text that is
         // saved is one that a person wrote, for the audience as it is now.
-        if (changed && !saving) void save();
+        if ((changed || outdated) && !saving) void save();
       }}
     >
       {channel === 'email' && (
@@ -127,11 +127,9 @@ export function Editor({
             >
               Vazgeç
             </Button>
-            {changed && (
-              <Button type="submit" variant="outlined" size="small" disabled={saving}>
-                Metni kaydet
-              </Button>
-            )}
+            <Button type="submit" variant="outlined" size="small" disabled={saving}>
+              Metni kaydet
+            </Button>
           </Stack>
         )}
       </Stack>
