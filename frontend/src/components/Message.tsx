@@ -60,6 +60,8 @@ export function Message({
   const outdated = held !== undefined && mine !== theirs && !isSaved;
   if (typed && !generating && !held) setHeld({ text: next });
   if (held && (generating || (!typed && !outdated))) setHeld(undefined);
+  // Its field has had the keyboard, and comes back without it.
+  if (saved && generating) setSaved(undefined);
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
   const shown = outdated ? ([newest, current].find((t) => t?.version === mine) ?? held.text) : next;
   const version = shown?.version ?? 0;
@@ -117,7 +119,7 @@ export function Message({
           <Editor
             // Begins again with another version, and keeps what is typed until then.
             key={version}
-            focus={saved !== undefined && saved.over !== version}
+            focus={saved?.as === version}
             campaign={campaign}
             channel={channel}
             text={shown ?? EMPTY}
