@@ -61,7 +61,14 @@ export function NewCampaign() {
             Örnekler:
           </Typography>
           {EXAMPLES.map((x) => (
-            <Chip key={x.name} label={x.name} size="small" variant="outlined" onClick={() => setBrief(x.brief)} />
+            <Chip
+              key={x.name}
+              label={x.name}
+              size="small"
+              variant="outlined"
+              disabled={busy}
+              onClick={() => setBrief(x.brief)}
+            />
           ))}
           <Button type="submit" variant="contained" disabled={busy || brief.trim() === ''} sx={{ ml: 'auto' }}>
             Kitleyi bul
