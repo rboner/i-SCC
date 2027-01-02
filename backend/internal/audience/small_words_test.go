@@ -174,6 +174,14 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"PS5 | kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
 		"PS5 / kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
 		"PS5 • kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5… kodunuz YAZLIK":                     {"PS5", "YAZLIK"},
+		"PS5 👉 kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 * kodunuz YAZLIK":                    {"PS5", "YAZLIK"},
+		"PS5 ❤️ kodunuz YAZLIK":                   {"PS5", "YAZLIK"},
+		"“KIS20” kodunuz iphone15 modellerinde":   {"KIS20"},
+		"KIS20' kodunuz iphone15 modellerinde":    {"KIS20"},
+		"kod: 👉 20YIL":                            {"20YIL"},
+		"KODU 24SAATLIGINE ACTIK":                 nil,
 		"kod: (20YIL)":                            {"20YIL"}, // a bracket leaves the colon where it is
 		"kod: - 20YIL":                            {"20YIL"},
 		// Missed: "PS5" has the form of a code, so the one behind the word is not looked for. A colon helps.

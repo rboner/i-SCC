@@ -306,6 +306,7 @@ func TestAMessageThatIsStaleAtItsClaim(t *testing.T) {
 type bothLooked struct {
 	DB
 	looks atomic.Int32
+	alone atomic.Bool // a look that waited for the second one in vain
 	both  chan struct{}
 }
 
@@ -326,6 +327,7 @@ func (r heldRow) Scan(dest ...any) error {
 	select {
 	case <-r.db.both:
 	case <-time.After(5 * time.Second):
+		r.db.alone.Store(true)
 	}
 	return err
 }
@@ -343,6 +345,9 @@ func TestTheSameMessageTwiceAtTheSameMoment(t *testing.T) {
 	b.until(id, delivery.Sent)
 	if err := w.stop(); err != nil {
 		t.Errorf("the worker ended with %v", err)
+	}
+	if db.alone.Load() {
+		t.Error("the two handlers did not look at the row at the same time, so the test shows nothing")
 	}
 	if n := len(b.provider.got(id)); n != 1 || db.looks.Load() < 2 {
 		t.Errorf("%d calls after %d looks, want one call after two", n, db.looks.Load())

@@ -429,8 +429,10 @@ var (
 )
 
 var (
-	// Words, marks, and the signs that something else begins behind.
-	wordOrMark = regexp.MustCompile(`[\pL\p{Nd}_-]+|[.,:;!?\n]|[(\[–—|/•]`)
+	// Words, marks, and any other sign but a quotation mark or a closing bracket:
+	// behind it something else begins.
+	wordOrMark = regexp.MustCompile(`[\pL\p{Nd}_-]+|[.,:;!?\n]|[^\pL\p{Nd}\pM\p{Cf}\s)\]"'“”„‘’«»_-]`)
+	aWord      = regexp.MustCompile(`[\pL\p{Nd}]`)
 	aMark      = regexp.MustCompile(`^[.,:;!?\n]$`)
 	// Brackets around the word itself, "KIS20 (indirim kodu)", begin nothing new.
 	aboutTheCode = regexp.MustCompile(`[(\[]((?:\pL+ )?(?i:(?:kod|kupon)(?:u[mn](?:uz)?)?(?:u|la|uyla)?))[)\]]`)
@@ -462,7 +464,7 @@ func codes(text string) []string {
 		if strings.HasPrefix(w, "-") {
 			lastIsCode = false
 		}
-		if w = strings.Trim(w, "-_([–—|/•"); w == "" {
+		if w = strings.Trim(w, "-_"); !aWord.MatchString(w) {
 			// "PS5 (kodunuz YAZLIK)" and "PS5 - kodunuz YAZLIK": what follows is not
 			// about the word in front. A colon is not undone by it.
 			lastIsCode = false
@@ -516,7 +518,7 @@ const (
 	anAmount = `tl|try|lira`
 	aShare   = `l[iuü]k` // "20lik" and "20likte", and not "20LIKE"
 	// anEnding is what stands behind a noun: "24saatliğine", "3günden", "smsle".
-	anEnding = `(?:l[iuü][kğ]?|l[ae]r|y?l[ae]|[dt][ae]n?|[dt][iuü]r|n?[iuü]n|y?[aeiuü])*`
+	anEnding = `(?:l[iuü][kğg]?|l[ae]r|y?l[ae]|[dt][ae]n?|[dt][iuü]r|n?[iuü]n|y?[aeiuü])*`
 )
 
 // The words for numbers, and for lengths of time in days.
