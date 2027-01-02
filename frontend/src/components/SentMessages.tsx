@@ -26,7 +26,10 @@ export function SentMessages({ campaign, catalog }: { campaign: Campaign; catalo
                 text={catalog.text}
               />
             ) : (
-              <Typography sx={{ whiteSpace: 'pre-wrap' }}>{campaign.texts[c]?.current?.body}</Typography>
+              <>
+                <Typography sx={{ fontWeight: 600 }}>{campaign.texts[c]?.current?.subject}</Typography>
+                <Typography sx={{ whiteSpace: 'pre-wrap' }}>{campaign.texts[c]?.current?.body}</Typography>
+              </>
             )}
           </Box>
         ))}

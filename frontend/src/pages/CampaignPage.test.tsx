@@ -352,6 +352,13 @@ describe('the audience', () => {
     expect(screen.queryByText(/Önce E-posta metnindeki değişikliği/)).not.toBeInTheDocument();
   });
 
+  it('that nobody can be reached by says so', async () => {
+    const sms = { matched: 12, no_address: 4, no_consent: 8, duplicate: 0, sending: 0 };
+    answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, channels: { sms } });
+    open();
+    expect(await screen.findByText('12 müşteri. Hiçbirine mesaj gidemez.')).toBeInTheDocument();
+  });
+
   it('that the server refuses goes with what is said about it', async () => {
     answers['PUT /api/campaigns/1/segment'] = () => Response.json({ error: 'x', code: 'invalid' }, { status: 422 });
     open();
@@ -958,6 +965,13 @@ describe('the approval', () => {
     expect(within(phrases).queryByRole('button')).not.toBeInTheDocument();
   });
 
+  it('shows the rule, the offer and what has to be seen before it', async () => {
+    const dialog = within(await change());
+    expect(dialog.getByText(/Aşağıdaki koşulların hepsini sağlayan müşteriler/)).toBeInTheDocument();
+    expect(dialog.getByText('Teklif: %20, kod BURSA20')).toBeInTheDocument();
+    expect(dialog.getByText("Brief'in bu parçası kullanılmadı: “acele”")).toBeInTheDocument();
+  });
+
   it('shows how many get a message, and why the others do not', async () => {
     const row = within(await change()).getByRole('row', { name: /^SMS/ });
     const numbers = within(row).getAllByRole('cell');
@@ -1072,6 +1086,21 @@ it('says that something is missing when the catalogue cannot be loaded, and show
   open();
   expect(await screen.findByText('Merhaba {{first_name}}')).toBeInTheDocument();
   expect(await screen.findByText(/Sunucuya ulaşılamıyor\. Bağlantıyı/)).toBeInTheDocument();
+  // It is asked for again, and the text is shown as a customer got it.
+  answers['GET /api/catalog'] = () => Response.json(catalog);
+  expect(await screen.findByText(/^Merhaba Ayşe/, {}, { timeout: 4000 })).toBeInTheDocument();
+  expect(screen.queryByText(/Sunucuya ulaşılamıyor\. Bağlantıyı/)).not.toBeInTheDocument();
+});
+
+it('shows the subject of a sent e-mail without the catalogue too', async () => {
+  campaign.status = 'completed';
+  campaign.audience = { ...audience, channels: ['email'] };
+  const mail: Text = { ...text, channel: 'email', subject: 'Yeni sezon', body: 'Bir e-posta' };
+  campaign.texts = { email: { current: mail, last: null } };
+  delete answers['GET /api/catalog'];
+  open();
+  expect(await screen.findByText('Yeni sezon')).toBeInTheDocument();
+  expect(screen.getByText('Bir e-posta')).toBeInTheDocument();
 });
 
 it('shows who a campaign went to, and the messages of its channels only', async () => {
