@@ -33,11 +33,11 @@ var (
 	little = regexp.MustCompile(`^(?:de[gğ]erli|sevgili|sayin|kiymetli|b[uü]t[uü]n|t[uü]m|bu|ve|veya|ya|da|ama|fakat|ancak|olup|haziran)$`)
 	// "Samsun'daki", "bölgesindeki", "oturan", "indiren", and kinds of people.
 	which = regexp.MustCompile(`..[dt][ae]ki$|[lnpry][ae]n$|^(?:sadik|yeni|eski|aktif|kadin|erkek|gen[cç]|emekli|[oö][gğ]renci|vip)$`)
-	// "Bursa'daki", "Bursalı", "alışveriş yapan", "30 yaş üstü", "30 yaşından büyük".
-	waits = regexp.MustCompile(`(?:[dt][ae]ki|l[iuü]|[ae]n|l[ae]rin|[uü]st[uü]|[uü]zeri|alti|b[uü]y[uü]k|k[uü][cç][uü]k)$`)
-	// "Konya'dakilerden", "küçüklerin": the people are named already, unless the
-	// next word says to whom, "öğrencilere" or "velilerine".
-	ofThem = regexp.MustCompile(`l[ae]r(?:d[ae]n|in)$`)
+	// "Bursa'daki", "Bursalı", "alışveriş yapan", "yapmamış", "30 yaş üstü", "Bursa hariç".
+	waits = regexp.MustCompile(`(?:[dt][ae]ki|l[iuü]|[ae]n|m[iuü][sş]|hari[cç]|l[ae]rin|[uü]st[uü]|[uü]zeri|alti|b[uü]y[uü]k|k[uü][cç][uü]k)$`)
+	// "Konya'dakilerden", "küçüklerin", "Bursa hariç": the people are named already,
+	// unless the next word says to whom, "öğrencilere" or "velilerine".
+	ofThem = regexp.MustCompile(`l[ae]r(?:d[ae]n|in)$|^hari[cç]$`)
 	toThem = regexp.MustCompile(`l[ae]r(?:in)?[ae]$`)
 )
 
