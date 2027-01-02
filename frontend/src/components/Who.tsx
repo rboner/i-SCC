@@ -7,7 +7,7 @@ import { useState } from 'react';
 
 import { api } from '../api';
 import type { Audience, Campaign, Catalog, Channel, Reach } from '../types/api';
-import type { Loaded, Saved } from '../types/page';
+import type { Loaded } from '../types/page';
 import { useHeld } from '../useHeld';
 import { count, messages, ruled } from '../words';
 import { Conditions } from './Conditions';
@@ -40,9 +40,9 @@ export function Who({
   onChange: (what: () => Promise<unknown>) => void;
 }) {
   const version = campaign.version ?? 0;
-  // What was saved here. Its form takes the keyboard, and no later one.
-  const [saved, setSaved] = useState<Saved>();
-  const { held, giveUp } = useHeld({ version, value: audience }, typed, saved);
+  // The version that was saved here. Its form takes the keyboard, and no later one.
+  const [mine, setMine] = useState<number>();
+  const { held, outdated, onEdit, onSaved, giveUp } = useHeld({ version, value: audience }, typed);
   const form = held ?? { version, value: audience };
   const hasRule = ruled(audience);
   const open = audience.criteria.filter((p) => p.open).length;
@@ -108,21 +108,17 @@ export function Who({
               reach={held ? undefined : reach}
               catalog={catalog}
               typedIn={typedIn}
-              // What was changed after a save can look like the rule before it, and is none.
-              outdated={held !== undefined || (saved?.changed === true && saved.over === form.version)}
-              focus={saved?.as === form.version && !saved.changed}
+              outdated={outdated}
+              focus={mine === form.version}
               busy={busy}
               onTyped={onTyped}
-              // What is changed after that was not saved with it.
-              onEdit={() => setSaved((s) => s && { ...s, changed: true })}
-              onGivenUp={() => {
-                setSaved(undefined);
-                giveUp();
-              }}
+              onEdit={onEdit}
+              onGivenUp={giveUp}
               onSave={(edit) => {
                 onChange(async () => {
                   const answer = await api.setSegment(campaign.id, edit.segment, edit.channels, edit.offer);
-                  setSaved({ over: form.version, as: answer.version });
+                  setMine(answer.version);
+                  onSaved(answer.version);
                 });
               }}
             />

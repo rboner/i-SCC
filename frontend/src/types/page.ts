@@ -38,10 +38,14 @@ export interface Piece {
   phrase?: Phrase;
 }
 
-/** What somebody has saved: over which version, and the one it became. */
-export interface Saved {
-  over: number;
-  as: number;
-  /** Something was changed after that, and was not saved with it. */
-  changed?: boolean;
+/** What somebody edits: the version they began with, and what they have saved over it. */
+export interface Edited<T> {
+  version: number;
+  value: T;
+  /** There until the campaign is loaded with it. */
+  saved?: {
+    as: number;
+    /** Something was changed after that, and was not saved with it. */
+    changed: boolean;
+  };
 }

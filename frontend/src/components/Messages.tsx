@@ -89,7 +89,7 @@ export function Messages({
             catalog={catalog}
             onTyped={onTyped}
             onRewrite={() => ask([channel])}
-            onSaved={() => {
+            onChange={() => {
               forget(channel);
               return onChange();
             }}

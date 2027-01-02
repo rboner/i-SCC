@@ -481,6 +481,59 @@ it('can put the own text back over the one of another tab', async () => {
   expect(stored).toEqual({ body: 'Merhaba {{first_name}}' });
 });
 
+it('does not take an empty field for a change after an earlier save', async () => {
+  becomes = 1;
+  const { onChange, again } = show(withText(null));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(written({ version: 1, origin: 'human', body: 'Merhaba' })));
+  await userEvent.type(box(), 'x{Backspace}');
+  // Another brief, and its audience, from the other tab.
+  again({ ...withText(null), version: 5 });
+  expect(box()).toHaveValue('');
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+  await userEvent.type(box(), 'x{Backspace}');
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
+it('forgets a save once the campaign is loaded with it, also when something was typed after it', async () => {
+  becomes = 1;
+  const { onChange, again } = show(withText(null));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), 'Merhaba');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 1, origin: 'human', body: 'Merhaba' })));
+  expect(box()).toHaveValue('Merhaba!');
+  // Another brief, and its audience, from the other tab. There is no text to put this one in the place of.
+  again({ ...withText(null), version: 5 });
+  await userEvent.clear(box());
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
+});
+
+it.each(['Benimki kalsın', '{Escape}'])(
+  'keeps a letter taken back after a save when the text is not written anew: %s',
+  async (answer) => {
+    const { onChange, again } = show(withText(written({})));
+    const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+    await userEvent.type(box(), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Metni kaydet' })).toBeEnabled());
+    await userEvent.type(box(), '{Backspace}');
+    await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+    const mine = await screen.findByRole('button', { name: 'Benimki kalsın' });
+    await (answer === '{Escape}' ? userEvent.keyboard(answer) : userEvent.click(mine));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+    expect(box()).toHaveValue('Merhaba {{first_name}}');
+  },
+);
+
 it('lets go of what was given up after a save that could not be loaded', async () => {
   const { onChange, again } = show(withText(written({})));
   const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
@@ -609,6 +662,24 @@ it('shows the new text after somebody had typed into the old one and had it writ
   again(withText(written({ version: 2, body: 'Yeni metin' })));
   loaded();
   expect(await screen.findByRole('textbox', { name: 'SMS metni' })).toHaveValue('Yeni metin');
+});
+
+it('shows the new text in the place of one that was held', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  again(withText(written({ version: 2, origin: 'human', body: 'Öbür sekmeden' })));
+  expect(box()).toHaveValue('Merhaba {{first_name}}!');
+  await userEvent.click(screen.getByRole('button', { name: 'Yeniden yazdır' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Yenisini yazdır' }));
+  act(() =>
+    send('final', { outcome: 'ready', version: 3, current: true, subject: '', body: 'Yeni metin', problems: [] }),
+  );
+  act(() => end());
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(written({ version: 3, body: 'Yeni metin' })));
+  await waitFor(() => expect(box()).toHaveValue('Yeni metin'));
+  expect(screen.queryByRole('button', { name: 'Vazgeç' })).not.toBeInTheDocument();
 });
 
 it('does not take an older good text for an answer to a call that failed', async () => {

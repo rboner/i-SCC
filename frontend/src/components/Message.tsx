@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { useCallback, useState } from 'react';
 
 import type { Catalog, Channel, Text } from '../types/api';
-import type { Draft, Result, Saved } from '../types/page';
+import type { Draft, Result } from '../types/page';
 import { useHeld } from '../useHeld';
 import { CHANNEL } from '../words';
 import { Editor } from './Editor';
@@ -25,7 +25,7 @@ export function Message({
   catalog,
   onTyped,
   onRewrite,
-  onSaved,
+  onChange,
 }: {
   campaign: number;
   channel: Channel;
@@ -37,11 +37,10 @@ export function Message({
   catalog: Catalog | undefined;
   onTyped: (channel: Channel, is: boolean) => void;
   onRewrite: () => void;
-  onSaved: () => Promise<void>;
+  onChange: () => Promise<void>;
 }) {
-  // The version somebody has saved over, and the one it became. The form begins
-  // again with that one, and the keyboard goes back into it.
-  const [saved, setSaved] = useState<Saved>();
+  // The version that was saved here. Its form takes the keyboard, and no later one.
+  const [mine, setMine] = useState<number>();
   // A text that failed is shown to be corrected, when there is no other one
   // or when it has just been written. One for another audience is over.
   const last = newest?.status === 'failed' && newest.stale ? null : newest;
@@ -51,10 +50,13 @@ export function Message({
 
   const [typed, setTyped] = useState(false);
   const generating = draft !== undefined || (last?.status === 'generating' && !typed);
-  const { held, giveUp } = useHeld({ version: next?.version ?? 0, value: next }, typed && !generating, saved);
-  if (held && generating) giveUp();
+  const { held, outdated, isEdited, onEdit, onSaved, giveUp } = useHeld(
+    { version: next?.version ?? 0, value: next },
+    typed && !generating,
+  );
+  if (isEdited && generating) giveUp();
   // Its field has had the keyboard, and comes back without it.
-  if (saved && generating) setSaved(undefined);
+  if (mine !== undefined && generating) setMine(undefined);
   // As the campaign has it now, where it still names it: its warnings are about the offer of today.
   const shown = held ? ([newest, current].find((t) => t?.version === held.version) ?? held.value) : next;
   const version = shown?.version ?? 0;
@@ -73,15 +75,7 @@ export function Message({
           {!generating && shown && (shown.origin === 'human' ? 'sizin metniniz' : 'model yazdı')}
         </Typography>
         {current && !generating && (
-          <Button
-            size="small"
-            disabled={waits}
-            onClick={() => {
-              setSaved(undefined);
-              onRewrite();
-            }}
-            sx={{ ml: 'auto' }}
-          >
+          <Button size="small" disabled={waits} onClick={onRewrite} sx={{ ml: 'auto' }}>
             Yeniden yazdır
           </Button>
         )}
@@ -116,25 +110,21 @@ export function Message({
           <Editor
             // Begins again with another version, and keeps what is typed until then.
             key={version}
-            focus={saved?.as === version && !saved.changed}
+            focus={mine === version}
             campaign={campaign}
             channel={channel}
             text={shown ?? EMPTY}
             catalog={catalog}
             onTyped={onEdited}
-            // What was changed after a save can look like the text before it, and is none.
-            outdated={held !== undefined || (saved?.changed === true && saved.over === version)}
-            onGivenUp={() => {
-              setSaved(undefined);
-              giveUp();
-            }}
-            // What is typed after that was not saved with it.
-            onEdit={() => setSaved((s) => s && { ...s, changed: true })}
+            outdated={outdated}
+            onGivenUp={giveUp}
+            onEdit={onEdit}
             onSaved={(as) => {
-              setSaved({ over: version, as });
-              return onSaved();
+              setMine(as);
+              onSaved(as);
+              return onChange();
             }}
-            onApproved={onSaved}
+            onApproved={onChange}
           />
         </>
       )}
