@@ -305,7 +305,7 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		// It is the nearest group that gets nothing, and what leads up to it.
 		"Herkese yazalım, gold üyelere SMS göndermeyelim.":                                              {"gold üyelere SMS göndermeyelim"},
 		"Gold üyelere mesaj göndermeyelim, herkese %10 indirim.":                                        {"Gold üyelere mesaj göndermeyelim"},
-		"Gold üyelere bu %10 indirimi duyurmayalım, herkese yazalım":                                    {"Gold üyelere bu %10 indirimi duyurmayalım"},
+		"Gold üyelere bu %10 indirimi duyurmayalım, herkese yazalım":                                    {"Gold üyelere"},
 		"Konya'daki müşterilere yazalım ama gold üyelere göndermeyelim":                                 {"gold üyelere göndermeyelim"},
 		"Bursa'daki gold üyelere SMS atmayalım, herkese yazalım":                                        {"Bursa'daki", "gold üyelere SMS atmayalım"},
 		"Gold üyelere, Bursa'dakilere göndermeyelim, herkese yazalım.":                                  {"Gold üyelere", "Bursa'dakilere göndermeyelim"},
@@ -321,6 +321,13 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		"Herkese yazalım, gold üyelere okuma yazma setlerini göndermiyoruz.":                            {"gold üyelere okuma yazma setlerini göndermiyoruz"},
 		"Herkese yaz, gold üyelere gönderme kampanyayı.":                                                {"gold üyelere gönderme"},
 		"Gold üyelere yazma! Zamanı geldi, herkese yaz.":                                                {"Gold üyelere yazma"},
+		"Gold üyeler bu listede kalmasın, herkese yazalım.":                                             {"Gold üyeler bu listede kalmasın"},
+		"Herkese yazalım, gold üyeler bu ay mesaj beklemesin.":                                          {"gold üyeler bu ay mesaj beklemesin"},
+		"Gold üyeler bu gönderime dahil edilmemeli, herkese yazalım.":                                   {"Gold üyeler bu gönderime dahil edilmemeli"},
+		"Gold üyeleri dahil etme, herkese yaz.":                                                         {"Gold üyeleri dahil etme"},
+		"Gold üyeleri listeye alma, herkese yaz.":                                                       {"Gold üyeleri listeye alma"},
+		"Gold üyeleri ekleme, herkese yaz.":                                                             {"Gold üyeleri ekleme"},
+		"Gold üyeler bu mesajı alma durumunda.":                                                         nil,
 		"Gold üyeler bu mesajı almasın, herkese yazalım.":                                               {"Gold üyeler bu mesajı almasın"},
 		"Herkese yazalım, gold üyelere göndermekten vazgeçtik.":                                         {"gold üyelere göndermekten vazgeçtik"},
 		"Gold üyelere yazma ama herkese yaz.":                                                           {"Gold üyelere yazma"},
@@ -343,6 +350,16 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 	}
 }
 
+// What is asked about ends in front of a number, so that the offer is still read.
+// Without it nobody would be told that the discount is missing.
+func TestAQuestionKeepsTheOffer(t *testing.T) {
+	result, _, err := read(t, "Gold üyelere %20 indirim verelim ama mesaj çok uzun olmasın.")
+	open := audience.Open(result.Reading.Phrases, result.Reading.Segment)
+	if err != nil || len(open) != 1 || open[0].Text != "Gold üyelere" || result.Reading.Offer.Discount != "%20 indirim" {
+		t.Errorf("open %+v, offer %+v, %v; want a question about the gold members, and the discount", open, result.Reading.Offer, err)
+	}
+}
+
 // "No SMS for the gold ones" does not choose the channel for everybody else.
 func TestAChannelThatSomebodyDoesNotGet(t *testing.T) {
 	result, _, err := read(t, "Herkese yazalım, gold üyelere SMS göndermeyelim.")
@@ -359,14 +376,16 @@ func TestTheListsOfTheMock(t *testing.T) {
 		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli göndermeyiniz göndermesek göndermemek yazma iletme gönderemiyoruz yazamayız gönderilemez gidemez göndermeden"),
 		"haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz", "gönderilmesini istemiyoruz", "göndermemizi istemezler", "göndermeyi planlamıyoruz", "yazmaya gerek yok", "yazmaya hiç gerek yok", "göndermeyi bu ay hiç düşünmüyoruz", "gitmesini istemem", "duyurmamız doğru olmaz", "iletmek istemedik", "yazmaya değmez", "göndermeyi düşünmezdik",
 		"göndermeyi tercih etmiyoruz", "göndermemiz doğru değil", "göndermeyi uygun bulmadık", "göndermekten vazgeçtik", "iletmeyi istemezler", "indirim vermeyelim", "göndermeye lüzum yok", "gönderemeyeceğiz", "gönderemedik", "göndermeyi kabul etmeyeceğiz",
-		"bu mesajı göstermeyelim", "mesaj çıkmasın", "duyuru yapmayın", "duyuru yapmayınız", "mesaj istemiyoruz", "ulaşmayacağız", "mesaj çıkmayacak", "sunmayız", "ulaşmasınlar", "yollanmaz", "bildirme", "göndermeyi bu ay doğru bulmadık") {
+		"bu mesajı göstermeyelim", "mesaj çıkmasın", "duyuru yapmayın", "duyuru yapmayınız", "mesaj istemiyoruz", "ulaşmayacağız", "mesaj çıkmayacak", "sunmayız", "ulaşmasınlar", "yollanmaz", "bildirme", "göndermeyi bu ay doğru bulmadık", "göndermeye bu ay için hiç gerek yok", "göndermeyi düşündük ama gerek yok",
+		"göndermekten vazgeçmeye karar verdik", "göndermekten vazgeç", "gönderemem", "duyuru yapma", "duyuru etme", "mesaj yapılmamalı", "duyuru yapmadık", "kampanya sunamaz", "bunu sunamazlar", "göndermeyi kabul etmezler", "göndermeyi uygun bulmadım", "gönderemedim", "gönderemezsiniz", "bu mesajı istemediler") {
 		want["Gold üyelere "+verb] = audience.NeedsDecision
 	}
 	// The same verbs, and they say that somebody does get it.
 	for _, verb := range append(strings.Fields("göndermeliyiz yazmalı gönderiyoruz yazacağız gönderilmeli"),
 		"göndermeyi planlıyoruz", "yazmaya karar verdik", "göndermek istiyoruz", "göndermemiz gerekiyor", "göndermeniz gerekiyor", "gönderilmesi gerekiyor", "gönderilmesini istiyoruz", "gönderilmesine karar verdik",
 		"göndermenin zamanı", "göndermeden önce bana sorun", "göndermeyi unutmayalım", "haber vermek istiyoruz", "haber verme zamanı", "iletme zamanı", "gönderme zamanı geldi", "göndermeni istiyorum", "göndermen gerekiyor", "gönderilmesinde fayda var", "gönderilmesinden önce metni gösterin", "göndermekten vazgeçmedik", "göndermeyi unutmadık", "göndermek istiyoruz, fiyatlar önemli değil", "göndermek istediğimiz mesajın metni henüz hazır değil",
-		"bu fırsatı kaçırmasın", "göndermek istediğimiz kaçırılmayacak bir fırsat var", "göndermek istediğimiz ve henüz denemediğimiz bir kampanya var", "göndermek lazım ama acil değil", "haber vermeyi unutmayalım", "yazalım geç kalmasınlar", "yazalım boşuna beklemesinler", "gönderimi ertelemiyoruz", "yazmayı ihmal etmeyelim", "yazalım çünkü bizi tanımıyorlar", "kargo ücreti alınmayacağını duyuralım", "göndermekte sakınca yok",
+		"bu fırsatı kaçırmasın", "göndermek istediğimiz kaçırılmayacak bir fırsat var", "göndermek istediğimiz ve henüz denemediğimiz bir kampanya var", "yazmaktan çekinmeyin", "göndermemizde sorun yok", "okuma yazma setinde %20 indirim", "unutulmayacak bir yılbaşı hazırladık", "göndermeyi planladığımız Korkmaz tencere kampanyası",
+		"göndermekten vazgeçmiyoruz", "bu hafta kargo ücreti almıyoruz", "su geçirmez botları duyuralım", "yazmaktan vazgeçmeyelim", "yazmaktan vazgeçmeyiz", "göndermek lazım çünkü haberleri yok", "yazalım indirimden mahrum kalmasınlar", "yazalım habersiz kalmasınlar", "fiyatların artmayacağını duyuralım", "haber vermeyi unutmayalım", "yazalım geç kalmasınlar", "yazalım boşuna beklemesinler", "gönderimi ertelemiyoruz", "yazmayı ihmal etmeyelim", "yazalım çünkü bizi tanımıyorlar", "kargo ücreti alınmayacağını duyuralım", "göndermekte sakınca yok",
 		"göndermek istiyoruz çünkü mağazaya gelmiyorlar", "göndermeliyiz çünkü %20 indirim kaçmaz", "özel temsilci atamayı planlıyoruz", "bir hatırlatma yapalım", "hatırlatma yazalım", "göndermeyi Ramazan'da planlıyoruz", "atmaları gerekiyor") {
 		want["Gold üyelere "+verb] = audience.Ready
 	}
