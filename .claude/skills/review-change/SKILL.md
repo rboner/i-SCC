@@ -24,4 +24,4 @@ A reviewer starts with no session history and can only read files. It judges the
 
    Leave out your opinion of the change, where you think it is safe, and anything else from this session.
 4. Show the developer each reply, unchanged.
-5. Follow `docs/triage.md`: the developer decides on each blocking finding. Do not change code for a finding before that.
+5. Follow `docs/triage.md`: verify each blocking finding, decide about it in writing, and fix what is true. The developer looks at the decisions when they merge.
