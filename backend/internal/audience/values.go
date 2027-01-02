@@ -84,9 +84,11 @@ var (
 	// share is what says that "1/2" is a half and not the first of February:
 	// "1/2 fiyatına", "fiyatın 1/3'ünü". "Ücretsiz" and "fiyatlar" say nothing of the kind.
 	share = regexp.MustCompile(`(?i)^(?:['’]s?[iıİuü](?:n\p{L}*)?(?:$|\PL)|[\t\p{Zs}]*(?:(?:f[iıİ]yat|oran|tutar)(?:[iıİa]|\PL|$)|(?:bedel|ücret)[iıİ]|porsiyon|l[iıİ]tre|lt|kg|k[iıİ]lo|kollu))`)
-	// hourInFront is what makes "18.10" an hour: "10 Ocak saat 18.10'a kadar". A "saat"
+	// hourInFront is what makes "18.10" an hour: "10 Ocak saat 18.10'a kadar", and
+	// "10 Ocak Cuma saat 18.10'a kadar". A "saat"
 	// behind any other word can be a watch, "akıllı saat", or a count, "son 24 saat".
-	hourInFront = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}\s\p{Zs}]|20[2-9]\d|gün(?:ü|den)?|yar[ıi]n|akşam[ıi]?|gece|sabah|öğlen|geç)[\t\p{Zs}]*\bsaat[\t\p{Zs}]*$`)
+	hourInFront = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}\s\p{Zs}]|20[2-9]\d|gün(?:ü|den)?|yar[ıi]n|akşam[ıi]?|gece|sabah|öğlen|geç|` +
+		`pazar(?:tes[iıİ])?|cuma(?:rtes[iıİ])?|sal[ıiI]|çarşamba|perşembe)[\t\p{Zs}]*\bsaat[\t\p{Zs}]*$`)
 	// inARow is the rest of "3/6/9/12 taksit".
 	inARow = regexp.MustCompile(`^/\d`)
 	// yearBehind is the year of "10 Ocak 2027", right behind the day.
@@ -512,7 +514,7 @@ func codes(text string) []string {
 const (
 	aCount   = `g[üu]n|hafta|ay|yil|sene|saat|dakika|kez|defa|ki[şs]i|adet`
 	anAmount = `tl|try|lira`
-	aShare   = `l[iuü]k` // "20lik", in front of "indirim"
+	aShare   = `l[iuü]k` // "20lik" and "20likte", and not "20LIKE"
 	// anEnding is what stands behind a noun: "24saatliğine", "3günden", "smsle".
 	anEnding = `(?:l[iuü][kğ]?|l[ae]r|y?l[ae]|[dt][ae]n?|[dt][iuü]r|n?[iuü]n|y?[aeiuü])*`
 )
@@ -525,13 +527,13 @@ var (
 	// What can come right after the word "kod" and is none: a channel, or an
 	// amount or a percentage without a space, "100liralık" and "20lik". Like the
 	// counts below it is looked for in what plain makes of a word.
-	noCode = regexp.MustCompile(`^(?:sms|e-?(?:posta|mail)|\d*(?:` + anAmount + `)(?:s[iuü]n?)?|\d+` + aShare + `)` + anEnding + `$`)
+	noCode = regexp.MustCompile(`^(?:sms|e-?(?:posta|mail)|\d*(?:` + anAmount + `)(?:s[iuü]n?)?|\d+` + aShare + `(?:l[ae]r?|[dt][ae]n?|[dt][iuü]r|$))` + anEnding + `$`)
 	// A length of time or a count, "3GÜN" in "kodu 3GÜN geçerli". Behind a colon,
 	// "kod: 20YIL", it is a code all the same. "20AYRICALIK" only begins like one:
 	// in capitals it is a code, in small letters, as "5yıldızlı", it is none. The
-	// same goes for an amount: "100tlüzeri".
+	// same goes for an amount: "100tlüzeri". "10ayse20" ends in a number and is one.
 	oneCount       = regexp.MustCompile(`^\d+(?:` + aCount + `)` + anEnding + `$`)
-	beginsAsACount = regexp.MustCompile(`^\d+(?:` + aCount + `|` + anAmount + `|` + aShare + `)`)
+	beginsAsACount = regexp.MustCompile(`^\d+(?:` + aCount + `|` + anAmount + `|` + aShare + `)\pL*$`)
 	// "Ki" makes "the last month's" of a month: "geçen ayki", "son 3 aydakilere". What
 	// follows it is an ending of its own, so that "aykırı" is no month.
 	withKi = regexp.MustCompile(`^(.+?)ki(?:(?:ler|n).*)?$`)
