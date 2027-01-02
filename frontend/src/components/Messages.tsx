@@ -9,7 +9,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useCallback, useRef, useState } from 'react';
 
-import type { Campaign, Catalog, Channel } from '../api';
+import type { Campaign, Catalog, Channel } from '../types/api';
 import { useWriting } from '../useWriting';
 import { CHANNEL } from '../words';
 import { Message } from './Message';

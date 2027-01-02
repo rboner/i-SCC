@@ -16,7 +16,8 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, ApiError, type Changed, type Channel, CHANNELS, type Review, type Sample } from '../api';
+import { api, ApiError, CHANNELS } from '../api';
+import type { Changed, Channel, Review, Sample } from '../types/api';
 import { CHANNEL, count, messages, time } from '../words';
 import { Failure } from './Failure';
 import { Phrases } from './Phrases';

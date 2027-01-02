@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Audience, Campaign, Catalog, Reach, Review, Text } from '../api';
+import type { Audience, Campaign, Catalog, Reach, Review, Text } from '../types/api';
 import { CampaignPage } from './CampaignPage';
 
 const catalog: Catalog = {

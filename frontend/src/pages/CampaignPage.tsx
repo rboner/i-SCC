@@ -4,12 +4,13 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, type Campaign, type Catalog, CHANNELS } from '../api';
+import { api, CHANNELS } from '../api';
 import { AnnotatedBrief } from '../components/AnnotatedBrief';
 import { Failure } from '../components/Failure';
 import { Hidden } from '../components/Hidden';
 import { Preview } from '../components/Preview';
 import { Tracking } from '../components/Tracking';
+import type { Campaign, Catalog } from '../types/api';
 import { useLoaded } from '../useLoaded';
 import { CHANNEL } from '../words';
 import { DraftCampaign } from './DraftCampaign';

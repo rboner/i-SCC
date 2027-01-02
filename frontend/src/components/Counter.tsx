@@ -1,6 +1,6 @@
 import Typography from '@mui/material/Typography';
 
-import type { Catalog, Channel } from '../api';
+import type { Catalog, Channel } from '../types/api';
 
 /** How many letters a text has as a customer without a first name gets it. */
 export function letters(channel: Channel, subject: string, body: string, text: Catalog['text']): number {

@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import type { Campaign, Catalog, Text } from '../api';
+import type { Campaign, Catalog, Text } from '../types/api';
 import { Messages } from './Messages';
 
 const catalog: Catalog = {

@@ -5,7 +5,8 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 
-import { api, type Channel, type ChannelProgress, CHANNELS, type Progress, type State } from '../api';
+import { api, CHANNELS } from '../api';
+import type { Channel, ChannelProgress, Progress, State } from '../types/api';
 import { CHANNEL, count, STATE, time } from '../words';
 
 const EVERY = 1000;

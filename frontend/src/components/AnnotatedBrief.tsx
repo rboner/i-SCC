@@ -1,13 +1,9 @@
 import Box from '@mui/material/Box';
 
-import type { Phrase } from '../api';
-import { PENS, penOf } from '../theme';
+import { penOf, PENS } from '../theme';
+import type { Phrase } from '../types/api';
+import type { Piece } from '../types/page';
 import { ROLE } from '../words';
-
-export interface Piece {
-  text: string;
-  phrase?: Phrase;
-}
 
 /**
  * A text in the form in which the server looks for a phrase in a brief: every

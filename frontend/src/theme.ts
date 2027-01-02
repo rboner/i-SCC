@@ -1,6 +1,6 @@
 import { createTheme } from '@mui/material/styles';
 
-import type { Phrase, Role } from './api';
+import type { Phrase, Role } from './types/api';
 
 // A brief is marked with felt pens, one for each thing a phrase can be about.
 // That is the one place with colour; everything around it is ink on paper.

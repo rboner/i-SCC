@@ -5,8 +5,9 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, type Audience, type Campaign, type Catalog, CHANNELS, type Reach } from '../api';
-import type { Loaded } from '../useLoaded';
+import { api, CHANNELS } from '../api';
+import type { Audience, Campaign, Catalog, Reach } from '../types/api';
+import type { Loaded } from '../types/page';
 import { CHANNEL, count, messages, ruled } from '../words';
 import { Conditions } from './Conditions';
 import { Failure } from './Failure';

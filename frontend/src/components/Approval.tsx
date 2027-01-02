@@ -6,7 +6,8 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import { api, type Audience, type Campaign, type Review } from '../api';
+import { api } from '../api';
+import type { Audience, Campaign, Review } from '../types/api';
 import { CHANNEL, UNSAVED } from '../words';
 import { Failure } from './Failure';
 import { ReviewDialog } from './ReviewDialog';

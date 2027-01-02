@@ -9,23 +9,10 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 
-import {
-  type Audience,
-  type Catalog,
-  type Channel,
-  CHANNELS,
-  type Condition,
-  type Offer,
-  type Reach,
-  type Segment,
-} from '../api';
+import { CHANNELS } from '../api';
+import type { Audience, Catalog, Condition, Reach } from '../types/api';
+import type { Edit } from '../types/page';
 import { CHANNEL, count } from '../words';
-
-export interface Edit {
-  segment: Segment;
-  channels: Channel[];
-  offer: Offer;
-}
 
 /**
  * The rule, its channels and the offer, to be corrected by hand. What can be

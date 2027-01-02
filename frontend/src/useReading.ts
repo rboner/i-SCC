@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-import { type Campaign, readBrief, type Reading, readingOf } from './api';
+import { readBrief, readingOf } from './api';
+import type { Campaign, Reading } from './types/api';
 
 /**
  * The reading of a brief: what came out of the last one, whether one is under

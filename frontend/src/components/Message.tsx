@@ -6,8 +6,8 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 
-import type { Catalog, Channel, Text } from '../api';
-import type { Draft, Result } from '../useWriting';
+import type { Catalog, Channel, Text } from '../types/api';
+import type { Draft, Result } from '../types/page';
 import { CHANNEL } from '../words';
 import { Editor } from './Editor';
 import { Failure } from './Failure';

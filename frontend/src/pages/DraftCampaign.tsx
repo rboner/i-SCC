@@ -3,13 +3,14 @@ import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
 import { useCallback, useState } from 'react';
 
-import { api, type Campaign, type Catalog, type Channel, CHANNELS } from '../api';
+import { api, CHANNELS } from '../api';
 import { Approval } from '../components/Approval';
 import { Brief } from '../components/Brief';
 import { Failure } from '../components/Failure';
 import { Messages } from '../components/Messages';
 import { WhatCameOut } from '../components/WhatCameOut';
 import { Who } from '../components/Who';
+import type { Campaign, Catalog, Channel } from '../types/api';
 import { useLoaded } from '../useLoaded';
 import { useReading } from '../useReading';
 import { ruled } from '../words';

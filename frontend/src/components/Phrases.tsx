@@ -2,8 +2,8 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 
-import type { Audience, Phrase } from '../api';
 import { penOf } from '../theme';
+import type { Audience, Phrase } from '../types/api';
 import { ROLE } from '../words';
 
 /**
