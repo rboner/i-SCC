@@ -118,51 +118,50 @@ export function DraftCampaign({
         {reading && !asking && <WhatCameOut reading={reading} isOther={isOther} />}
       </Box>
       {audience && !asking && (
-        <>
-          <Who
+        <Who
+          campaign={campaign}
+          audience={audience}
+          reach={{ ...reach, value: counted }}
+          catalog={catalog}
+          busy={busy}
+          typed={typed.rule === true}
+          typedIn={typedIn}
+          onTyped={onRuleTyped}
+          onGivenUp={() => setError(undefined)}
+          onChange={(what) => void change(what)}
+        />
+      )}
+      {/* What is typed into a text stays also when there is no rule any more. */}
+      {(sends || typedIn.length > 0) && (
+        // Another brief takes the texts with it, and what is typed into them by then.
+        <Box component="section" aria-label="Mesajlar" inert={saving === 'brief'}>
+          <Messages
             campaign={campaign}
-            audience={audience}
-            reach={{ ...reach, value: counted }}
-            catalog={catalog}
-            busy={busy}
-            typed={typed.rule === true}
+            channels={sends ? audience.channels : []}
+            waits={audience?.criteria.some((p) => p.open) === true}
             typedIn={typedIn}
-            onTyped={onRuleTyped}
-            onGivenUp={() => setError(undefined)}
-            onChange={(what) => void change(what)}
+            catalog={catalog}
+            onTyped={onTyped}
+            onChange={onChange}
           />
-          {ruled(audience) && (
-            <>
-              {/* Another brief takes the texts with it, and what is typed into them by then. */}
-              <Box component="section" aria-label="Mesajlar" inert={saving === 'brief'}>
-                <Messages
-                  campaign={campaign}
-                  channels={audience.channels}
-                  waits={audience.criteria.some((p) => p.open)}
-                  typedIn={typedIn}
-                  catalog={catalog}
-                  onTyped={onTyped}
-                  onChange={onChange}
-                />
-              </Box>
-              <Approval
-                campaign={campaign}
-                audience={audience}
-                unsaved={unsaved}
-                everybody={audience.segment.scope === 'everyone' || counted?.everyone === true}
-                reach={counted}
-                // The numbers come after the campaign: they are those of its rule.
-                onRefused={async (why) => {
-                  setRefused({ why, campaign });
-                  await onChange();
-                  void reach.reload();
-                }}
-                onApproved={onApproved}
-                onElsewhere={onElsewhere}
-              />
-            </>
-          )}
-        </>
+        </Box>
+      )}
+      {sends && (
+        <Approval
+          campaign={campaign}
+          audience={audience}
+          unsaved={unsaved}
+          everybody={audience.segment.scope === 'everyone' || counted?.everyone === true}
+          reach={counted}
+          // The numbers come after the campaign: they are those of its rule.
+          onRefused={async (why) => {
+            setRefused({ why, campaign });
+            await onChange();
+            void reach.reload();
+          }}
+          onApproved={onApproved}
+          onElsewhere={onElsewhere}
+        />
       )}
     </>
   );
