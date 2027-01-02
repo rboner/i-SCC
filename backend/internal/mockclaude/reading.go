@@ -150,9 +150,15 @@ func (r *reading) turnedAround() {
 	named := slices.ContainsFunc(r.all, func(f found) bool { return len(f.conditions) > 0 })
 	for _, n := range r.places(noWords) {
 		for i, f := range r.all {
+			behind := f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from])
 			switch {
-			case len(f.conditions) == 0 && (!f.everyone || named):
-			case f.to <= n.from && onlyPeople.MatchString(r.brief[f.to:n.from]):
+			case len(f.conditions) == 0 && !f.everyone:
+			case f.everyone && named:
+				// "Bütün müşteriler değil, gold üyelere": it does not say who gets it.
+				if behind {
+					r.all[i].everyone, r.all[i].role = false, "other"
+				}
+			case behind:
 				r.ask(i, "Mock bu olumsuz ifadeyi okuyamıyor.")
 				r.all[i].to = n.to
 			case n.to <= f.from && label.MatchString(r.brief[n.to:f.from]):

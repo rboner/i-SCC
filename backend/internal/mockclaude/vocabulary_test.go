@@ -400,6 +400,12 @@ func TestWhatStandsBesideTheAudience(t *testing.T) {
 		"Gold üyelere ve Samsun'dakilere %10 indirim": "Samsun'dakilere",
 		"Bursa'daki özel müşterilere %10 indirim.":    "özel müşterilere",
 		"Herkese yazalım, çalışanlarımız hariç.":      "çalışanlarımız hariç",
+		// "From among them", and "of them", when the next word says to whom.
+		"Konya'dakilerden öğrencilere %10 indirim.":                               "öğrencilere",
+		"Son 30 günde alışveriş yapanlardan kadınlara %10 indirim.":               "kadınlara",
+		"18 yaşından küçüklerin velilerine %10 indirim.":                          "velilerine",
+		"Bursa'dakilerin annelerine %10 indirim.":                                 "annelerine",
+		"Son 60 günde alışveriş yapan müşterilere, son 7 gün hariç, %10 indirim.": "son 7 gün hariç",
 		// These look like a time, or stand behind one.
 		"Bu hafta Samsun hariç herkese kargo bedava.":                               "Samsun hariç",
 		"Bu ay çalışanlarımız hariç bütün müşterilere %20 indirim.":                 "çalışanlarımız hariç",
@@ -518,6 +524,17 @@ func TestWhatMayStandBesideTheAudience(t *testing.T) {
 		"Gold üyelere kargo bedava, pazar günleri hariç.",
 		"Gold üyelere kargo bedava, resmi tatiller hariç.",
 		"Gold üyelere kargo bedava, 31 Aralık hariç.",
+		"Bursa'dakilerin dikkatine, %10 indirim.",
+		// Nouns that end like a "do not", and "atlamak".
+		"Gold üyeler bu fırsatı atlamasın, %10 indirim.",
+		"Gold üyeleri atlamayalım, %10 indirim.",
+		"Gold üyelere seviye atlama fırsatı, %10 indirim.",
+		"Gold üyelere okuma yazma setlerinde %20 indirim.",
+		"Gold üyelere konsere gitme fırsatı verelim.",
+		"Gold üyelere yorum yazma kampanyası, %10 indirim.",
+		// Everybody is not who gets it here, so the comma makes no list.
+		"Bu kez bütün müşteriler değil, gold üyelere, Kayseri'dekiler hariç, %10 indirim.",
+		"Bu kez bütün müşteriler değil, gold üyeler, Kayseri'dekiler hariç, %10 indirim.",
 		"Gold üyelere kargo bedava, hafta içi hariç.",
 		"Gold üyelere kargo bedava, haftasonu hariç.",
 		"Gold üyelere kargo bedava, pazarları hariç.",

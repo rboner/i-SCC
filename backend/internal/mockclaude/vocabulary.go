@@ -108,8 +108,8 @@ var (
 	// People by what they do or did: "podcast dinleyenlere", and "podcast
 	// dinleyen" in front of a group that is known.
 	doingWords     = turkish(lately + `(?:[\p{L}'’]+ ){1,3}(?:\p{L}+(?:yan|yen|mış|miş|muş|müş)|olan|kullanan|seven|alan|eden)(?:l[ae]r\p{L}*)?`)
-	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                                // "Samsun'dakilere"
-	exceptWords    = turkish(`(?:hafta içi|\p{L}+(?:['’]\p{L}+)?) (?:haricinde|hariç|dışında)`) // "çalışanlarımız hariç"
+	fromThereWords = turkish(`\p{L}+['’][dt][ae]kil[ae]r\p{L}*`)                                               // "Samsun'dakilere"
+	exceptWords    = turkish(`(?:son \d+ \p{L}+|hafta içi|\p{L}+(?:['’]\p{L}+)?) (?:haricinde|hariç|dışında)`) // "çalışanlarımız hariç"
 	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
 	// "Göndermeyelim", "yollamayın", "gitmesin", and what can stand between it and
 	// the people: anything in the same part of a sentence.
@@ -220,9 +220,10 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 // excluded is how a list of names says that it means everybody else.
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
-// unsent is a verb that says that somebody gets nothing: "göndermeyelim", "gönderme",
-// and the passive "gönderilmesin".
-const unsent = `(?:gönder|yolla|yaz|at|git|ilet|duyur|bildir|haber ver)(?:(?:i|ı|u|ü)?[ln])?m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)?`
+// unsent is a verb that says that somebody gets nothing: "göndermeyelim", and the
+// passive "gönderilmesin". "Gönderme" is the only one without an ending: "yazma"
+// and "gitme" are nouns as well.
+const unsent = `(?:(?:gönder|yolla|yaz|at|git|ilet|duyur|bildir|haber ver)(?:(?:i|ı|u|ü)?[ln])?m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)|gönderme)`
 
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)

@@ -116,6 +116,29 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"KIS20 ve kodunuz yaz20":                              {"KIS20", "yaz20"},
 		"kuponumuz kupon20 ile":                               {"kupon20"},
 		"şu kodla: YAZLIK":                                    {"YAZLIK"},
+		// A count, a channel, an amount or a percentage with an ending, also in capitals.
+		"KODU 24SAATLİĞİNE AÇTIK":             nil,
+		"KODU 3KEZLİĞİNE KULLANIN":            nil,
+		"KODU 3GÜNDÜR GEÇERLİ":                nil,
+		"KODU 5KİŞİYLE PAYLAŞIN":              nil,
+		"KODU 24SAATİN SONUNA KADAR KULLANIN": nil,
+		"KODU 3GÜNLERDE KULLANIN":             nil,
+		"kodu E-POSTAYLA gönderelim":          nil,
+		"KODU EPOSTADAN GÖNDERELİM":           nil,
+		"KODU SMSLE GÖNDERELİM":               nil,
+		"KODU 100LİRALIK ALIŞVERİŞTE":         {"100 TL"},
+		"KODU 100TLYE KADAR":                  {"100 TL"},
+		"KUPON %20LİK İNDİRİM":                {"%20"},
+		"kod 20AYDIN":                         {"20AYDIN"},
+		"kod 20GÜNDEM":                        {"20GÜNDEM"},
+		"kod EMAIL20":                         {"EMAIL20"},
+		// The colon is the one behind "kod", and a new line leaves it where it is.
+		"Kod:\n20YIL":                   {"20YIL"},
+		"Kodla indirim: 24SAAT geçerli": nil,
+		"İndirim kodla: 20YIL":          {"20YIL"},
+		// Missed: "PS5" has the form of a code, so the one behind the word is not looked for. A colon helps.
+		"PS5 kodu yaz20":  {"PS5"},
+		"PS5 kodu: yaz20": {"PS5", "yaz20"},
 	} {
 		if got := offers(text); !slices.Equal(got, want) {
 			t.Errorf("%q: %q, want %q", text, got, want)

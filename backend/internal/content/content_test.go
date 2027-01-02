@@ -274,6 +274,13 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"₺1.500 indirim", audience.Offer{Discount: "1500 TL"}, nil},
 		{"500 ₺ 10.01'e kadar", audience.Offer{Discount: "500 TL", Ends: "10 Ocak"}, nil},
 		{"Son gün 31.12 ₺500 indirim", audience.Offer{Discount: "500 TL indirim", Ends: "31 Aralık"}, nil},
+		// A time of day, and the sign belongs to the number behind it.
+		{"Son gün 10 Ocak 18.30 ₺500 indirim", audience.Offer{Discount: "500 TL indirim", Ends: "10 Ocak 18:30"}, nil},
+		{"Son gün 10 Ocak saat 18.30 ₺500 indirim", audience.Offer{Discount: "500 TL indirim", Ends: "10 Ocak 18:00"}, []string{OfferLeft + " 18:00"}},
+		{"18.90₺ 3 taksit", audience.Offer{Discount: "18,90 TL"}, nil},
+		{"19.90 ₺ 29.90 ₺ 3 taksit", audience.Offer{Discount: "19,90 TL ve 29,90 TL"}, nil},
+		{"1.299.10 ₺ 3 taksit", audience.Offer{Discount: "1.299,10 TL"}, nil},
+		{"1.299.10 ₺ 149.05 ₺ 3 taksit", audience.Offer{Discount: "1.299,10 TL ve 149,05 TL"}, nil},
 		{"99.90₺", audience.Offer{Discount: "90 TL"}, []string{NotOffered + " 99.9 TL", OfferLeft + " 90 TL"}},
 		{"Son gün 20 Ocak.", until, []string{NotOffered + " 20 Ocak", OfferLeft + " 10 Ocak"}},
 		{"Stoklarla sınırlı.", until, []string{OfferLeft + " 10 Ocak"}},
