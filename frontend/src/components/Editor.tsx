@@ -19,7 +19,9 @@ export function Editor({
   text,
   focus,
   catalog,
+  outdated,
   onTyped,
+  onGivenUp,
   onSaved,
 }: {
   campaign: number;
@@ -28,7 +30,11 @@ export function Editor({
   /** Takes the keyboard when it appears. */
   focus: boolean;
   catalog: Catalog | undefined;
+  /** The campaign has another text by now, which takes the place of this one when it is given up. */
+  outdated: boolean;
   onTyped: (channel: Channel, is: boolean) => void;
+  /** What was typed is thrown away. */
+  onGivenUp: () => void;
   /** Loads the new version, and is over when it is here. */
   onSaved: () => Promise<void>;
 }) {
@@ -38,9 +44,9 @@ export function Editor({
   const [error, setError] = useState<unknown>();
   const changed = subject !== text.subject || body !== text.body;
   useEffect(() => {
-    onTyped(channel, changed);
+    onTyped(channel, changed || outdated);
     return () => onTyped(channel, false);
-  }, [onTyped, channel, changed]);
+  }, [onTyped, channel, changed, outdated]);
 
   const save = async () => {
     setSaving(true);
@@ -97,7 +103,7 @@ export function Editor({
             {text.parts} SMS olarak ücretlenir
           </Typography>
         )}
-        {changed && (
+        {(changed || outdated) && (
           <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
             <Button
               size="small"
@@ -105,13 +111,16 @@ export function Editor({
               onClick={() => {
                 setSubject(text.subject);
                 setBody(text.body);
+                onGivenUp();
               }}
             >
               Vazgeç
             </Button>
-            <Button type="submit" variant="outlined" size="small" disabled={saving}>
-              Metni kaydet
-            </Button>
+            {changed && (
+              <Button type="submit" variant="outlined" size="small" disabled={saving}>
+                Metni kaydet
+              </Button>
+            )}
           </Stack>
         )}
       </Stack>
