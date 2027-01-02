@@ -133,10 +133,11 @@ export function DraftCampaign({
                 unsaved={unsaved}
                 everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
                 reach={reach.value}
-                onRefused={() => void reach.reload()}
-                onChanged={(why) => {
+                // The numbers come after the campaign: they are those of its rule.
+                onRefused={async (why) => {
                   setRefused({ why, campaign });
-                  return onChange();
+                  await onChange();
+                  void reach.reload();
                 }}
                 onApproved={onApproved}
                 onElsewhere={onElsewhere}
