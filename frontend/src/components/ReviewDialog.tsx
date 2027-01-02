@@ -35,7 +35,7 @@ export function ReviewDialog({
   campaign,
   review,
   onAgain,
-  onEdited,
+  onRefused,
   onClose,
   onApproved,
   onElsewhere,
@@ -44,8 +44,8 @@ export function ReviewDialog({
   review: Review;
   /** Opens a new review in the place of this one. */
   onAgain: () => void;
-  /** What the page behind shows has been saved over, so nothing was sent. */
-  onEdited: (why: unknown) => void;
+  /** What the page behind shows can be another campaign by now. */
+  onRefused: (why: ApiError) => void;
   onClose: () => void;
   onApproved: () => void;
   /** Somebody has approved the campaign from another preview. */
@@ -81,7 +81,7 @@ export function ReviewDialog({
       setError(e);
       setBusy(false);
       if (e instanceof ApiError && e.code === 'approved_other') onElsewhere();
-      if (e instanceof ApiError && e.changed?.edited) onEdited(e);
+      else if (e instanceof ApiError) onRefused(e);
     }
   };
 
