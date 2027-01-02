@@ -54,11 +54,15 @@ it('lists the campaigns, and says when it is not Claude who answers', async () =
   expect(screen.getByText(/Deneme modu/)).toBeInTheDocument();
 });
 
-it('says why there is no list', async () => {
+it('says why there is no list, until there is one', async () => {
+  const list = answers['GET /api/campaigns'];
   delete answers['GET /api/campaigns'];
   at('/');
   const all = within(screen.getByRole('region', { name: 'Bütün kampanyalar' }));
   expect(await all.findByText(/Sunucuya ulaşılamıyor/)).toBeInTheDocument();
+  if (list) answers['GET /api/campaigns'] = list;
+  expect(await all.findByRole('link', { name: "Konya'dakilere" }, { timeout: 4000 })).toBeInTheDocument();
+  expect(all.queryByText(/Sunucuya ulaşılamıyor/)).not.toBeInTheDocument();
 });
 
 it('says that there is no campaign yet, and that a long list is only the newest', async () => {
