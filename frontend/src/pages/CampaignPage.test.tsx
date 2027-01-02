@@ -1033,6 +1033,42 @@ describe('the approval', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Kampanya 1' })).toBeInTheDocument();
   });
 
+  it('whose answer is lost is found out', async () => {
+    answers['POST /api/campaigns/1/approve'] = () => {
+      campaign = { ...campaign, status: 'sending' };
+      throw new TypeError('lost');
+    };
+    const dialog = await change();
+    await userEvent.click(within(dialog).getByRole('checkbox'));
+    await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
+    expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
+    expect(screen.queryByText(/Siz onaylamadan hiçbir şey gönderilmez/)).not.toBeInTheDocument();
+  });
+
+  it('is not left while another preview is on its way, which would open by itself', async () => {
+    answers['POST /api/campaigns/1/approve'] = () =>
+      Response.json({ error: 'x', code: 'review_over' }, { status: 409 });
+    const box = await change();
+    const dialog = within(box);
+    await userEvent.click(dialog.getByRole('checkbox'));
+    await userEvent.click(dialog.getByRole('button', { name: '9 SMS gönder' }));
+    const again = await dialog.findByRole('button', { name: 'Yeniden önizle' });
+    let answer: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((done) => (answer = done));
+    const others = fetch;
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
+      path.endsWith('/review') ? slow : others(path, init),
+    );
+    await userEvent.click(again);
+    expect(again).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Vazgeç' })).toBeDisabled();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box).toBeInTheDocument();
+    answer(Response.json({ ...review, id: 6 }, { status: 201 }));
+    expect(await screen.findByRole('button', { name: '9 SMS gönder' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Vazgeç' })).toBeEnabled();
+  });
+
   it('is not left while it is on its way, says why it failed, and can be left then', async () => {
     let answer: (response: Response) => void = () => undefined;
     const slow = new Promise<Response>((done) => (answer = done));

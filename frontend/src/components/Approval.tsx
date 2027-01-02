@@ -27,7 +27,7 @@ export function Approval({
   /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
   everybody: boolean;
   /** The customers can be others than when they were counted, and the campaign another one than it was. */
-  onRefused: (why: ApiError) => void;
+  onRefused: (why: unknown) => void;
   onApproved: (already: boolean) => void;
 }) {
   const [review, setReview] = useState<Review>();
@@ -98,6 +98,7 @@ export function Approval({
           key={review.id}
           campaign={campaign.id}
           review={review}
+          loading={busy}
           onAgain={() => void open()}
           onRefused={onRefused}
           onClose={() => setReview(undefined)}
