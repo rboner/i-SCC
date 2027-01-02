@@ -136,6 +136,25 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"Kod:\n20YIL":                   {"20YIL"},
 		"Kodla indirim: 24SAAT geçerli": nil,
 		"İndirim kodla: 20YIL":          {"20YIL"},
+		// An amount with any word behind it is no code, as a count is none.
+		"kuponun 100lirası bizden":      {"100 TL"},
+		"KUPONUN 100LİRASI BİZDEN":      {"100 TL"},
+		"kuponu 100tlüzeri alışverişte": {"100 TL"},
+		"kodu 20likpaketlerde geçerli":  nil,
+		"kod: 100tlindirim":             {"100 TL", "100tlindirim"}, // the colon says that it is the code
+		"kodunuz: 100lirası bizden":     {"100 TL"},
+		"kod 20AYSU":                    {"20AYSU"},
+		"(KIS20) koduyla TÜM ürünlerde": {"KIS20"},
+		"PS5 (kodunuz YAZLIK)":          {"PS5", "YAZLIK"},
+		"PS5 [kodunuz YAZLIK]":          {"PS5", "YAZLIK"},
+		"PS5 – kodunuz yaz20":           {"PS5", "yaz20"},
+		"PS5 — kodunuz YAZLIK":          {"PS5", "YAZLIK"},
+		"PS5 - kodunuz YAZLIK":          {"PS5", "YAZLIK"},
+		"PS5 | kodunuz YAZLIK":          {"PS5", "YAZLIK"},
+		"PS5 / kodunuz YAZLIK":          {"PS5", "YAZLIK"},
+		"PS5 • kodunuz YAZLIK":          {"PS5", "YAZLIK"},
+		"kod: (20YIL)":                  {"20YIL"}, // a bracket leaves the colon where it is
+		"kod: - 20YIL":                  {"20YIL"},
 		// Missed: "PS5" has the form of a code, so the one behind the word is not looked for. A colon helps.
 		"PS5 kodu yaz20":  {"PS5"},
 		"PS5 kodu: yaz20": {"PS5", "yaz20"},
