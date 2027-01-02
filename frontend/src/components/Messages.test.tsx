@@ -422,6 +422,19 @@ it('does not show the text of another tab that comes while the own one is on its
   expect(box()).toHaveValue('Merhaba {{first_name}}!');
 });
 
+it('leaves the keyboard where it is when another tab writes over a text that was saved here', async () => {
+  const { onChange, again } = show(withText(written({})));
+  const box = () => screen.getByRole('textbox', { name: 'SMS metni' });
+  await userEvent.type(box(), '!');
+  await userEvent.click(screen.getByRole('button', { name: 'Metni kaydet' }));
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  again(withText(written({ version: 2, origin: 'human', body: 'Merhaba {{first_name}}!' })));
+  expect(box()).toHaveFocus();
+  again(withText(written({ version: 3, origin: 'human', body: 'Öbür sekmeden' })));
+  expect(box()).toHaveValue('Öbür sekmeden');
+  expect(box()).not.toHaveFocus();
+});
+
 it('keeps what is typed after a save when the campaign could not be loaded', async () => {
   const { onChange, again } = show(withText(written({})));
   const box = () => screen.getByRole('textbox', { name: 'SMS metni' });

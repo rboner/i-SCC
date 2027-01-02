@@ -115,7 +115,7 @@ export function Message({
           <Editor
             // Begins again with another version, and keeps what is typed until then.
             key={version}
-            focus={saved !== undefined && saved.over !== version}
+            focus={saved?.as === version}
             campaign={campaign}
             channel={channel}
             text={shown ?? EMPTY}

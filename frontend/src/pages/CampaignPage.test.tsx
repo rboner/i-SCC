@@ -318,7 +318,7 @@ describe('the audience', () => {
         version: 8,
         audience: { ...audience, criteria: [], offer: { ...audience.offer, code: 'YAZ' } },
       };
-      return Response.json({});
+      return Response.json({ version: 8 });
     };
     open();
     const code = await screen.findByRole('textbox', { name: 'Kod' });
@@ -600,6 +600,30 @@ describe('the approval', () => {
     expect(await screen.findByRole('checkbox', { name: /Kitle bütün müşteriler/ })).not.toBeChecked();
     // Why nothing was opened stays, next to the button.
     expect(screen.getByText(/Bunu istediğinizi işaretleyin/)).toBeInTheDocument();
+  });
+
+  it('that is refused leaves the keyboard where it is, also after the rule was saved here', async () => {
+    answers['PUT /api/campaigns/1/segment'] = () => {
+      campaign = { ...campaign, version: 8 };
+      return Response.json({ version: 8 });
+    };
+    open();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Kod' }), '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Değişikliği kaydet' }));
+    const form = () => screen.getByRole('form', { name: 'Kural, kanallar ve teklif' });
+    await waitFor(() => expect(form()).toHaveFocus());
+    const button = screen.getByRole('button', { name: 'Önizle ve onayla' });
+    await waitFor(() => expect(button).toBeEnabled());
+    answers['POST /api/campaigns/1/review'] = () => {
+      answers['GET /api/campaigns/1/reach'] = () => Response.json({ ...reach, matched: 400, everyone: true });
+      const all: Audience = { ...audience, criteria: [], rule: 'Bütün müşteriler.', segment: { scope: 'everyone' } };
+      campaign = { ...campaign, version: 9, rule: all.rule, audience: all };
+      return Response.json({ error: 'x', code: 'everyone' }, { status: 422 });
+    };
+    await userEvent.click(button);
+    // The numbers of version 9 are asked for when its form is there.
+    expect(await screen.findByText('400 müşteri. 9 SMS gidebilir.')).toBeInTheDocument();
+    expect(form()).not.toHaveFocus();
   });
 
   it('that is refused because somebody edited shows what there is now behind the dialog', async () => {
