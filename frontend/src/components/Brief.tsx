@@ -1,13 +1,12 @@
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 
 import type { Campaign } from '../types/api';
 import { UNSAVED } from '../words';
 import { AnnotatedBrief } from './AnnotatedBrief';
-import { Failure } from './Failure';
+import { BriefForm } from './BriefForm';
 import { Hidden } from './Hidden';
 
 /** The brief, to be read again or to be written anew. */
@@ -62,42 +61,21 @@ export function Brief({
     );
   }
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
+    <BriefForm
+      brief={editing}
+      changed={changed}
+      disabled={disabled}
+      unsaved={unsaved}
+      error={error}
+      onChange={setEditing}
+      onSave={() => {
         setError(undefined);
         onSave(editing).then(
           () => setEditing(undefined),
           (e: unknown) => setError(e),
         );
       }}
-    >
-      <TextField
-        label="Brief"
-        value={editing}
-        onChange={(e) => setEditing(e.target.value)}
-        multiline
-        minRows={2}
-        fullWidth
-        autoFocus
-        sx={{ bgcolor: 'background.paper' }}
-        helperText="Başka bir brief, kitleyi ve metinleri baştan başlatır."
-        slotProps={{ input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } } }}
-      />
-      <Failure error={error} />
-      <Stack direction="row" spacing={1} sx={{ mt: 1.5, alignItems: 'center' }}>
-        <Button type="submit" variant="contained" disabled={disabled || unsaved || editing.trim() === '' || !changed}>
-          Kitleyi bul
-        </Button>
-        <Button disabled={disabled} onClick={() => setEditing(undefined)}>
-          Vazgeç
-        </Button>
-        {unsaved && (
-          <Typography variant="body2" color="textSecondary">
-            {UNSAVED}
-          </Typography>
-        )}
-      </Stack>
-    </form>
+      onCancel={() => setEditing(undefined)}
+    />
   );
 }

@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { cut } from '../cut';
 import type { Phrase } from '../types/api';
-import { AnnotatedBrief, cut } from './AnnotatedBrief';
+import { AnnotatedBrief } from './AnnotatedBrief';
 
 const phrase = (source_phrase: string, rest: Partial<Phrase> = {}): Phrase => ({
   source_phrase,
