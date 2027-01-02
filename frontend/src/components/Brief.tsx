@@ -78,7 +78,10 @@ export function Brief({
           (e: unknown) => setError(e),
         );
       }}
-      onCancel={() => setEditing(undefined)}
+      onCancel={() => {
+        setEditing(undefined);
+        setError(undefined);
+      }}
     />
   );
 }
