@@ -112,6 +112,9 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+      # So that `docker compose up api` has somebody who reads the briefs.
+      llm-mock:
+        condition: service_started
     healthcheck:
       # The image has no shell and no curl, so the binary asks itself: the
       # database has the schema of this build, and the broker has the queues.
