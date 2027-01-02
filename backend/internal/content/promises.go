@@ -135,7 +135,8 @@ func inWords(text string) string {
 
 // withoutTheCode returns a text without the code of the offer. A code can be a
 // word of a promise, "KARGO BEDAVA! Kod: BEDAVA": where the text says of one of
-// them that it is the code, the others are words.
+// them that it is the code, the others are words. Where it says so of none,
+// "KARGO BEDAVA! BEDAVA ile alın", one of them is.
 func withoutTheCode(text, code string) string {
 	if code == "" {
 		return text
@@ -143,7 +144,7 @@ func withoutTheCode(text, code string) string {
 	if called := calledACode(code); called.MatchString(text) {
 		return called.ReplaceAllString(text, ",")
 	}
-	return strings.ReplaceAll(text, code, ",")
+	return strings.Replace(text, code, ",", 1)
 }
 
 // calledACode finds the code of an offer where the words around it say that it is
