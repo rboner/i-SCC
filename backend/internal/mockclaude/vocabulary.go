@@ -113,10 +113,11 @@ var (
 	noWords        = turkish(`hariç\p{L}*|dışında\p{L}*|değil\p{L}*|\p{L}+m[ae]y[ae]n\p{L}*`)
 	// "Göndermeyelim", "yollamayın", "gitmesin", and what can stand between it and
 	// the people: anything in the same part of a sentence.
-	unsentWords = turkish(unsent)
-	samePart    = turkish(`^(?:[^,.;:!?\n]|\d[.,]\d)*$`)
-	onlyPeople  = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
-	label       = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
+	unsentWords  = turkish(unsent)
+	samePart     = turkish(`^(?:[^,.;:!?\n]|\d[.,]\d)*$`)
+	sameSentence = turkish(`^(?:[^.;:!?]|\d\.\d)*$`)                                 // also behind a comma
+	onlyPeople   = turkish(`^ (?:(?:ol|kişi|müşteri|üye|kullanıcı|dahil)\p{L}* )*$`) // between a phrase and its "no"
+	label        = regexp.MustCompile(`^\s*:\s*$`)                                   // "Hariç: gold üyeler"
 	// What joins a phrase with the one behind it, and how a phrase ends that says to
 	// whom: "müşterilere", "30 yaş üstüne". Any other one right in front of a group
 	// says more about that: "Bursa'daki", "30 yaş altı", "alışveriş yapan".
@@ -220,10 +221,13 @@ func Slowly(reply func(Request) Reply, pause time.Duration) func(Request) Reply 
 // excluded is how a list of names says that it means everybody else.
 const excluded = `(?: hariç\p{L}*| dışında\p{L}*)`
 
-// unsent is a verb that says that somebody gets nothing: "göndermeyelim", and the
-// passive "gönderilmesin". "Gönderme" is the only one without an ending: "yazma"
-// and "gitme" are nouns as well.
-const unsent = `(?:(?:gönder|yolla|yaz|at|git|ilet|duyur|bildir|haber ver)(?:(?:i|ı|u|ü)?[ln])?m[ae](?:y[ae]l(?:ı|i)m|s(?:ı|i)n|y(?:ı|i)n)|gönderme)`
+// unsent is a verb that says that somebody gets nothing: "göndermeyelim",
+// "göndermiyoruz", "göndermeyeceğiz", "göndermek istemiyoruz", and the passive
+// "gönderilmesin". "Gönderme" is the only one without an ending: "yazma" and
+// "gitme" are nouns as well, and so is "göndermeyi".
+const unsent = `(?:(?:gönder|yolla|yaz|at|git|ilet|duyur|bildir|haber ver)(?:(?:i|ı|u|ü)?[ln])?(?:` +
+	`m[ae](?:y(?:[ae]l(?:ı|i)m|(?:ı|i)(?:n|z)|[ae]c[ae](?:k|ğ)\p{L}*)|s(?:ı|i)n(?:l[ae]r)?|z|m[ae]\p{L}*)|` +
+	`m(?:ı|i|u|ü)yor\p{L}*|m[ae]k istem(?:i|ey)\p{L}*)|gönderme)`
 
 var (
 	excludes            = turkish(`(?: olmayan\p{L}*` + who + `|` + excluded + `)$`)

@@ -308,6 +308,10 @@ func TestWhatAnExceptionIsAbout(t *testing.T) {
 		"Gold üyelere bu %10 indirimi duyurmayalım, herkese yazalım":                                    {"Gold üyelere bu %10 indirimi duyurmayalım"},
 		"Konya'daki müşterilere yazalım ama gold üyelere göndermeyelim":                                 {"gold üyelere göndermeyelim"},
 		"Bursa'daki gold üyelere SMS atmayalım, herkese yazalım":                                        {"Bursa'daki", "gold üyelere SMS atmayalım"},
+		"Gold üyelere, Bursa'dakilere göndermeyelim, herkese yazalım.":                                  {"Gold üyelere", "Bursa'dakilere göndermeyelim"},
+		"Gold üyelere, Bursa'dakilere göndermiyoruz, diğer herkese yazalım.":                            {"Gold üyelere", "Bursa'dakilere göndermiyoruz"},
+		"Gold üyeler, Kayseri'dekiler hariç, herkese %10 indirim.":                                      {"Gold üyeler"},
+		"Gold üyeler, Kayseri'dekiler hariç. Kampanyayı herkese açık bir dille anlatalım.":              nil,
 		"Gold üyelere yazalım. Hafta sonu göndermeyelim.":                                               nil,
 		"Gold üyelere yazalım, gece SMS atmayalım.":                                                     nil,
 		"Son 30 günde siteye giren Bursa'daki 30 yaş altı gold üyeler hariç herkese kargo bedava olsun": {"Son 30 günde siteye giren", "Bursa'daki", "30 yaş altı"},
@@ -335,8 +339,13 @@ func TestAChannelThatSomebodyDoesNotGet(t *testing.T) {
 // who gets nothing is a question, and a time an offer leaves out is none.
 func TestTheListsOfTheMock(t *testing.T) {
 	want := map[string]audience.Outcome{}
-	for _, verb := range append(strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın gönderilmesin yollanmasın iletilmesin duyurulmasın atılmasın yazılmasın bildirmeyelim gönderme"), "haber vermeyelim", "haber verilmesin") {
+	for _, verb := range append(strings.Fields("göndermeyelim yollamayalım yazmayalım atmayalım gitmesin iletmeyelim duyurmayın gönderilmesin yollanmasın iletilmesin duyurulmasın atılmasın yazılmasın bildirmeyelim gönderme "+
+		"göndermiyoruz yazmıyoruz gitmiyor duyurulmuyor gönderilmeyecek göndermeyeceğiz atmayacağız göndermeyiz gönderilmez gitmesinler göndermemeliyiz gönderilmemeli"), "haber vermeyelim", "haber verilmesin", "göndermek istemiyoruz", "yazmak istemeyiz") {
 		want["Gold üyelere "+verb] = audience.NeedsDecision
+	}
+	// The same verbs, and they say that somebody does get it.
+	for _, verb := range []string{"göndermeyi planlıyoruz", "yazmaya karar verdik", "göndermek istiyoruz", "SMS göndermemiz gerekiyor", "gönderiyoruz", "yazacağız"} {
+		want["Gold üyelere "+verb] = audience.Ready
 	}
 	for _, time := range strings.Split("pazar,pazartesi,salı,çarşamba,perşembe,cuma,cumartesi,cumartesileri,ocak,şubat,mart,nisan,mayıs,haziran,temmuz,ağustos,eylül,ekim,kasım,aralık,"+
 		"hafta sonu,ay sonları,haftaiçi,doğum günü,iş saatleri,yaz ayları,anneler haftası,cuma akşamı,yılbaşı gecesi,resmi tatil,bayramlar,kampanya tarihleri,yılbaşı,bugün,yarın", ",") {

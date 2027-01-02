@@ -1384,3 +1384,15 @@ Several of the reviews said that no test held something, a part at a time. So ev
 - Three patterns of the mock that closed findings of #37 and #40 took more than they should, so that "Konya'dakilerden öğrencilere" went to all of Konya. Two reviewers found it before the push.
 - The packet for the reviewer of #37 named a change that this pull request does not have, and the reviewer spent its first finding on it.
 - The merge of #39 into #40 (`633ac8d`) holds the fixes for the reviewers of #40 as well. They should have been a commit of their own.
+
+### 2027-01-02 What the AI reviews of #29 to #40 found after the push
+
+Six of the eleven had nothing. The other five had seven blocking findings and three advisory ones about the code, all right. Each is fixed in its own pull request, and the log of #30, #33 and #37 has theirs. In #40:
+
+- **A verb that says that nobody sends has more forms**: "göndermiyoruz", "göndermeyeceğiz", "gönderilmez", "gönderilmemeli", "göndermek istemiyoruz". They were read as the opposite, so the gold members got what they should not. "Göndermeyi planlıyoruz" and "yazmaya karar verdik" look alike and say that somebody does send, so this is a list of forms and not every word with "-me". Alternative: to ask about every verb with "-me", which would stop ordinary briefs.
+- **"Gold üyelere, Bursa'dakilere göndermeyelim, herkese yazalım"** is about both groups. "Herkese" counted only right behind the group. It counts anywhere in the same sentence now, also behind a "hariç".
+- **"20 % 10.01'e kadar"** was read as 10%, and the day was gone. Of two numbers around a sign the one in front has it when the one behind is a day, also "20 % 10 Ocak'a kadar". The review had seen the day and not the 10%.
+
+"Samsun dışında herkese", which #37 lets pass, is asked about since an earlier commit of #40.
+
+**Agent mistake.** The agent told the developer that the full checks of ten branches were running. They were not: it had given a new script the name of an older one that the new one calls, and so had overwritten it. Nothing ran for any branch, and the script ended with 0. It was seen because the results were read and not the exit code, and nothing was pushed on it: the script that pushes wants a result for each branch.

@@ -207,6 +207,18 @@ func TestCompare(t *testing.T) {
 	}
 }
 
+// What is taken out of a text leaves everything else at its place.
+func TestANumberIsTakenOutInPlace(t *testing.T) {
+	for text, want := range map[string]string{
+		"20 % 10 Ocak'a kadar": "#    10 Ocak'a kadar",
+		"10 Ocak % 20 indirim": "10 Ocak #    indirim",
+	} {
+		if got := audience.WithoutAmounts(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
 // The last day, an offer without a number, and a number to call.
 func TestCompareWhatHasNoValue(t *testing.T) {
 	until, free, sunday := audience.Offer{Ends: "10 Ocak"}, audience.Offer{Discount: "ücretsiz kargo"}, audience.Offer{Ends: "pazar günü"}
@@ -265,6 +277,12 @@ func TestCompareWhatHasNoValue(t *testing.T) {
 		{"12.5 % indirim, 7.5 %", audience.Offer{Discount: "%12,5 indirim ve %7,5"}, nil},
 		{"Sepette %12.5", audience.Offer{Discount: "%12,5"}, nil},
 		{"20% 10.01'e kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"20 % 10.01'e kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"20 % 10 Ocak'a kadar", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"Son gün 10.01 % 20 indirim", audience.Offer{Discount: "%20", Ends: "10 Ocak"}, nil},
+		{"Sepette % 12.5", audience.Offer{Discount: "%12,5"}, nil},
+		{"% 12.5 indirim", audience.Offer{Discount: "%12,5"}, nil},
+		{"Son gün 10.01 %12.5 indirim", audience.Offer{Discount: "%12,5", Ends: "10 Ocak"}, nil},
 		{"Bilgi 0212.345.67.89 %20 indirim", audience.Offer{Discount: "%20 indirim"}, []string{PhoneInIt + " 0212.345.67.89"}},
 		{"99.90 ₺ 3 taksit", audience.Offer{Discount: "99,90 TL"}, nil},
 		{"99.90₺ 3 taksit, 1.500.50 ₺ 5 taksit", audience.Offer{Discount: "99,90 TL ve 1.500,50 TL"}, nil},

@@ -186,10 +186,10 @@ func (r *reading) turnedAround() {
 			continue
 		}
 		// A comma lists groups only when everybody else is named: "Gold üyeler,
-		// Kayseri'dekiler hariç" are the gold ones, and with "herkese" right behind
-		// it or anywhere in front they are left out.
+		// Kayseri'dekiler hariç" are the gold ones, and with "herkese" behind it in
+		// the same sentence, or anywhere in front, they are left out.
 		others := slices.ContainsFunc(r.all, func(f found) bool {
-			return f.everyone && (f.to <= last.from || last.to <= f.from && strings.TrimSpace(r.brief[last.to:f.from]) == "")
+			return f.everyone && (f.to <= last.from || last.to <= f.from && sameSentence.MatchString(r.brief[last.to:f.from]))
 		})
 		r.leftOut(last, others, func(f, next found) (found, found) { return f, next })
 	}

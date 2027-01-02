@@ -43,7 +43,10 @@ var (
 		regexp.MustCompile(`((?:^|[^\d.])(?:3[2-9]|[4-9]\d|\d{3,}|\d{1,3}(?:\.\d{3})+))\.(\d{1,2} ?₺)`),
 		regexp.MustCompile(`(₺\d+(?:\.\d{3})*)\.(\d{1,2}(?:\D|$))`),
 	}
-	anyMark = regexp.MustCompile(`[^\pL\pN\s'’]`)
+	// "20 % 10.01'e kadar" and "20 % 10 Ocak'a kadar": of two numbers the sign
+	// belongs to the one in front when the one behind is a day.
+	behindIsADay = regexp.MustCompile(`(?i)(\d) % (\d{1,2}(?:\.(?:0[1-9]|1[0-2])(?:\D|$)| (?:` + strings.Join(months, "|") + `)))`)
+	anyMark      = regexp.MustCompile(`[^\pL\pN\s'’]`)
 )
 
 // tidy brings a text to the form the expressions above are written for: one
@@ -55,6 +58,7 @@ func tidy(text string) string { return string(spell(text).letters) }
 // take calls found for every place of the forms in a text and returns the
 // text with a # at each of those places. Nothing else moves.
 func take(text string, forms []*regexp.Regexp, found func(at int, whole, decimals string)) string {
+	text = behindIsADay.ReplaceAllString(text, "$1%  $2")
 	for _, p := range pointed {
 		text = p.ReplaceAllString(text, "$1,$2")
 	}
