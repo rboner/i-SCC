@@ -111,6 +111,7 @@ export function DraftCampaign({
             catalog={catalog}
             busy={busy}
             typed={typed.rule === true}
+            typedIn={CHANNELS.filter((c) => typed[c])}
             onTyped={onRuleTyped}
             onChange={(what) => void change(what)}
           />

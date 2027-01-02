@@ -50,7 +50,11 @@ export function NewCampaign() {
           minRows={3}
           fullWidth
           sx={{ bgcolor: 'background.paper' }}
-          slotProps={{ input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } } }}
+          slotProps={{
+            input: { sx: { fontSize: '1.25rem', lineHeight: 1.6 } },
+            // What is typed after the click is not in the campaign.
+            htmlInput: { readOnly: busy },
+          }}
         />
         <Stack direction="row" sx={{ mt: 1.5, flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
           <Typography variant="body2" color="textSecondary">
