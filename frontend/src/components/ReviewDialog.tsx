@@ -34,6 +34,7 @@ const PHONE = {
 export function ReviewDialog({
   campaign,
   review,
+  loading,
   onAgain,
   onRefused,
   onClose,
@@ -41,10 +42,12 @@ export function ReviewDialog({
 }: {
   campaign: number;
   review: Review;
+  /** Another one is on its way, and takes the place of this one unless this is closed. */
+  loading: boolean;
   /** Opens a new review in the place of this one. */
   onAgain: () => void;
-  /** What the page behind shows can be another campaign by now. */
-  onRefused: (why: ApiError) => void;
+  /** What the page behind shows can be another campaign by now, and one that was approved when only the answer was lost. */
+  onRefused: (why: unknown) => void;
   onClose: () => void;
   /** It is approved: by this preview, or already by another one. */
   onApproved: (already: boolean) => void;
@@ -72,7 +75,7 @@ export function ReviewDialog({
     } catch (e) {
       setError(e);
       setBusy(false);
-      if (e instanceof ApiError) onRefused(e);
+      onRefused(e);
     }
   };
 
@@ -136,7 +139,7 @@ export function ReviewDialog({
           Vazgeç
         </Button>
         {changed || over ? (
-          <Button variant="contained" onClick={onAgain}>
+          <Button variant="contained" disabled={loading} onClick={onAgain}>
             Yeniden önizle
           </Button>
         ) : (

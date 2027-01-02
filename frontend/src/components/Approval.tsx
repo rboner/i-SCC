@@ -4,7 +4,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { api, ApiError } from '../api';
 import type { Audience, Campaign, Review } from '../types/api';
@@ -27,7 +27,7 @@ export function Approval({
   /** The audience is every customer: by its scope, or because the rule leaves nobody out. */
   everybody: boolean;
   /** The customers can be others than when they were counted, and the campaign another one than it was. */
-  onRefused: (why: ApiError) => void;
+  onRefused: (why: unknown) => void;
   onApproved: (already: boolean) => void;
 }) {
   const [review, setReview] = useState<Review>();
@@ -46,18 +46,30 @@ export function Approval({
         ? UNSAVED
         : undefined;
 
+  // The newest question for a preview. Whoever closes the dialog waits for none.
+  const question = useRef(0);
   const open = async () => {
+    const mine = ++question.current;
+    const isLate = () => mine !== question.current;
     setBusy(true);
     setError(undefined);
     try {
-      setReview(await api.review(campaign.id, everybody && everyone));
+      const next = await api.review(campaign.id, everybody && everyone);
+      if (isLate()) return;
+      setReview(next);
     } catch (e) {
+      if (isLate()) return;
       setReview(undefined);
       setError(e);
       // Without an answer there is nothing new to load.
       if (e instanceof ApiError) onRefused(e);
     }
     setBusy(false);
+  };
+  const close = () => {
+    question.current++;
+    setBusy(false);
+    setReview(undefined);
   };
 
   return (
@@ -98,9 +110,10 @@ export function Approval({
           key={review.id}
           campaign={campaign.id}
           review={review}
+          loading={busy}
           onAgain={() => void open()}
           onRefused={onRefused}
-          onClose={() => setReview(undefined)}
+          onClose={close}
           onApproved={onApproved}
         />
       )}
