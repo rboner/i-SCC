@@ -71,7 +71,7 @@ export function ChannelTracking({
             Saniyede {of.per_second.toLocaleString('tr-TR', { maximumFractionDigits: 1 })} mesaj
           </Typography>
         )}
-        {waits > 0 && (
+        {done < of.planned && waits > 0 && (
           <Typography variant="body2">
             Sağlayıcı ara verilmesini istedi, {count(waits)} saniye sonra sürecek.
           </Typography>
