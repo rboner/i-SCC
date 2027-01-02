@@ -1,5 +1,5 @@
 import Box from '@mui/material/Box';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { api, CHANNELS, mayHaveChanged } from '../api';
 import { Approval } from '../components/Approval';
@@ -46,6 +46,12 @@ export function DraftCampaign({
         : Promise.resolve(undefined),
     `${campaign.id}/${campaign.version ?? 0}`,
   );
+  // Another tab has saved another rule since the campaign was loaded, and these are its numbers.
+  const isAhead = reach.value !== undefined && reach.value.version !== campaign.version;
+  useEffect(() => {
+    if (isAhead) void onChange();
+  }, [isAhead, onChange]);
+  const counted = isAhead ? undefined : reach.value;
 
   // What is changed on the page and not saved. A new reading would throw it
   // away, and an approval would send something else than what is seen here.
@@ -107,7 +113,7 @@ export function DraftCampaign({
           <Who
             campaign={campaign}
             audience={audience}
-            reach={reach}
+            reach={{ ...reach, value: counted }}
             catalog={catalog}
             busy={busy}
             typed={typed.rule === true}
@@ -132,8 +138,8 @@ export function DraftCampaign({
                 campaign={campaign}
                 audience={audience}
                 unsaved={unsaved}
-                everybody={audience.segment.scope === 'everyone' || reach.value?.everyone === true}
-                reach={reach.value}
+                everybody={audience.segment.scope === 'everyone' || counted?.everyone === true}
+                reach={counted}
                 // The numbers come after the campaign: they are those of its rule.
                 onRefused={async (why) => {
                   setRefused({ why, campaign });

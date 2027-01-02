@@ -42,6 +42,10 @@ func TestAReviewAndItsApproval(t *testing.T) {
 	if conditions, _ := reach["conditions"].(map[string]any); reach["matched"] != float64(2) || reach["customers"] != customers || len(conditions) != 1 {
 		t.Errorf("the reach: %v", reach)
 	}
+	// The page sees by it whether the numbers are those of the rule that it shows.
+	if now := b.expect("the campaign", "GET", "/api/campaigns/1", "", http.StatusOK); reach["version"] == nil || reach["version"] != now["version"] {
+		t.Errorf("the reach is of version %v, and the campaign has %v", reach["version"], now["version"])
+	}
 	r := b.expect("the review", "POST", "/api/campaigns/1/review", `{}`, http.StatusCreated)
 	list, _ := r["to_accept"].([]any)
 	channels, _ := r["channels"].(map[string]any)

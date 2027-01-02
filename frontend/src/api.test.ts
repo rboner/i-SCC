@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { api, ApiError, generate, splitEvents } from './api';
+import { api, ApiError, generate, mayHaveChanged, readBrief, splitEvents } from './api';
 import type { WritingEvent } from './types/api';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 const delta = 'event: delta\ndata: {"field":"body","text":"Merhaba"}\n\n';
 const final =
@@ -52,6 +55,39 @@ describe('generate', () => {
     await expect(generate(1, 'sms', () => undefined, new AbortController().signal)).rejects.toMatchObject({
       code: 'cut_off',
     });
+  });
+});
+
+describe('a call that is never answered', () => {
+  const silent = () =>
+    vi.stubGlobal('fetch', (_: string, { signal }: { signal: AbortSignal }) => {
+      return new Promise<Response>((_, fail) => signal.addEventListener('abort', () => fail(new Error('given up'))));
+    });
+
+  it.each([
+    ['one that reads', 15, () => api.read(1)],
+    ['one that changes something', 60, () => api.approve(1, 2, true)],
+    ['the reading of a brief', 300, () => readBrief(1, true)],
+    ['the writing of a text', 300, () => generate(1, 'sms', () => undefined, new AbortController().signal)],
+  ])('is given up in the end: %s', async (_, seconds, call) => {
+    vi.useFakeTimers();
+    silent();
+    let end: unknown;
+    void call().catch((e: unknown) => (end = e));
+    await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+    expect(end).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(end).toBeInstanceOf(Error);
+    // Nobody knows what the server did with it.
+    expect(mayHaveChanged(end)).toBe(true);
+  });
+
+  it('is given up at once by who asked', async () => {
+    silent();
+    const stop = new AbortController();
+    const end = api.read(1, stop.signal).catch((e: unknown) => e);
+    stop.abort();
+    expect(await end).toBeInstanceOf(Error);
   });
 });
 
