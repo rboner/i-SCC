@@ -113,6 +113,7 @@ export function DraftCampaign({
             typed={typed.rule === true}
             typedIn={CHANNELS.filter((c) => typed[c])}
             onTyped={onRuleTyped}
+            onGivenUp={() => setError(undefined)}
             onChange={(what) => void change(what)}
           />
           {ruled(audience) && (
