@@ -49,6 +49,8 @@ it('asks every second, and stops when the campaign has ended', async () => {
   await pass(0);
   expect(screen.getByRole('progressbar', { name: 'SMS gönderimi' })).toHaveAttribute('aria-valuenow', '4');
   expect(screen.queryByRole('progressbar', { name: 'E-posta gönderimi' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'SMS' })).toBeInTheDocument();
+  expect(screen.getByText('4 / 10')).toBeInTheDocument();
   expect(screen.getByText('Saniyede 1,5 mesaj')).toBeInTheDocument();
   expect(onEnd).not.toHaveBeenCalled();
   await pass(1000);
@@ -97,6 +99,7 @@ it('keeps the numbers when the connection is lost, says of when they are, and go
   render(<Tracking id={1} ended={false} focus={false} onEnd={() => Promise.resolve()} />);
   await pass(1000);
   expect(screen.getByRole('alert')).toHaveTextContent(/Sunucuya ulaşılamıyor.*saatinden/);
+  expect(screen.getByRole('alert')).toHaveTextContent('Gönderim bu sayfaya bağlı değil, sürüyor olabilir.');
   expect(screen.getByText('4 gönderildi')).toBeInTheDocument();
   await pass(1000);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
