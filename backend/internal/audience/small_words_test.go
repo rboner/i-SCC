@@ -136,6 +136,12 @@ func TestACodeInSmallLetters(t *testing.T) {
 		"Kodla indirim: 24SAAT geçerli": nil,
 		"İndirim kodla: 20YIL":          {"20YIL"},
 		// An amount with any word behind it is no code, as a count is none.
+		"Kod: 20LIKE":                             {"20LIKE"}, // "20lik" and an ending would be "20liğe"
+		"Kod 20LUKE":                              {"20LUKE"},
+		"KUPON 20LİKTE GEÇERLİ":                   nil,
+		"kod: 20LİK":                              nil,
+		"kuponu 20likte geçerli":                  nil,
+		"kodu 10ayse20 olarak duyuralım":          {"10ayse20"}, // begins like "10 ay", and ends in a number
 		"kuponun 100lirası bizden":                {"100 TL"},
 		"KUPONUN 100LİRASI BİZDEN":                {"100 TL"},
 		"KUPONUN 100LİRASINI BİZ ÖDÜYORUZ":        {"100 TL"},
