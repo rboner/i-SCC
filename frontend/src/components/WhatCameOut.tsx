@@ -3,7 +3,7 @@ import Alert from '@mui/material/Alert';
 import type { Reading } from '../types/api';
 
 /** What to do when a reading gave no audience that can be used as it is. */
-export function WhatCameOut({ reading }: { reading: Reading }) {
+export function WhatCameOut({ reading, isOther }: { reading: Reading; isOther: boolean }) {
   // The others failed, and say so themselves.
   if (!reading.current && ['ready', 'needs_decision', 'no_audience'].includes(reading.outcome)) {
     return (
@@ -12,6 +12,8 @@ export function WhatCameOut({ reading }: { reading: Reading }) {
       </Alert>
     );
   }
+  // It was of another brief, and says nothing about this one.
+  if (isOther) return null;
   const said = {
     ready: undefined,
     needs_decision: undefined,
