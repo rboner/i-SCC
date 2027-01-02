@@ -1359,3 +1359,24 @@ Every push starts a review of every pull request above it, so eight more came in
 - A command that was meant to stop one leftover test of its own would have stopped every Go container on the machine, those of another session too. The permission check refused it. Another one did not match the program it was written for and said nothing, so an outdated run went on beside new tests for a quarter of an hour. A run is stopped by its own number since then, and its containers by the name of their network.
 - The agent told the developer that #28 had no open finding. It had answered five of them on 31 December with "closed in #30" and "in #33", and #28 would have gone into `main` without any. The session that wrote the plan saw it. An answer that names another pull request leaves the finding open in its own.
 - A commit was made while `make check` ran, and the scan of the commit hook took enough of the machine that RabbitMQ needed more than 300 ms once for a confirmation. `TestTheRelayEndsWhenTheBrokerNoLongerAnswers` failed. Alone, the same commit passed. Nothing runs beside a check.
+
+### 2027-01-02 The page of #28, until a review had nothing against what it does
+
+The developer read #28 and asked for another order of its files. Each push after that brought an AI review of the whole page, twelve in a row, and the findings became narrower: two tabs, an answer that is lost, a server that is silent. They were fixed one by one at first. Where the third of a kind came, the cause was looked for instead, and these rules came of it:
+
+- **What is typed stays until it is saved or given up**, whatever the campaign becomes: another version, a channel that is taken out, no rule, another brief. `useHeld` has the rule.
+- **Nobody knows what became of a call without an answer.** The campaign is loaded again after it, also after an approval.
+- **Every load is tried again and every call is given up in the end**, in the two places that they all go through. The price is a question a second from every open page while the server is away.
+- **An answer says what it is about.** The numbers of an audience name its version, and a reading names the brief that was read. The page had guessed both.
+- **The last finding went into #29.** #28 was ready, and the state takes two tabs, a reading without a result and a text that is not saved. The comment in #28 stays open for it.
+
+Three of the reviews said that no test held something, a part at a time. So every handler, condition and shown value of the components was taken out once, 246 in all, and 43 failed no test. Each has one now. This was done once by a script that is not in the repository. What it did not look into, sentences in lists and tables, came back in two more reviews.
+
+**The port of RabbitMQ's management UI can be chosen** with `RABBITMQ_UI_PORT`, as the one of the API can with `API_PORT`. Whoever had something on 15672 got an error from `docker compose up`. The name belongs into `.env.example`, which the agent's settings do not let it edit.
+
+**Agent mistakes.**
+
+- Several fixes for the page made a fault of their own beside the one they closed: the first rule for typed text lost the first letter, a lock kept somebody in a dialog for as long as the server was silent, and the reason of a refused decision went away with the brief. The reviewer that read each change before its push found most of them. One reached GitHub (`c60d6a3`), and the next AI review found it there.
+- Three patterns of the mock that closed findings of #37 and #40 took more than they should, so that "Konya'dakilerden öğrencilere" went to all of Konya. Two reviewers found it before the push.
+- The packet for the reviewer of #37 named a change that this pull request does not have, and the reviewer spent its first finding on it.
+- The merge of #39 into #40 (`633ac8d`) holds the fixes for the reviewers of #40 as well. They should have been a commit of their own.
