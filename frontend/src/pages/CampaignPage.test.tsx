@@ -943,9 +943,12 @@ describe('the approval', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: '9 SMS gönder' }));
     expect(await screen.findByRole('heading', { name: 'Gönderiliyor' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    // It sent what was previewed here, so that stays to be read.
-    expect(screen.getByRole('region', { name: 'Kitle' })).toHaveTextContent('şehri Bursa olanlar');
-    expect(screen.getByRole('region', { name: 'Mesajlar' })).toBeInTheDocument();
+    // The preview can have had another rule than this page, so nothing of it is shown as sent.
+    expect(screen.queryByText(/şehri Bursa olanlar/)).not.toBeInTheDocument();
+    campaign = { ...campaign, status: 'sending', rule: 'Öbür sekmenin kuralı' };
+    answers['GET /api/campaigns/1'] = () => Response.json(campaign);
+    expect(await screen.findByText('Öbür sekmenin kuralı', {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(/bu arada onaylandı/)).not.toBeInTheDocument();
   });
 
   it('shows once more what each phrase became', async () => {

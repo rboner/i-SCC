@@ -20,8 +20,8 @@ export function SentCampaign({
   approved: 'here' | 'meanwhile' | undefined;
   onEnd: () => Promise<void>;
 }) {
-  // What somebody else has sent is not the draft that this page still has.
-  const isKnown = campaign.status !== 'draft' || approved === 'here';
+  // What was sent is what the preview had. The draft that this page still has can be another one.
+  const isKnown = campaign.status !== 'draft';
   return (
     <>
       <Hidden component="h1">Kampanya {campaign.id}</Hidden>
