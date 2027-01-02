@@ -1,6 +1,6 @@
 # The states of a delivery
 
-**Draft, written by the agent.** Section 15 of the plan reserves this document for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`DECISIONS.md`, "From step 2 on"). The developer has not read it yet. Everything here is taken from section 11 of `docs/design-plan.md`; where the plan leaves a gap, the line says "agent's reading".
+**Draft, written by the agent.** Section 15 of the plan reserves this document for the developer, to be written before any agent writes sending code. On 2026-12-30 the developer asked the agent to write it from the plan and said they would correct it afterwards (`docs/decision-log.md`, "From step 2 on"). The developer has not read it yet. Everything here is taken from section 11 of `docs/design-plan.md`; where the plan leaves a gap, the line says "agent's reading".
 
 A delivery is one message of one campaign to one address on one channel: a row in `deliveries`. Its id is also the idempotency key. PostgreSQL holds the state and decides; a message in RabbitMQ is only a request, "make attempt N of this row".
 

@@ -15,7 +15,7 @@ The developer decides what happens with a finding. A reviewer is an agent, and i
 
 4. Only then is code changed. Then `make check` runs again. A fix that adds a file or a check is a change of its own and gets its own review.
 5. Advisory findings need no decision. When two reviewers report the same fault, it gets one decision.
-6. A decision that changes direction, and an agent's mistake that could repeat, get an entry in `DECISIONS.md`.
+6. A decision that changes direction, and an agent's mistake that could repeat, get an entry in `docs/decision-log.md`.
 7. When the fix for a finding is pushed, the agent marks the comment that reported it as resolved on the pull request. A comment is marked when no blocking finding in it still waits: each is fixed, or discarded with the decision written under the comment. That includes a comment without a blocking finding. What is still open on a pull request is then what still waits.
 
 There is no separate record file. The raw session record is the record.

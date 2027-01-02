@@ -35,7 +35,7 @@ esac
 
 # An ignore file would silence findings by fingerprint, outside .gitleaks.toml.
 if [ -e "$top/.gitleaksignore" ]; then
-  echo "secrets: FAIL ($mode): .gitleaksignore exists. An exception goes in .gitleaks.toml, with an entry in DECISIONS.md." >&2
+  echo "secrets: FAIL ($mode): .gitleaksignore exists. An exception goes in .gitleaks.toml, with an entry in docs/decision-log.md." >&2
   exit 1
 fi
 

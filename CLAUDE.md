@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Working rules for agents in this repository. `docs/harness.md` explains the parts, `DECISIONS.md` the reasons.
+Working rules for agents in this repository. `docs/harness.md` explains the parts, `DECISIONS.md` the reasons, and `docs/decision-log.md` every choice.
 
 ## Commands
 
@@ -28,7 +28,7 @@ Each comes from a mistake an agent made while the harness was prepared. `docs/ha
 
 ## Hazards
 
-Only things an agent got wrong in this project, each with an entry under "Agent mistakes" in `DECISIONS.md`.
+Only things an agent got wrong in this project, each with an entry under "Agent mistakes" in `docs/decision-log.md`.
 
 - A relative `cd` obeys `CDPATH` and prints the folder it entered. In a script, write `CDPATH= cd ...` when the result is used.
 
@@ -37,7 +37,7 @@ Only things an agent got wrong in this project, each with an entry under "Agent 
 - Read, print or edit `.env`, `.env.*`, `secrets/`, `*.pem` or `*.key`. Variable names go in `.env.example`, without values.
 - Run `git commit --no-verify`, `git reset --hard`, `git clean` or `rm -rf`. Push anything the developer did not ask you to push in this session, or push with `--force`: the settings of this repository have no rule for `git push` any more, so this line is what stops a wrong push.
 - Call the real Claude API from a test. Model calls go through an interface with a fake implementation; `make` removes `ANTHROPIC_API_KEY` from the environment of every check.
-- Add an allowlist entry to `.gitleaks.toml` or weaken a check without a `DECISIONS.md` entry in the same commit.
+- Add an allowlist entry to `.gitleaks.toml` or weaken a check without an entry in `docs/decision-log.md` in the same commit.
 - Pin a Docker image, CI action or tool without its line in `docs/dependencies.md` (`make check` fails then), or add a package without confirming the five points in that file and committing the lockfile.
 
 ## Review
@@ -51,9 +51,9 @@ Only things an agent got wrong in this project, each with an entry under "Agent 
 
 - a secret or credential is needed;
 - a check fails and the only fix you see is to change the check;
-- the request conflicts with a decision in `DECISIONS.md`;
+- the request conflicts with a decision in `DECISIONS.md` or in the log;
 - a review finding is still unclear after you tried to verify it.
 
 ## Records
 
-`DECISIONS.md` gets a dated entry for every choice that had an alternative, and an "Agent mistakes" entry whenever an agent gets something wrong.
+`docs/decision-log.md` gets a dated entry for every choice that had an alternative, and an "Agent mistakes" entry whenever an agent gets something wrong. `DECISIONS.md` stays on two pages and changes only with a choice that shapes the project.

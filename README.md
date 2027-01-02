@@ -38,6 +38,18 @@ Open http://localhost:8080. The language is Turkish.
 4. "Önizle ve onayla" shows who gets what, and everything that has to have been seen. When a customer takes their consent back in the meantime (`make withdraw-consent ADDRESS=...`), the approval is refused, with the name, and nothing is sent.
 5. After the approval the page tells every second how far the sending is. It can be closed: the sending does not depend on it.
 
+Three pictures, with the mock in the place of Claude. While the provider is down, every message waits for its next try:
+
+![A campaign during an outage: 119 SMS and 129 e-mails wait to be tried again](docs/images/outage.jpg)
+
+The queues at the same time. An earlier campaign of 22 messages has used up its tries and waits in the two `dlq` queues; the messages of this one are held in `retry` until they are due:
+
+![The six queues in the management UI of RabbitMQ](docs/images/queues.jpg)
+
+And an approval that was refused, because a customer took their consent back while the review was open:
+
+![The dialog says that nothing was sent and names the customer](docs/images/refused.jpg)
+
 To work on the page with changes that show at once, start the stack and then Vite in `frontend/`, with Node 22 on your machine: `npm ci`, `npm run dev`. It passes the calls on to the API on port 8080.
 
 ## A campaign by hand
@@ -227,7 +239,7 @@ A rule is a list of at most 15 conditions joined by one `all` or one `any`; ther
 
 ## The mock provider
 
-The provider stands in for a third party. It has a PostgreSQL server of its own, the service `provider-db`, with a user that no service of the application is given, so the application cannot write to the provider's record. Nothing sends it a message yet; the sending path comes next.
+The provider stands in for a third party. It has a PostgreSQL server of its own, the service `provider-db`, with a user that no service of the application is given, so the application cannot write to the provider's record. The two workers send it what the queues hold.
 
 It takes `POST /v1/messages` with the header `Idempotency-Key` and decides in this order: an outage, then a key it has accepted before, then a throttle, an injected fault and its own limit of 100 acceptances in any second for each channel. It writes every request into its table `requests`, with the moment the request arrived and one of these words:
 
@@ -334,7 +346,7 @@ The API counts in the database when it is asked, so its numbers are right after 
 - Two conditions of the mock are joined with "all". For two with "ya da" between them it asks.
 - Outside of the phrases, these words of a brief are not reported as unused: ve, veya, ya da, ile, ama, ayrıca, de, da, ki, bu, bir, için, olarak, lütfen, the forms of gönder, yolla, at, ilet, duyur, bildir, haber ver, yap, yaz and tanıt that ask for the campaign, olsun, olan, olanlar, istiyoruz, istiyorum, kampanya, mesaj, and müşteri, kullanıcı and üye in the forms that address them. `smallWords` in `internal/audience` is the list.
 - The line about the words of an offer has an exception: a word of three or four letters with a longer ending counts as another word there, and is told although it is the same, as "karta" for "kartına" or "3 günlük" for "3 gün". Numbers in words are read up to 999, without an ending, and not in a percentage or an amount of lira. So "yüzde beş" for "%5" is told although it is right. And a wrong number can pass when the brief has "bin" or an ending: "beş yüz puan" for "bin beş yüz puan", or "iki taksit" for "on ikiye varan taksit". "Yüz" and "altı" count as 100 and 6 also where they mean a face or "under".
-- The API checks nobody: whoever reaches its port can approve a campaign. Compose binds the port to this machine only. That keeps out other machines and not the pages a browser on this machine shows, so a request that changes something is refused when the browser says that it comes from another site, or from another port of this machine. A page that is to use the API therefore has to come from the API's own address, or be named in `internal/api` as a trusted origin; the frontend is not written yet. A browser from before 2023 that sends neither `Sec-Fetch-Site` nor `Origin` is taken for a program. A page whose own name is pointed at this machine after it was loaded is kept out by the names the API answers under, and by nothing else.
+- The API checks nobody: whoever reaches its port can approve a campaign. Compose binds the port to this machine only. That keeps out other machines and not the pages a browser on this machine shows, so a request that changes something is refused when the browser says that it comes from another site, or from another port of this machine. A page that is to use the API therefore has to come from the API's own address, as the page here does, or be named in `internal/api` as a trusted origin. A browser from before 2023 that sends neither `Sec-Fetch-Site` nor `Origin` is taken for a program. A page whose own name is pointed at this machine after it was loaded is kept out by the names the API answers under, and by nothing else.
 - A readiness check that meets a broker which takes the connection and then says nothing gives up after five seconds, but its connection stays until the client's own limit for the handshake, thirty seconds, is over. The healthcheck asks every five seconds, so a handful of such connections can be open at once.
 - A message that the broker lost is not asked for again by itself. Its row stays open and its campaign is not completed until somebody runs `make republish-overdue`. No rule does it, because a row that waits in a long queue looks the same as one whose message is gone.
 - A worker counts the messages that arrive before their row is due, and waits for the rest of the time. The broker's clock is not exactly the worker's, so the number is not zero on a healthy system; `scc_early_messages_total` has it.
@@ -356,4 +368,4 @@ The API counts in the database when it is asked, so its numbers are right after 
 
 ## How it is built
 
-With coding agents, inside a harness of check commands, reviewer agents and working rules that was prepared before the case started. `docs/harness.md` describes it, including where the record of that preparation is. `DECISIONS.md` has the choices and their alternatives, `CLAUDE.md` the rules for agents. `docs/provider-contract.md`, `docs/delivery-states.md` and `docs/guard-tests.md` are drafts for the sending path, written by the agent from the plan and not read by the developer yet. `docs/design-plan.md` is the design plan the work started from, in Turkish; it is not kept up to date, and its first lines say where it comes from.
+With coding agents, inside a harness of check commands, reviewer agents and working rules that was prepared before the case started. `docs/harness.md` describes it, including where the record of that preparation is. `DECISIONS.md` has the choices that shape the project, how a brief that gives orders is handled, and where the agent was wrong, on two pages; `docs/decision-log.md` has every choice. `CLAUDE.md` has the rules for agents. `docs/provider-contract.md`, `docs/delivery-states.md` and `docs/guard-tests.md` are drafts for the sending path, written by the agent from the plan and not read by the developer yet. `docs/design-plan.md` is the design plan the work started from, in Turkish; it is not kept up to date, and its first lines say where it comes from.
